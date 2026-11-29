@@ -311,7 +311,7 @@ function calculateImageGenerationCost(input: OpenAiImageGenerationEvidence | nul
     // An explicit zero-call result has no image generation charge. A positive tool usage would contradict it.
     if ([input.inputTokens, input.outputTokens, input.totalTokens].some(value => value !== null && value !== 0))
       return { ok: false, reason: "image_tool_usage_without_call" };
-    return { ok: true, cost: decimalZero(), snapshot: { model: input.model, callCount: 0, costUsd: "0" } };
+    return { ok: true, cost: decimalZero(), snapshot: { ...input, callCount: 0, costUsd: "0" } };
   }
   if (!input.callCount || input.callCount < 0) return { ok: false, reason: "image_tool_call_count_missing" };
   // Hosted-tool aggregates may omit an individual call when usage is incomplete.
