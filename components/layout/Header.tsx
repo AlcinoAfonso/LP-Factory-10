@@ -144,8 +144,8 @@ function HeaderAccount({
           <BrandWordmark account />
         </div>
 
-        <div className="col-span-2 row-start-2 min-w-0 justify-self-end text-right sm:col-span-1 sm:col-start-2 sm:row-start-1">
-          <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+        <div className="col-span-2 row-start-2 min-w-0 justify-self-end text-left sm:col-span-1 sm:col-start-2 sm:row-start-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere] sm:text-base">{accountLabel}</span>
             <StatusChip status={account.status} />
           </div>
