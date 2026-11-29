@@ -943,6 +943,7 @@
 - Unidades mutáveis de taxon_input_catalog_sufficiency_evaluation e landing_page_dynamic_market_research removidas; revisões/ativações históricas preservadas inertes. Quatro unidades antigas de drafts também permanecem inertes, fora da allowlist corrente do runtime.
 
 1.28.2 Colunas
+- `candidate_image_model text null`: somente para `landing_page_creative`, vinculado à candidata textual; qualidade/size seguem seleção automática da ferramenta.
 - environment text not null
 - workload text not null
 - modality text not null (`responses_text | image_generation`, derivada pelo workload)
@@ -977,6 +978,7 @@
 1.29 openai_workload_configuration_revisions
 1.29.1 Função e colunas
 - Snapshots validados e append-only da configuração operacional por unidade.
+- `image_model text null`: obrigatório no snapshot `landing_page_creative`, nulo nas demais unidades. Revisions anteriores permanecem inalteradas.
 - id uuid primary key default gen_random_uuid()
 - environment text not null
 - workload text not null
@@ -1007,6 +1009,8 @@
 - public, anon, authenticated e ai_readonly: sem grants.
 - service_role: SELECT e INSERT; sem UPDATE, DELETE ou TRUNCATE.
 - O trigger `openai_workload_configuration_revisions_append_only` rejeita UPDATE e DELETE inclusive quando houver privilégio superior ao grant operacional.
+
+- D23A/E21 (migration `20261129181000_e21_lp_creative_image_model.sql`, a aplicar antes do runtime): adiciona o workload `landing_page_creative` a sete allowlists sem alterar as outras unidades; bootstrap GPT-6.2-Sol/high/Standard com `gpt-image-2.6-sunburst` em Preview/Production. Candidate v3, promoção v2 e descarte v2 preservam as RPCs anteriores, revalidam o modelo de imagem contra o catálogo e usam as ativações e rollback existentes. Proof metadata do bootstrap não substitui QA real da ferramenta.
 
 1.30 openai_workload_configuration_activations
 1.30.1 Função e colunas
