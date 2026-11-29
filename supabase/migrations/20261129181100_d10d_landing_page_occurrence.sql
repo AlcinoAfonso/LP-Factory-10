@@ -5,9 +5,9 @@ alter table public.openai_cost_occurrence_lifecycle
   drop constraint openai_cost_occurrence_action,
   add constraint openai_cost_occurrence_action check (
     (product_type is null and (action_kind is null or action_kind in ('niche_resolution', 'initial_attendance')))
-    or (product_type='communication_base' and action_kind in
+    or (product_type is not null and product_type='communication_base' and action_kind is not null and action_kind in
       ('category_3_generate','communication_base_generate','communication_base_adjust'))
-    or (product_type='landing_page' and action_kind='landing_page_create')
+    or (product_type is not null and product_type='landing_page' and action_kind is not null and action_kind='landing_page_create')
   ),
   drop constraint openai_cost_occurrence_product_type,
   add constraint openai_cost_occurrence_product_type check (
