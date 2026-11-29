@@ -42,7 +42,7 @@ export const readOpenAiAdministrativeConfigurations: OpenAiAdministrativeConfigu
           readWithOpenAiTierCompatibility((includeTier) => supabase
             .from("openai_workload_operational_configurations")
             .select(
-              "environment,workload,modality,active_revision_id,pending_revision_id,candidate_model,candidate_reasoning_effort,candidate_quality,candidate_saved_by,candidate_saved_at,configuration_version" + (includeTier ? ",candidate_service_tier" : ""),
+              "environment,workload,modality,active_revision_id,pending_revision_id,candidate_model,candidate_reasoning_effort,candidate_quality,candidate_image_model,candidate_saved_by,candidate_saved_at,configuration_version" + (includeTier ? ",candidate_service_tier" : ""),
             )
             .in("workload", managedWorkloads)
             .order("environment", { ascending: true })
@@ -53,7 +53,7 @@ export const readOpenAiAdministrativeConfigurations: OpenAiAdministrativeConfigu
           readWithOpenAiTierCompatibility((includeTier) => supabase
             .from("openai_workload_configuration_revisions")
             .select(
-              "id,environment,workload,modality,revision_number,model,reasoning_effort,quality,validated_by,validated_at" + (includeTier ? ",service_tier" : ""),
+              "id,environment,workload,modality,revision_number,model,reasoning_effort,quality,image_model,validated_by,validated_at" + (includeTier ? ",service_tier" : ""),
             )
             .in("workload", managedWorkloads)
             .order("environment", { ascending: true })
@@ -101,6 +101,7 @@ export type OpenAiCandidateConfigurationReadResult =
         model: string;
         reasoningEffort: OpenAiReasoningEffort | null;
         quality: OpenAiImageQuality | null;
+        imageModel: string | null;
         serviceTier: OpenAiServiceTier | null;
       }>;
     }>
@@ -115,7 +116,7 @@ export async function readOpenAiCandidateConfiguration(input: Readonly<{
     const { data, error } = await readWithOpenAiTierCompatibility((includeTier) => supabase
       .from("openai_workload_operational_configurations")
       .select(
-        "environment,workload,configuration_version,candidate_model,candidate_reasoning_effort,candidate_quality" + (includeTier ? ",candidate_service_tier" : ""),
+        "environment,workload,configuration_version,candidate_model,candidate_reasoning_effort,candidate_quality,candidate_image_model" + (includeTier ? ",candidate_service_tier" : ""),
       )
       .eq("environment", input.environment)
       .eq("workload", input.workload)
@@ -137,7 +138,9 @@ export async function readOpenAiCandidateConfiguration(input: Readonly<{
     )
       ? (row.candidate_quality as OpenAiImageQuality)
       : null;
+    const imageModel = row.candidate_image_model == null ? null : technicalValue(row.candidate_image_model);
     const validShape = reasoningEffort !== null && row.candidate_quality === null &&
+      (input.workload === "landing_page_creative" ? Boolean(imageModel) : row.candidate_image_model === null) &&
       isValidOpenAiServiceTierSnapshot(model ?? "", row.candidate_service_tier, input.workload);
     return model && version !== null && validShape
       ? {
@@ -147,6 +150,7 @@ export async function readOpenAiCandidateConfiguration(input: Readonly<{
             model,
             reasoningEffort,
             quality,
+            imageModel,
             serviceTier: (row.candidate_service_tier ?? null) as OpenAiServiceTier | null,
           },
         }
@@ -168,12 +172,16 @@ export async function saveOpenAiConfigurationCandidate(input: Readonly<{
   model: string;
   reasoningEffort: OpenAiReasoningEffort | null;
   quality: OpenAiImageQuality | null;
+  imageModel?: string | null;
   serviceTier?: OpenAiServiceTier | null;
   actorUserId: string;
   expectedVersion: number;
 }>): OpenAiOperationalMutationResult {
-  return await createServiceClient().rpc(input.serviceTier == null ? "save_openai_workload_configuration_candidate_v1" : "save_openai_workload_configuration_candidate_v2", {
+  return await createServiceClient().rpc(input.workload === "landing_page_creative"
+    ? "save_openai_workload_configuration_candidate_v3"
+    : input.serviceTier == null ? "save_openai_workload_configuration_candidate_v1" : "save_openai_workload_configuration_candidate_v2", {
     ...(input.serviceTier == null ? {} : { p_service_tier: input.serviceTier }),
+    ...(input.workload === "landing_page_creative" ? { p_image_model: input.imageModel } : {}),
     p_environment: input.environment,
     p_workload: input.workload,
     p_model: input.model,
@@ -190,7 +198,8 @@ export async function discardOpenAiConfigurationCandidate(input: Readonly<{
   actorUserId: string;
   expectedVersion: number;
 }>): OpenAiOperationalMutationResult {
-  return await createServiceClient().rpc("discard_openai_workload_configuration_candidate_v1", {
+  return await createServiceClient().rpc(input.workload === "landing_page_creative"
+    ? "discard_openai_workload_configuration_candidate_v2" : "discard_openai_workload_configuration_candidate_v1", {
     p_environment: input.environment,
     p_workload: input.workload,
     p_actor_user_id: input.actorUserId,
@@ -205,7 +214,8 @@ export async function promoteOpenAiConfigurationCandidate(input: Readonly<{
   actorUserId: string;
   expectedVersion: number;
 }>): OpenAiOperationalMutationResult {
-  return await createServiceClient().rpc("promote_openai_workload_configuration_candidate_v1", {
+  return await createServiceClient().rpc(input.workload === "landing_page_creative"
+    ? "promote_openai_workload_configuration_candidate_v2" : "promote_openai_workload_configuration_candidate_v1", {
     p_environment: input.environment,
     p_workload: input.workload,
     p_proof_metadata: input.proofMetadata,
@@ -273,7 +283,7 @@ export const readOpenAiOperationalConfiguration: OpenAiOperationalConfigurationR
       const revisionRead = await readWithOpenAiTierCompatibility((includeTier) => supabase
         .from("openai_workload_configuration_revisions")
         .select(
-          "id,environment,workload,modality,revision_number,model,reasoning_effort,quality" + (includeTier ? ",service_tier" : ""),
+          "id,environment,workload,modality,revision_number,model,reasoning_effort,quality,image_model" + (includeTier ? ",service_tier" : ""),
         )
         .eq("id", activeRevisionId)
         .eq("environment", input.environment)
