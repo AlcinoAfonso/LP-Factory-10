@@ -101,8 +101,11 @@ export async function createLandingPageIdentity(accountSubdomain: string, landin
 }
 
 export async function readLandingPageIdentity(accountSubdomain: string, landingPageId: string) {
-  const id = normalizeId(landingPageId);
   const { accountId, client } = await requireAccess(accountSubdomain, false);
+  return loadIdentity(client, accountId, normalizeId(landingPageId));
+}
+
+async function loadIdentity(client: ReturnType<typeof createServiceClient>, accountId: string, id: string) {
   const columns = "id, name, status, version_number, created_by, created_at";
   const { data, error } = await client.from(TABLE)
     .select<typeof columns, IdentityReadRow>(columns)
@@ -119,6 +122,81 @@ export async function readLandingPageIdentity(accountSubdomain: string, landingP
     : null;
   return { id, name: identity.name, status: identity.status,
     created_by: identity.created_by, created_at: identity.created_at, latestVersion };
+}
+
+type ManagementListRow = Pick<Identity, "id" | "name" | "status" | "created_at"> & {
+  landing_page_id: string;
+  version_number: number | null;
+  niche_description: string | null;
+};
+
+const READ_BATCH_SIZE = 200;
+
+export async function readLandingPageManagementList(accountSubdomain: string) {
+  const { accountId, client } = await requireAccess(accountSubdomain, false);
+  const identities: ManagementListRow[] = [];
+  const latest = new Map<string, ManagementListRow>();
+  const columns = "id, landing_page_id, name, status, created_at, version_number, niche_description";
+  let after: string | undefined;
+
+  while (true) {
+    let query = client.from(TABLE).select<typeof columns, ManagementListRow>(columns)
+      .eq("account_id", accountId).order("id").limit(READ_BATCH_SIZE);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error) throw new Error("landing_page_read_failed");
+
+    for (const row of data) {
+      if (row.version_number === null) {
+        identities.push(row);
+      } else if (row.version_number > (latest.get(row.landing_page_id)?.version_number ?? 0)) {
+        latest.set(row.landing_page_id, row);
+      }
+    }
+    if (data.length < READ_BATCH_SIZE) break;
+    after = data[data.length - 1].id;
+  }
+
+  return identities.map((identity) => {
+    const version = latest.get(identity.id);
+    return {
+      id: identity.id,
+      name: identity.name,
+      status: identity.status,
+      niche: version?.niche_description ?? null,
+      updatedAt: version?.created_at ?? identity.created_at,
+    };
+  });
+}
+
+export async function readLandingPageManagementDetail(accountSubdomain: string, landingPageId: string, selected?: string) {
+  if (!UUID.test(landingPageId) || (selected !== undefined && !UUID.test(selected))) return null;
+  const id = normalizeId(landingPageId);
+  const { accountId, client } = await requireAccess(accountSubdomain, false);
+  const identity = await loadIdentity(client, accountId, id);
+  if (!identity) return null;
+  const versionId = selected ? normalizeId(selected) : identity.latestVersion?.id;
+  if (!versionId) return { identity, versions: [], version: null };
+
+  const versions: Pick<Version, "id" | "version_number">[] = [];
+  const columns = "id, version_number";
+  let before = identity.latestVersion?.version_number;
+  if (!before) return null;
+
+  while (true) {
+    const { data, error } = await client.from(TABLE)
+      .select<typeof columns, Pick<Version, "id" | "version_number">>(columns)
+      .eq("account_id", accountId).eq("landing_page_id", id)
+      .lte("version_number", before).order("version_number", { ascending: false }).limit(READ_BATCH_SIZE);
+    if (error) throw new Error("landing_page_read_failed");
+    versions.push(...data);
+    if (data.length < READ_BATCH_SIZE) break;
+    before = data[data.length - 1].version_number - 1;
+  }
+
+  if (!versions.some((version) => version.id === versionId)) return null;
+  const version = await loadVersion(client, accountId, id, versionId);
+  return version ? { identity, versions, version } : null;
 }
 
 async function loadVersion(

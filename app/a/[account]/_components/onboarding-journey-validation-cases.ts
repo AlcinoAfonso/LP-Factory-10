@@ -40,7 +40,7 @@ assert.deepEqual(
 
 const loader = readFileSync(new URL("../account-journey-loader.ts", import.meta.url), "utf8");
 const page = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
-const legacyDetailRoute = new URL(
+const landingPageManagementDetail = new URL(
   "../landing-pages/[landingPageId]/page.tsx",
   import.meta.url,
 );
@@ -70,7 +70,7 @@ assert.match(page, /journey\.view === "journey_unavailable"/);
 assert.match(page, /Tentar novamente/);
 assert.doesNotMatch(page, /PendingSetupFirstSteps/);
 assert.doesNotMatch(loader, /loadPendingSetupConversation[\s\S]*accountStatus !== "active"[\s\S]*loadPendingSetupConversation/);
-assert.equal(existsSync(legacyDetailRoute), false);
+assert.match(readFileSync(landingPageManagementDetail, "utf8"), /readLandingPageManagementDetail/);
 assert.equal(existsSync(legacyPreviewRoute), false);
 
 console.log("ok - reduced Account Dashboard journey keeps commercial and waiting behavior");
@@ -115,6 +115,9 @@ async function validateAccountHeader() {
   assert.match(opened, /<nav[^>]*aria-label="Ofertas"[^>]*><a[^>]*href="\/a\/qa\/base-comunicacao"[^>]*>Base de Comunicação.*Landing Pages.*indisponível.*<\/nav>/);
   assert.doesNotMatch(opened, /href="[^"]*landing-pages/);
   assert.doesNotMatch(render(context, { accountIdentity: identity }), /Membros|Base de Comunicação/);
+  const landingPagesMenu = render(context, { ...enabled, landingPagesEnabled: true });
+  assert.match(landingPagesMenu, /href="\/a\/qa\/landing-pages"[^>]*>Landing Pages<\/a>/);
+  assert.doesNotMatch(landingPagesMenu, /Landing Pages.*indisponível/);
   for (const role of ["admin", "editor", "viewer"] as const) {
     const markup = render({ ...context, member: { ...context.member, role } }, enabled);
     if (role === "admin") assert.match(markup, /href="\/a\/qa\/members"/);

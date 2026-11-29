@@ -14,9 +14,10 @@ interface HeaderProps {
   userEmail?: string | null;
   accountMembersEnabled?: boolean;
   communicationBaseEnabled?: boolean;
+  landingPagesEnabled?: boolean;
 }
 
-export function Header({ userEmail, accountMembersEnabled = false, communicationBaseEnabled = false, accountIdentity }: HeaderProps) {
+export function Header({ userEmail, accountMembersEnabled = false, communicationBaseEnabled = false, landingPagesEnabled = false, accountIdentity }: HeaderProps) {
   const ctx = useAccessContext();
 
   const variant = getVariant(ctx, userEmail);
@@ -35,6 +36,7 @@ export function Header({ userEmail, accountMembersEnabled = false, communication
           role={(ctx?.member?.role ?? undefined) as string | undefined}
           membersEnabled={accountMembersEnabled}
           communicationBaseEnabled={communicationBaseEnabled}
+          landingPagesEnabled={landingPagesEnabled}
         />
       );
     case 'authenticated':
@@ -114,6 +116,7 @@ function HeaderAccount({
   role,
   membersEnabled,
   communicationBaseEnabled,
+  landingPagesEnabled,
 }: {
   identity?: HeaderProps["accountIdentity"];
   account: { name?: string | null; subdomain?: string | null; status?: string | null; primaryTaxonName?: string | null };
@@ -121,10 +124,12 @@ function HeaderAccount({
   role?: string;
   membersEnabled: boolean;
   communicationBaseEnabled: boolean;
+  landingPagesEnabled: boolean;
 }) {
   const pathname = usePathname();
   const currentPath = pathname?.replace(/\/$/, '');
   const baseHref = `/a/${account.subdomain}/base-comunicacao`;
+  const landingPagesHref = `/a/${account.subdomain}/landing-pages`;
   const keepVisible = currentPath === baseHref;
   const membersHref = membersEnabled && (role === 'owner' || role === 'admin')
     ? `/a/${account.subdomain}/members`
@@ -140,7 +145,13 @@ function HeaderAccount({
     <header className={`${keepVisible ? 'sticky top-0 z-40' : 'relative z-30'} border-b border-border bg-background`}>
       <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-8 sm:px-4">
         <div className="col-start-1 row-start-1 flex items-center gap-2">
-          <AccountOffers key={pathname} baseHref={communicationBaseEnabled ? baseHref : undefined} baseCurrent={keepVisible} />
+          <AccountOffers
+            key={pathname}
+            baseHref={communicationBaseEnabled ? baseHref : undefined}
+            baseCurrent={keepVisible}
+            landingPagesHref={landingPagesEnabled ? landingPagesHref : undefined}
+            landingPagesCurrent={currentPath === landingPagesHref || Boolean(currentPath?.startsWith(`${landingPagesHref}/`))}
+          />
           <BrandWordmark account />
         </div>
 
@@ -160,7 +171,12 @@ function HeaderAccount({
   );
 }
 
-function AccountOffers({ baseHref, baseCurrent }: { baseHref?: string; baseCurrent: boolean }) {
+function AccountOffers({ baseHref, baseCurrent, landingPagesHref, landingPagesCurrent }: {
+  baseHref?: string;
+  baseCurrent: boolean;
+  landingPagesHref?: string;
+  landingPagesCurrent: boolean;
+}) {
   const { id, open, triggerRef, close, toggle, onClickCapture, onKeyDown } = useHeaderMenu();
 
   return (
@@ -190,9 +206,20 @@ function AccountOffers({ baseHref, baseCurrent }: { baseHref?: string; baseCurre
               Base de Comunicação
             </Link>
           ) : null}
-          <span className="flex min-h-11 items-center rounded-md px-3 text-sm text-muted-foreground">
-            Landing Pages<span className="sr-only"> — indisponível</span>
-          </span>
+          {landingPagesHref ? (
+            <Link
+              href={landingPagesHref}
+              aria-current={landingPagesCurrent ? 'page' : undefined}
+              onClick={close}
+              className="flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-brand-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:text-primary"
+            >
+              Landing Pages
+            </Link>
+          ) : (
+            <span className="flex min-h-11 items-center rounded-md px-3 text-sm text-muted-foreground">
+              Landing Pages<span className="sr-only"> — indisponível</span>
+            </span>
+          )}
         </nav>
       )}
     </div>
