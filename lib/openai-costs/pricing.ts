@@ -1,4 +1,5 @@
 import type { OpenAiWorkloadUsage } from "../openai-workloads";
+import type { OpenAiImageGenerationEvidence } from "./active-contracts";
 import {
   addDecimal,
   decimalFromNonNegativeString,
@@ -24,6 +25,14 @@ export const OPENAI_COST_PRICING_SOURCES = Object.freeze([
 const PREVIOUS_PRICING_VERSION = "2026-09-27-standard-v2";
 const PREVIOUS_PRICING_EFFECTIVE_AT = "2026-09-27T22:41:15.000Z";
 export const OPENAI_WEB_SEARCH_TOOL_VERSION = "web-search-2026-09-11-v1";
+// Image-tool prices are independent of the text catalog and apply prospectively only.
+export const OPENAI_IMAGE_TOOL_PRICING_VERSION = "2026-11-29-gpt-image-2.6-sunburst-v1";
+const OPENAI_IMAGE_TOOL_PRICING_EFFECTIVE_AT = "2026-11-29T20:15:00.000Z";
+const IMAGE_TOOL_RULE = Object.freeze({
+  model: "gpt-image-2.6-sunburst", textInputPerMillionUsd: "5.00", cachedTextInputPerMillionUsd: "1.25",
+  imageInputPerMillionUsd: "8.00", cachedImageInputPerMillionUsd: "2.00", imageOutputPerMillionUsd: "30.00",
+  sourceUrl: "https://developers.openai.com/api/docs/pricing",
+});
 const LEGACY_PRICING_VERSION = "2026-09-11-standard-v1";
 const LEGACY_PRICING_EFFECTIVE_AT = "2026-09-11T00:00:00.000Z";
 
@@ -162,6 +171,7 @@ type PricingInput = Readonly<{
   usage?: OpenAiWorkloadUsage | null;
   webSearchCallCount?: number | null;
   webSearchRequested?: boolean;
+  imageGeneration?: OpenAiImageGenerationEvidence | null;
 }>;
 
 export function calculateOpenAiOperationCost(input: PricingInput,
@@ -174,7 +184,10 @@ export function calculateOpenAiOperationCost(input: PricingInput,
     cacheWriteTokens30m: metric(input.cacheWriteTokens30m),
     cacheWriteTokens12h: metric(input.cacheWriteTokens12h),
   });
-  const fail = (reason: string) => ({ ...unavailable(reason), pricingSnapshot: evidence });
+  const fail = (reason: string) => ({ ...unavailable(reason), pricingSnapshot: {
+    ...evidence,
+    ...(input.imageGeneration ? { imageGeneration: input.imageGeneration } : {}),
+  } });
   const startedAt = timestamp(input.startedAt);
   if (!startedAt || startedAt < catalog.effectiveAt || (catalog.effectiveUntil && startedAt >= catalog.effectiveUntil)) {
     return fail("pricing_not_effective");
@@ -246,11 +259,15 @@ export function calculateOpenAiOperationCost(input: PricingInput,
     total = addDecimal(total, component);
   }
 
+  const imagePart = calculateImageGenerationCost(input.imageGeneration, startedAt);
+  if (!imagePart.ok) return fail(imagePart.reason);
+  total = addDecimal(total, imagePart.cost);
+
   return Object.freeze({
     costStatus: "calculated",
     costUnavailableReason: null,
     costUsd: formatDecimal(total),
-    pricingVersion: catalog.version,
+    pricingVersion: input.imageGeneration?.callCount ? `${catalog.version}+${OPENAI_IMAGE_TOOL_PRICING_VERSION}` : catalog.version,
     pricingEffectiveAt: catalog.effectiveAt,
     pricingSnapshot: Object.freeze({
       currency: "usd",
@@ -270,6 +287,7 @@ export function calculateOpenAiOperationCost(input: PricingInput,
       cacheWrite12hPerMillionUsd: selected.cacheWrite12hPerMillionUsd ?? null,
       ordinaryInputTokens: ordinaryInput,
       outputPerMillionUsd: selected.outputPerMillionUsd,
+      imageGeneration: imagePart.snapshot,
       webSearch: webSearchCalls > 0 ? Object.freeze({
         toolVersion: webSearchRule?.toolVersion,
         unit: "per_call",
@@ -280,6 +298,59 @@ export function calculateOpenAiOperationCost(input: PricingInput,
     webSearchToolVersion: webSearchCalls > 0 ? webSearchRule?.toolVersion ?? null : null,
     webSearchPricePerCallUsd: webSearchCalls > 0 ? webSearchRule?.pricePerCallUsd ?? null : null,
   });
+}
+
+type ImageCostResult = Readonly<
+  | { ok: true; cost: DecimalValue; snapshot: Readonly<Record<string, unknown>> | null }
+  | { ok: false; reason: string }
+>;
+
+function calculateImageGenerationCost(input: OpenAiImageGenerationEvidence | null | undefined, startedAt: string): ImageCostResult {
+  if (!input || !input.requested) return { ok: true, cost: decimalZero(), snapshot: null };
+  if (input.callCount === 0) {
+    // An explicit zero-call result has no image generation charge. A positive tool usage would contradict it.
+    if ([input.inputTokens, input.outputTokens, input.totalTokens].some(value => value !== null && value !== 0))
+      return { ok: false, reason: "image_tool_usage_without_call" };
+    return { ok: true, cost: decimalZero(), snapshot: { model: input.model, callCount: 0, costUsd: "0" } };
+  }
+  if (!input.callCount || input.callCount < 0) return { ok: false, reason: "image_tool_call_count_missing" };
+  // Hosted-tool aggregates may omit an individual call when usage is incomplete.
+  // One call can be audited against its nonzero output count; multi-call aggregates cannot prove completeness.
+  if (input.callCount !== 1) return { ok: false, reason: "image_tool_aggregate_not_provably_complete" };
+  if (input.model !== IMAGE_TOOL_RULE.model || startedAt < OPENAI_IMAGE_TOOL_PRICING_EFFECTIVE_AT)
+    return { ok: false, reason: "image_tool_pricing_not_covered" };
+  const fields = [input.inputTokens, input.textInputTokens, input.imageInputTokens, input.outputTokens,
+    input.totalTokens, input.cachedTokens, input.cachedTextTokens, input.cachedImageTokens];
+  if (fields.some(value => value === null || value === undefined || !Number.isSafeInteger(value) || value < 0))
+    return { ok: false, reason: "image_tool_usage_incomplete" };
+  const { inputTokens, textInputTokens, imageInputTokens, outputTokens, totalTokens, cachedTokens,
+    cachedTextTokens, cachedImageTokens } = input;
+  if (inputTokens !== textInputTokens! + imageInputTokens! ||
+    cachedTokens !== cachedTextTokens! + cachedImageTokens! ||
+    cachedTextTokens! > textInputTokens! || cachedImageTokens! > imageInputTokens! ||
+    totalTokens !== inputTokens! + outputTokens! || outputTokens! === 0 ||
+    (input.imageOutputTokens !== null && input.imageOutputTokens !== outputTokens) ||
+    (input.textOutputTokens !== null && input.textOutputTokens !== 0))
+    return { ok: false, reason: "image_tool_usage_mismatch" };
+
+  const entries = [
+    [textInputTokens! - cachedTextTokens!, IMAGE_TOOL_RULE.textInputPerMillionUsd],
+    [cachedTextTokens!, IMAGE_TOOL_RULE.cachedTextInputPerMillionUsd],
+    [imageInputTokens! - cachedImageTokens!, IMAGE_TOOL_RULE.imageInputPerMillionUsd],
+    [cachedImageTokens!, IMAGE_TOOL_RULE.cachedImageInputPerMillionUsd],
+    [outputTokens!, IMAGE_TOOL_RULE.imageOutputPerMillionUsd],
+  ] as const;
+  let total = decimalZero();
+  for (const [tokens, rate] of entries) {
+    const component = perMillionCost(tokens, rate);
+    if (!component) return { ok: false, reason: "image_tool_pricing_invalid" };
+    total = addDecimal(total, component);
+  }
+  return { ok: true, cost: total, snapshot: Object.freeze({
+    ...input, costUsd: formatDecimal(total), pricingVersion: OPENAI_IMAGE_TOOL_PRICING_VERSION,
+    effectiveAt: OPENAI_IMAGE_TOOL_PRICING_EFFECTIVE_AT, sourceUrls: [IMAGE_TOOL_RULE.sourceUrl],
+    tariff: IMAGE_TOOL_RULE, tokenUnit: "per_million",
+  }) };
 }
 
 function selectPricingCatalog(startedAt: string, appliedModel?: string | null): OpenAiCostPricingCatalog {
