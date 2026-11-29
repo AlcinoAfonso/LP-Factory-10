@@ -376,10 +376,15 @@ begin
   if p_workload <> 'landing_page_creative' then
     raise exception using errcode='22023',message='creative_workload_required';
   end if;
-  v_version:=public.discard_openai_workload_configuration_candidate_v1(
-    p_environment,p_workload,p_actor_user_id,p_expected_version);
+  -- Clear the image candidate first: the creative candidate CHECK requires it
+  -- to be attached to a non-null text candidate at every intermediate statement.
+  perform 1 from public.openai_workload_operational_configurations
+    where environment=p_environment and workload=p_workload for update;
+  if not found then raise exception using errcode='P0002', message='openai_workload_configuration_not_found'; end if;
   update public.openai_workload_operational_configurations
     set candidate_image_model=null where environment=p_environment and workload=p_workload;
+  v_version:=public.discard_openai_workload_configuration_candidate_v1(
+    p_environment,p_workload,p_actor_user_id,p_expected_version);
   return v_version;
 end;$$;
 
