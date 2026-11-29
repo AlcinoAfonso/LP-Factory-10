@@ -596,7 +596,7 @@
   - Contrato de banco: `docs/schema.md` — seção 2.2.
 
 10.3.3 Experiência vigente
-- Header: conta/status/nicho e membros autorizados E11. Switcher por vínculos, oculto com até uma conta; teclado/foco/loading/erro, bloqueados não clicáveis. Retomada por cookie HttpOnly de 90 dias (Base Técnica 5.1.2).
+- Header: marca, conta, status e nicho. Hambúrguer abre ofertas sobre a página atual: Base de Comunicação por elegibilidade e Landing Pages indisponível. Avatar reúne Membros (E11), Trocar de conta, Perfil e Sair. Switcher por vínculos, oculto com até uma conta; teclado/foco/loading/erro, bloqueados não clicáveis. Retomada por cookie HttpOnly de 90 dias (Base Técnica 5.1.2).
 - Criar outra conta: /a/home?consultive=1 inefetivo. Switcher não emite account_switcher_open/account_selected/create_account_click.
 
 10.4 Primeiros passos com status `pending_setup`
