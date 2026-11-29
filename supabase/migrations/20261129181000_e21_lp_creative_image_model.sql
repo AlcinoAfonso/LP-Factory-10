@@ -37,7 +37,22 @@ begin
       case when r.conname like '%modality_chk' then ' and modality=''responses_text''' else '' end);
   end loop;
   if v_count <> 7 then raise exception 'e21_creative_allowlist_incomplete'; end if;
-end $$;
+end $;
+
+-- Financial coverage keeps its own historical cut; only admit the new workload ID.
+-- Register the cut prospectively at the authorized first-use gate, not at bootstrap.
+do $
+declare v_expression text;
+begin
+  select pg_get_expr(c.conbin,c.conrelid) into v_expression
+    from pg_constraint c
+    where c.conrelid='public.openai_cost_coverage'::regclass
+      and c.conname='openai_cost_coverage_workload_check' and c.contype='c';
+  if v_expression is null then raise exception 'e21_coverage_allowlist_missing'; end if;
+  alter table public.openai_cost_coverage drop constraint openai_cost_coverage_workload_check;
+  execute format('alter table public.openai_cost_coverage add constraint openai_cost_coverage_workload_check check ((%s) or workload=%L)',
+    v_expression, 'landing_page_creative');
+end $;
 
 alter table public.openai_workload_operational_configurations
   drop constraint openai_workload_candidate_service_tier_chk,
