@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { calculateOpenAiOperationCost, OPENAI_COST_PRICING_CATALOG, OPENAI_COST_PRICING_EFFECTIVE_AT,
   openAiFinancialCoverage } from "./pricing";
-import { openAiCostResponseEvidence, openAiCostWebSearchCallCount } from "./recorder";
+import { openAiCostResponseEvidence, openAiCostWebSearchCallCount, openAiCostImageGenerationEvidence } from "./recorder";
 import { operationFinancialTerminal, operationFinishRpc } from "./adapters/activeCostTrackingAdapterCore";
 import { requestOpenAiResponses, type OpenAiResponsesResult } from "../openai-responses/openAiResponsesAdapter";
 import { resolveOpenAiProductWorkload } from "../openai-workloads";
@@ -103,8 +103,65 @@ export async function validatePricingCorrection() {
   assert.throws(() => operationFinancialTerminal(closed, { ...terminal, appliedServiceTier: "default" }), /conflict/);
   assert.equal(operationFinishRpc(terminal, financial).p_cost_usd, "0.0399");
   validateGpt62SolStandard();
+  validateMultimodalImageEvidence();
   await validateTransportEvidence();
   console.log("PASS D10 pricing: official tiers/context/mixed retention/search/missing evidence/closed replay");
+}
+
+function validateMultimodalImageEvidence() {
+  const response = { model: "gpt-6.2-sol", service_tier: "default",
+    output: [{ type: "image_generation_call", id: "ig_1", result: "PRIVATE_IMAGE_BASE64" }],
+    tool_usage: { image_gen: {
+      input_tokens: 300, input_tokens_details: { text_tokens: 100, image_tokens: 200 },
+      output_tokens: 90, total_tokens: 390, cached_tokens: 70,
+      cached_tokens_details: { cached_text_tokens: 20, cached_image_tokens: 50 },
+      output_tokens_details: { image_tokens: 90, text_tokens: 0 },
+    } }, private_prompt: "SECRET_PROMPT" };
+  const evidence = openAiCostImageGenerationEvidence(response, true, "gpt-image-2.6-sunburst");
+  assert.ok(evidence);
+  assert.equal(evidence.callCount, 1);
+  assert.equal(evidence.cachedImageTokens, 50);
+  assert.ok(!JSON.stringify(evidence).includes("PRIVATE_"));
+  assert.ok(!JSON.stringify(evidence).includes("SECRET_"));
+  const input = { ...base, model: "gpt-6.2-sol", appliedModel: "gpt-6.2-sol",
+    requestedServiceTier: "default", appliedServiceTier: "default",
+    startedAt: "2026-11-29T21:00:00.000Z", webSearchCallCount: 1,
+    usage: { inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0,
+      outputTokens: 500, reasoningTokens: 0, totalTokens: 1500 }, imageGeneration: evidence };
+  const priced = calculateOpenAiOperationCost(input);
+  assert.equal(priced.costUsd, "0.021425", "text 0.007 + Web Search 0.01 + image 0.004425");
+  const breakdown = priced.pricingSnapshot?.imageGeneration as Record<string, unknown>;
+  assert.equal(breakdown.costUsd, "0.004425");
+  assert.equal(breakdown.model, "gpt-image-2.6-sunburst");
+  for (const [changes, reason] of [
+    [{ cachedTokens: null }, "image_tool_usage_incomplete"],
+    [{ cachedImageTokens: null }, "image_tool_usage_incomplete"],
+    [{ cachedImageTokens: 51 }, "image_tool_usage_mismatch"],
+    [{ callCount: 2 }, "image_tool_aggregate_not_provably_complete"],
+    [{ model: null }, "image_tool_pricing_not_covered"],
+    [{ outputTokens: null }, "image_tool_usage_incomplete"],
+    [{ totalTokens: 1 }, "image_tool_usage_mismatch"],
+  ] as const) {
+    const unavailable = calculateOpenAiOperationCost({ ...input, imageGeneration: { ...evidence, ...changes } });
+    assert.equal(unavailable.costUsd, null);
+    assert.equal(unavailable.costUnavailableReason, reason);
+  }
+  const noImages = calculateOpenAiOperationCost({ ...input, imageGeneration: {
+    ...evidence, callCount: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0,
+    textInputTokens: 0, imageInputTokens: 0, cachedTokens: 0,
+    cachedTextTokens: 0, cachedImageTokens: 0,
+  } });
+  assert.equal(noImages.costUsd, "0.017", "the unused tool must not incur a charge");
+  const closed = { model: "gpt-6.2-sol", started_at: input.startedAt,
+    finished_at: "2026-11-29T21:00:03.000Z", cost_status: "calculated", cost_usd: priced.costUsd,
+    cost_unavailable_reason: null, pricing_snapshot: priced.pricingSnapshot,
+    pricing_version: priced.pricingVersion, pricing_effective_at: priced.pricingEffectiveAt,
+    web_search_tool_version: null, web_search_price_per_call_usd: null };
+  const terminal: OpenAiCostOperationTerminal = { operationId: "40000000-0000-4000-8000-000000000001",
+    result: "success", finishedAt: closed.finished_at, ...input };
+  assert.equal(operationFinancialTerminal(closed, terminal).costUsd, "0.021425");
+  assert.throws(() => operationFinancialTerminal(closed, { ...terminal,
+    imageGeneration: { ...evidence, cachedImageTokens: 30 } }), /conflict/);
 }
 
 function validateGpt62SolStandard() {
