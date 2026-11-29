@@ -1,0 +1,170 @@
+import { z } from "zod";
+import type { OpenAiResponsesInput, OpenAiResponsesParser } from "../openai-responses/openAiResponsesAdapter";
+
+const dialoguePrompt = `Você é um especialista de excelência na criação de landing pages. A partir do nicho informado, conduza um diálogo consultivo, orientando e ajudando o cliente a definir as tarefas da landing page, apresentando exemplos, alternativas e recomendações quando pertinente.
+
+
+
+Quando considerar suficientes as informações, apresente uma síntese das tarefas para aprovação do cliente.`;
+
+const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
+
+
+
+Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional e responsiva, orientada à conversão.
+
+
+
+A partir do nicho e das tarefas aprovadas, explore amplamente seu conhecimento paramétrico e sua criatividade. Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
+
+
+
+Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
+
+
+
+Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
+
+const dialogueSchema = z.strictObject({
+  text: z.string().describe("Resposta ao cliente. Quando pronta para aprovação, apresente nela a síntese integral das tarefas."),
+  readyForApproval: z.boolean().describe("Verdadeiro somente quando o texto apresenta a síntese para aprovação."),
+});
+
+const creationSchema = z.strictObject({
+  name: z.string().describe("Nome sugerido da landing page."),
+  html: z.string().describe("Documento completo index.html. Use caminhos relativos para recursos da entrega. CSS e JavaScript podem ser incorporados."),
+  files: z.array(z.strictObject({
+    path: z.string().describe("Caminho relativo do arquivo textual a partir de index.html."),
+    contentType: z.string().describe("Tipo MIME do arquivo textual."),
+    text: z.string(),
+  })).describe("Arquivos textuais locais efetivamente utilizados além de index.html."),
+  images: z.array(z.strictObject({
+    result: z.number().int().describe("Posição, a partir de 1, da imagem entre os resultados da ferramenta de geração nesta resposta."),
+    path: z.string().describe("Caminho relativo do PNG efetivamente referenciado na página."),
+  })).describe("Associe imagens geradas e usadas aos caminhos referenciados. Deixe vazio quando nenhuma imagem gerada for usada."),
+  notes: z.string().nullable().describe("Ressalvas relevantes sobre a entrega, quando houver."),
+});
+
+type CreativeResponse<T> = Pick<OpenAiResponsesInput<T>, "request" | "parseResponse" | "promptVersion">;
+export type CreativeReply = z.infer<typeof dialogueSchema>;
+export type CreativeMessage = Readonly<{ role: "user" | "assistant"; text: string }>;
+export type CreativePage = Readonly<{
+  suggestedName: string;
+  entryFile: string;
+  files: readonly Readonly<{ path: string; contentType: string; data: Uint8Array }>[];
+  notes: string | null;
+}>;
+
+export function creativeDialogueRequest(
+  niche: string, history: readonly CreativeMessage[],
+): CreativeResponse<CreativeReply> {
+  return {
+    promptVersion: "d23a-dialogue-v1",
+    request: {
+      instructions: dialoguePrompt,
+      store: false,
+      input: [
+        { role: "user", content: JSON.stringify({ nicho: niche }) },
+        ...history.map(({ role, text }) => ({ role, content: text })),
+      ],
+      text: responseFormat("landing_page_dialogue", dialogueSchema),
+    },
+    parseResponse(payload) {
+      return parseOutput(payload, dialogueSchema, (reply) => reply.text.trim() ? reply : null);
+    },
+  };
+}
+
+export function creativeCreationRequest(input: Readonly<{
+  niche: string;
+  approvedTasks: string;
+  webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
+  imageGeneration: Readonly<Record<string, unknown> & { type: "image_generation"; output_format?: "png" }>;
+}>): CreativeResponse<CreativePage> {
+  return {
+    promptVersion: "d23a-creation-v1",
+    request: {
+      instructions: creationPrompt,
+      store: false,
+      input: JSON.stringify({ nicho: input.niche, tarefasAprovadas: input.approvedTasks }),
+      tools: [input.webSearch, input.imageGeneration],
+      tool_choice: "auto",
+      text: responseFormat("landing_page_delivery", creationSchema),
+    },
+    parseResponse(payload) {
+      return parseOutput(payload, creationSchema, (page, output) => {
+        if (!page.name.trim() || !page.html.trim()) return null;
+        const encoder = new TextEncoder();
+        const files = [
+          { path: "index.html", contentType: "text/html", data: encoder.encode(page.html) },
+          ...page.files.map(({ path, contentType, text }) => ({ path, contentType, data: encoder.encode(text) })),
+        ];
+        const images = output.map(record).filter((item) =>
+          item?.type === "image_generation_call" && item.status === "completed",
+        );
+        for (const image of page.images) {
+          const data = decodePng(images[image.result - 1]?.result);
+          if (!data || !/\.png$/i.test(image.path)) return null;
+          files.push({ path: image.path, contentType: "image/png", data });
+        }
+        if (new Set(files.map(({ path }) => path)).size !== files.length) return null;
+        return {
+          suggestedName: page.name,
+          entryFile: "index.html",
+          files,
+          notes: page.notes,
+        };
+      });
+    },
+  };
+}
+
+function responseFormat(name: string, shape: z.ZodObject) {
+  const schema = z.toJSONSchema(shape, { target: "draft-7" });
+  delete schema.$schema;
+  return { format: { type: "json_schema", name, strict: true, schema } };
+}
+
+function parseOutput<S extends z.ZodType, T>(
+  payload: unknown,
+  shape: S,
+  project: (data: z.infer<S>, output: unknown[]) => T | null,
+): ReturnType<OpenAiResponsesParser<T>> {
+  const response = record(payload);
+  const output = response?.output;
+  const invalid = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" } as const;
+  if (response?.status !== "completed" || !Array.isArray(output)) return invalid;
+  const parts = output.flatMap((item) => {
+    const message = record(item);
+    return message?.type === "message" && message.role === "assistant" && Array.isArray(message.content)
+      ? message.content.map(record) : [];
+  });
+  if (parts.some((part) => part?.type === "refusal")) {
+    return { ok: false, kind: "refusal", reason: "creative_response_refused" };
+  }
+  const text = parts.flatMap((part) =>
+    part?.type === "output_text" && typeof part.text === "string" ? [part.text] : [],
+  ).join("");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return invalid;
+  }
+  const parsed = shape.safeParse(json);
+  if (!parsed.success) return invalid;
+  const value = project(parsed.data, output);
+  return value === null ? invalid : { ok: true, value };
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function decodePng(value: unknown): Uint8Array | null {
+  if (typeof value !== "string" || value.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  const bytes = Buffer.from(value, "base64");
+  const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return bytes.length > pngSignature.length && bytes.subarray(0, pngSignature.length).equals(pngSignature)
+    ? Uint8Array.from(bytes) : null;
+}
