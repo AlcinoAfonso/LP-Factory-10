@@ -1,0 +1,221 @@
+import "server-only";
+
+import { Buffer } from "node:buffer";
+import { getAccessContext } from "@/lib/access/getAccessContext";
+import { requireAuthenticatedAccountMemberUser } from "@/lib/access/guards";
+import { createServiceClient } from "@/lib/supabase/service";
+import { readCommercialEntitlementSignal } from "../commercial-entitlements";
+
+const TABLE = "account_landing_page_records";
+const BUCKET = "landing-page-version-files";
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const UNSAFE_FILE_PATH = /(?:^\/|\/$|\/\/|(?:^|\/)\.{1,2}(?:\/|$)|[\p{Cc}%?#\\])/u;
+
+type VersionOrigin = "ai_generation" | "ai_adjustment" | "manual_edit" | "recovery";
+type Snapshot = Record<string, unknown>;
+
+type LandingPageFile = Readonly<{
+  path: string;
+  contentType: string;
+  data: Uint8Array;
+}>;
+
+type VersionDelivery = Readonly<{
+  versionId: string;
+  suggestedName: string;
+  nicheDescription: string;
+  tasks: Snapshot;
+  contextSnapshot: Snapshot;
+  origin: VersionOrigin;
+  entryFile: string;
+  files: readonly LandingPageFile[];
+}>;
+
+type Identity = {
+  id: string;
+  name: string | null;
+  status: "draft";
+  created_by: string;
+  created_at: string;
+};
+
+type Version = {
+  id: string;
+  version_number: number;
+  suggested_name: string;
+  niche_description: string;
+  tasks: Snapshot;
+  context_snapshot: Snapshot;
+  version_origin: VersionOrigin;
+  entry_file: string;
+  files: string[];
+  created_by: string;
+  created_at: string;
+};
+
+type VersionSummary = Pick<Version, "id" | "version_number" | "created_by" | "created_at">;
+type IdentityReadRow = (Identity & { version_number: null }) | (VersionSummary & { name: null; status: null });
+
+function normalizeId(id: string) {
+  if (!UUID.test(id)) throw new Error("landing_page_invalid_id");
+  return id.toLowerCase();
+}
+
+function versionFileKey(accountId: string, landingPageId: string, versionId: string, path: string) {
+  return [accountId, landingPageId, versionId, path].join("/");
+}
+
+async function requireAccess(accountSubdomain: string, write: boolean) {
+  const actor = await requireAuthenticatedAccountMemberUser();
+  if (!actor.allowed) throw new Error("landing_page_access_denied");
+  const actorId = actor.context.actorUserId;
+  const access = await getAccessContext({
+    params: { account: accountSubdomain },
+    userId: actorId,
+    throwOnReadError: true,
+  });
+  const account = access?.account;
+  const member = access?.member;
+  if (!access || access.blocked || account?.status !== "active" || member?.status !== "active"
+      || !member.role || (write && member.role === "viewer")) {
+    throw new Error("landing_page_access_denied");
+  }
+
+  const entitlement = await readCommercialEntitlementSignal({ accountId: account.id });
+  if (!entitlement.ok) throw new Error("landing_page_entitlement_unavailable");
+  if (!entitlement.signal.isCommerciallyEligible) throw new Error("landing_page_access_denied");
+
+  return { accountId: account.id, actorId, client: createServiceClient() };
+}
+
+export async function createLandingPageIdentity(accountSubdomain: string, landingPageId: string) {
+  const id = normalizeId(landingPageId);
+  const { accountId, actorId, client } = await requireAccess(accountSubdomain, true);
+  const { data, error } = await client.rpc("create_account_landing_page_identity_v1", {
+    p_account_id: accountId,
+    p_landing_page_id: id,
+    p_actor_id: actorId,
+  });
+  if (error || data !== id) throw new Error("landing_page_create_failed");
+  return id;
+}
+
+export async function readLandingPageIdentity(accountSubdomain: string, landingPageId: string) {
+  const id = normalizeId(landingPageId);
+  const { accountId, client } = await requireAccess(accountSubdomain, false);
+  const columns = "id, name, status, version_number, created_by, created_at";
+  const { data, error } = await client.from(TABLE)
+    .select<typeof columns, IdentityReadRow>(columns)
+    .eq("account_id", accountId)
+    .eq("landing_page_id", id)
+    .order("version_number", { ascending: false, nullsFirst: true })
+    .limit(2);
+  if (error) throw new Error("landing_page_read_failed");
+  const [identity, latest] = data;
+  if (!identity || identity.version_number !== null) return null;
+
+  const latestVersion = latest && latest.version_number !== null
+    ? { id: latest.id, version_number: latest.version_number, created_by: latest.created_by, created_at: latest.created_at }
+    : null;
+  return { id, name: identity.name, status: identity.status,
+    created_by: identity.created_by, created_at: identity.created_at, latestVersion };
+}
+
+async function loadVersion(
+  client: ReturnType<typeof createServiceClient>, accountId: string, landingPageId: string, versionId: string,
+) {
+  const { data, error } = await client.from(TABLE)
+    .select("id, version_number, suggested_name, niche_description, tasks, context_snapshot, version_origin, entry_file, files, created_by, created_at")
+    .eq("account_id", accountId)
+    .eq("landing_page_id", landingPageId)
+    .eq("id", versionId)
+    .not("version_number", "is", null)
+    .maybeSingle<Version>();
+  if (error) throw new Error("landing_page_read_failed");
+  return data;
+}
+
+export async function readLandingPageVersion(accountSubdomain: string, landingPageId: string, versionId: string) {
+  const { accountId, client } = await requireAccess(accountSubdomain, false);
+  return loadVersion(client, accountId, normalizeId(landingPageId), normalizeId(versionId));
+}
+
+export async function readLandingPageFile(
+  accountSubdomain: string, landingPageId: string, versionId: string, path: string,
+) {
+  const { accountId, client } = await requireAccess(accountSubdomain, false);
+  const id = normalizeId(landingPageId);
+  const version = await loadVersion(client, accountId, id, normalizeId(versionId));
+  if (!version?.files.includes(path)) return null;
+
+  const { data, error } = await client.storage.from(BUCKET)
+    .download(versionFileKey(accountId, id, version.id, path));
+  if (error) throw new Error("landing_page_file_read_failed");
+  return data;
+}
+
+export async function saveLandingPageVersion(
+  accountSubdomain: string, landingPageId: string, delivery: VersionDelivery,
+) {
+  const id = normalizeId(landingPageId);
+  const versionId = normalizeId(delivery.versionId);
+  const paths = delivery.files.map((file) => file.path).sort();
+  if (!delivery.suggestedName.trim() || !delivery.nicheDescription.trim() || versionId === id
+      || !/\.html?$/i.test(delivery.entryFile) || !paths.includes(delivery.entryFile)
+      || new Set(paths).size !== paths.length
+      || delivery.files.some((file) => !file.path || UNSAFE_FILE_PATH.test(file.path)
+        || Buffer.byteLength(file.path) > 913 || !file.contentType.trim()
+        || (file.path === delivery.entryFile && file.data.byteLength === 0))) {
+    throw new Error("landing_page_invalid_delivery");
+  }
+
+  const { accountId, actorId, client } = await requireAccess(accountSubdomain, true);
+  const { data: identity, error: identityError } = await client.from(TABLE)
+    .select("id")
+    .eq("account_id", accountId)
+    .eq("identity_id", id)
+    .maybeSingle();
+  if (identityError) throw new Error("landing_page_read_failed");
+  if (!identity) throw new Error("landing_page_not_found");
+
+  const existing = await loadVersion(client, accountId, id, versionId);
+  if (existing && (existing.created_by !== actorId || existing.files.length !== paths.length
+      || paths.some((path, index) => path !== existing.files[index]))) {
+    throw new Error("landing_page_version_conflict");
+  }
+
+  const storage = client.storage.from(BUCKET);
+  for (const file of delivery.files) {
+    const key = versionFileKey(accountId, id, versionId, file.path);
+    if (!existing) {
+      const { error } = await storage.upload(key, file.data, {
+        contentType: file.contentType.trim().toLowerCase(),
+        upsert: false,
+      });
+      if (!error) continue;
+    }
+
+    // A retry may reuse an object already written for this version only if it is identical.
+    const { data, error } = await storage.download(key);
+    if (error || !data || data.type !== file.contentType.trim().toLowerCase()
+        || Buffer.compare(Buffer.from(await data.arrayBuffer()), file.data) !== 0) {
+      throw new Error("landing_page_file_write_failed");
+    }
+  }
+
+  const { data, error } = await client.rpc("append_account_landing_page_version_v1", {
+    p_account_id: accountId,
+    p_landing_page_id: id,
+    p_version_id: versionId,
+    p_actor_id: actorId,
+    p_name: delivery.suggestedName,
+    p_niche_description: delivery.nicheDescription,
+    p_tasks: delivery.tasks,
+    p_context_snapshot: delivery.contextSnapshot,
+    p_origin: delivery.origin,
+    p_entry_file: delivery.entryFile,
+    p_files: paths,
+  });
+  if (error || typeof data !== "number") throw new Error("landing_page_save_failed");
+  return { id: versionId, versionNumber: data };
+}

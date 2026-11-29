@@ -1201,6 +1201,20 @@
 - Bucket communication-base-assets privado, aplicado pela mesma migration, com file_size_limit de 4194304 bytes e MIME permitido image/png, image/jpeg e image/webp.
 - Nenhuma policy de cliente foi criada para o bucket. Upload e acesso aos objetos passam pelo boundary server-side autorizado por conta e material; a identidade persistida usa bucket/path, sem URL assinada persistente.
 
+1.40 account_landing_page_records — D23, Etapa 1
+1.40.1 Identidade e versões
+- Uma linha de identidade usa `id = landing_page_id`, `version_number` nulo, estado inicial `draft` e nome operacional preenchido na primeira entrega. Versões têm UUID próprio, número positivo e conteúdo imutável. Autor e data da última edição salva vêm da versão de maior número.
+- A chave gerada `identity_id` existe somente nas linhas de identidade. A FK para `(account_id, identity_id)` na mesma tabela restringe cada versão à identidade da mesma conta. A unicidade cobre `(account_id, landing_page_id, version_number)`.
+- Cada versão preserva nome sugerido, nicho textual histórico, tarefas e contexto como objetos JSON, origem, entrada HTML, caminhos relativos dos arquivos, autor e data. A guarda vigente de redefinição de nicho continua consultando `account_landing_pages` (1.13.5–1.13.6).
+
+1.40.2 Acesso, salvamento e auditoria
+- RLS habilitado e sem policies de cliente. `service_role` tem SELECT e execução exclusiva das RPCs `create_account_landing_page_identity_v1` e `append_account_landing_page_version_v1`. As RPCs usam SECURITY DEFINER, search_path vazio e revalidam conta ativa e vínculo ativo com papel de edição. O adapter server-only deriva o ator do Auth e verifica Access Context e elegibilidade comercial.
+- O append bloqueia a identidade, confere a presença do conjunto de arquivos no Storage e atribui o próximo número em transação. Reenvio da mesma entrega com o mesmo UUID e autor retorna a versão já gravada; divergência falha. As gravações registram `landing_page_created` e `landing_page_version_saved` em `audit_logs`, com o ator explícito e, para versão, a origem e o indicador de execução por IA.
+
+1.40.3 Storage
+- O bucket privado `landing-page-version-files` usa `<conta>/<lp>/<versão>/<caminho relativo>`. Policy restritiva impede acesso direto de anon e authenticated. O adapter grava com upsert desabilitado e só reutiliza um objeto existente com conteúdo e tipo iguais. Leituras conferem a versão da conta e seu manifesto. Arquivos de um salvamento interrompido podem ficar no prefixo privado e são reutilizáveis em retry idêntico.
+- Migration `supabase/migrations/20261129130700_d23_landing_page_persistence.sql`. Aplicação hospedada segue o fluxo pós-merge de Platform Config 2.3.
+
 2. Views
 
 2.1 v_access_context_v2
