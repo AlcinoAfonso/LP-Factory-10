@@ -48,7 +48,7 @@ test("removes document navigators and external embeds but preserves local anchor
       <a href="#contact">Local</a><script>window.localFixture = true;</script></body>`),
   ]);
   assert.doesNotMatch(result, /example\.invalid|http-equiv|prefetch|<iframe|<object|target=|ping=/);
-  assert.match(result, /<a>External<\/a>\s*<a href="#contact">Local<\/a>/);
+  assert.match(result, /<a>External<\/a>\s*<a href="about:srcdoc#contact">Local<\/a>/);
   assert.match(result, /window\.localFixture = true/);
 });
 

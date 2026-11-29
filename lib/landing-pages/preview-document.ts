@@ -192,6 +192,10 @@ export async function compileLandingPagePreview(entryFile: string, files: readon
       }
       node.attrs = node.attrs.filter((attribute) => !["target", "formtarget", "ping", "integrity"].includes(attribute.name) &&
         !((tagName === "a" || tagName === "area") && attribute.name === "href" && !attribute.value.startsWith("#")));
+      if (tagName === "a" || tagName === "area") {
+        const href = get("href");
+        if (href) href.value = `about:srcdoc${href.value}`;
+      }
 
       for (const name of resources.get(tagName) ?? []) {
         const attribute = get(name);
