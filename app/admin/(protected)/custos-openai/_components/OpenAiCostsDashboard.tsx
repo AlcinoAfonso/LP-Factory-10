@@ -36,6 +36,7 @@ const WORKLOAD_OPTIONS = [
   "communication_base_stage1_assistance",
   "communication_base_stage2_intelligence",
   "communication_base_agent",
+  "landing_page_creative",
   "landing_page_dynamic_market_research",
   "supabase_inspect",
 ] as const satisfies readonly OpenAiCostReadWorkloadId[];
@@ -113,7 +114,7 @@ export function OpenAiCostsDashboard({ startDate, endDate }: Props) {
                 </FormLabel>
                 <FormLabel label="Produto/serviço">
                   <select value={product} onChange={event => setProduct(event.target.value)} className={controlClassName} disabled={universe === "lp_factory"}>
-                    <option value="">Todos</option><option value="communication_base">Base de Comunicação</option><option value="unlinked">Sem produto identificado</option>
+                    <option value="">Todos</option><option value="communication_base">Base de Comunicação</option><option value="landing_page">Landing Pages</option><option value="unlinked">Sem produto identificado</option>
                   </select>
                 </FormLabel>
               </div>

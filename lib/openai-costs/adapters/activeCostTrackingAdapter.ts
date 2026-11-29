@@ -79,7 +79,8 @@ export const activeCostTrackingAdapter: OpenAiCostTrackingAdapter = Object.freez
     const client = createServiceClient();
     const args = { ...executionStartRpc(input), p_occurrence_id: input.occurrenceId };
     const { data, error } = dimensions
-      ? await client.rpc("start_openai_cost_execution_v4", {
+      ? await client.rpc(dimensions.product?.type === "landing_page"
+        ? "start_openai_cost_execution_v5" : "start_openai_cost_execution_v4", {
         ...args,
         p_product_type: dimensions.product?.type ?? null,
         p_product_instance_id: dimensions.product?.instanceId ?? null,

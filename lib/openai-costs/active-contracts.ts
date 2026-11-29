@@ -11,7 +11,8 @@ export const OPENAI_ACTIVE_COST_CONTRACT_VERSION = "e21.5.6-v2";
 export const OPENAI_RETIRED_COST_WORKLOAD_IDS = ["landing_page_dynamic_market_research", "taxon_input_catalog_sufficiency_evaluation"] as const;
 
 export type OpenAiRetiredCostWorkloadId = (typeof OPENAI_RETIRED_COST_WORKLOAD_IDS)[number];
-export type OpenAiCostReadWorkloadId = OpenAiWorkloadId | OpenAiRetiredCostWorkloadId;
+export type OpenAiCostWorkloadId = OpenAiWorkloadId | "landing_page_creative";
+export type OpenAiCostReadWorkloadId = OpenAiCostWorkloadId | OpenAiRetiredCostWorkloadId;
 
 export type OpenAiCostEnvironment = Exclude<OpenAiWorkloadEnvironment, "unknown">;
 export type OpenAiCostExecutionOrigin = "runtime" | "administrative_proof";
@@ -22,12 +23,12 @@ export type OpenAiEconomicDimensionStatus = "v3_operation_period" | "v2_active" 
 
 export const openAiCostActionKinds = [
   "category_3_generate", "communication_base_generate", "communication_base_adjust",
-  "niche_resolution", "initial_attendance",
+  "niche_resolution", "initial_attendance", "landing_page_create",
 ] as const;
 export type OpenAiCostActionKind = (typeof openAiCostActionKinds)[number];
 export type OpenAiCostOccurrenceDimensions = Readonly<{
   action: OpenAiCostActionKind;
-  product: Readonly<{ type: "communication_base"; instanceId: string }> | null;
+  product: Readonly<{ type: "communication_base" | "landing_page"; instanceId: string }> | null;
 }>;
 
 export type OpenAiCostEconomicEvent =
@@ -57,7 +58,7 @@ export type OpenAiCostEconomicContext = Readonly<{
 export type OpenAiCostExecutionContext = Readonly<{
   executionId: string;
   occurrenceId?: string;
-  workload: OpenAiWorkloadId;
+  workload: OpenAiCostWorkloadId;
   environment: OpenAiCostEnvironment;
   executionOrigin: OpenAiCostExecutionOrigin;
   economicContext: OpenAiCostEconomicContext;
@@ -68,7 +69,7 @@ export type OpenAiCostExecutionContext = Readonly<{
 
 export type OpenAiCostOperationContext = Readonly<{
   operationId: string;
-  admissionScope?: Readonly<{ environment: OpenAiCostEnvironment; workload: OpenAiWorkloadId }>;
+  admissionScope?: Readonly<{ environment: OpenAiCostEnvironment; workload: OpenAiCostWorkloadId }>; 
   executionId: string;
   sequence: number;
   retryOfOperationId?: string | null;
@@ -80,6 +81,22 @@ export type OpenAiCostOperationContext = Readonly<{
   contractVersion?: string | null;
   requestId?: string | null;
   startedAt: string;
+}>;
+
+export type OpenAiImageGenerationEvidence = Readonly<{
+  requested: boolean;
+  model: string | null;
+  callCount: number | null;
+  inputTokens: number | null;
+  textInputTokens: number | null;
+  imageInputTokens: number | null;
+  outputTokens: number | null;
+  imageOutputTokens: number | null;
+  textOutputTokens: number | null;
+  totalTokens: number | null;
+  cachedTokens: number | null;
+  cachedImageTokens: number | null;
+  cachedTextTokens: number | null;
 }>;
 
 export type OpenAiCostOperationTerminal = Readonly<{
@@ -100,6 +117,7 @@ export type OpenAiCostOperationTerminal = Readonly<{
   cacheWriteTokens12h?: number | null;
   webSearchCallCount?: number | null;
   webSearchRequested?: boolean;
+  imageGeneration?: OpenAiImageGenerationEvidence | null;
   finishedAt: string;
 }>;
 
@@ -250,7 +268,7 @@ export type OpenAiActiveCostFilters = Readonly<{
   universe?: OpenAiCostUniverse | null;
   accountId?: string | null;
   workload?: OpenAiCostReadWorkloadId | null;
-  product?: "communication_base" | "unlinked" | null;
+  product?: "communication_base" | "landing_page" | "unlinked" | null;
 }>;
 
 export function communicationBaseCostContext(
@@ -260,6 +278,14 @@ export function communicationBaseCostContext(
   return {
     ...clientOpenAiCostContext(accountId),
     occurrenceDimensions: { action, product: { type: "communication_base", instanceId: accountId } },
+  };
+}
+
+export function landingPageCostContext(accountId: string, landingPageId: string): OpenAiCostEconomicContext {
+  return {
+    ...clientOpenAiCostContext(accountId),
+    // This identity belongs to account_landing_page_records; legacy landing_page economic events are forbidden.
+    occurrenceDimensions: { action: "landing_page_create", product: { type: "landing_page", instanceId: landingPageId } },
   };
 }
 

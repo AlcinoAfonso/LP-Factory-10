@@ -34,6 +34,7 @@ const openAiWorkloadIds = [
   ...openAiProductWorkloadIds,
   ...openAiOperationalWorkloadIds,
   ...OPENAI_RETIRED_COST_WORKLOAD_IDS,
+  "landing_page_creative",
 ] as const;
 const openAiConfigurationSources = ["repo_catalog", "supabase_operational"] as const;
 
@@ -405,6 +406,12 @@ function parseOccurrence(
   if (row.product_type === "communication_base" && accountId !== null && row.product_instance_id === accountId &&
       (action === "category_3_generate" || action === "communication_base_generate" || action === "communication_base_adjust")) {
     return { id, closedAt, dimensions: { action, product: { type: "communication_base", instanceId: accountId } } };
+  }
+  if (row.product_type === "landing_page" && accountId !== null &&
+      uuid(row.product_instance_id) !== null && action === "landing_page_create") {
+    return { id, closedAt, dimensions: { action, product: {
+      type: "landing_page", instanceId: String(row.product_instance_id),
+    } } };
   }
   return undefined;
 }

@@ -32,6 +32,7 @@ const OPENAI_COST_WORKLOAD_IDS = [
   ...openAiProductWorkloadIds,
   ...openAiOperationalWorkloadIds,
   ...OPENAI_RETIRED_COST_WORKLOAD_IDS,
+  "landing_page_creative",
 ] as const;
 
 export type OpenAiCostsPeriodSelection = Readonly<{
@@ -211,7 +212,7 @@ export function parseOpenAiActiveCostFilters(input: Readonly<{
       ? input.workload as OpenAiActiveCostFilters["workload"]
       : undefined;
   const product = input.product === "" || input.product == null ? null : input.product;
-  if (product !== null && product !== "communication_base" && product !== "unlinked") return null;
+  if (product !== null && product !== "communication_base" && product !== "landing_page" && product !== "unlinked") return null;
   if (universe === undefined || accountId === undefined || workload === undefined) return null;
   if (universe === "lp_factory" && accountId !== null) return null;
   return Object.freeze({ universe, accountId, workload, ...(product !== null && { product }) });
