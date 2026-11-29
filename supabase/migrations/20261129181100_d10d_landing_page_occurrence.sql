@@ -36,8 +36,7 @@ begin
   -- An identity may exist before the first version; do not infer it from the retired LP table.
   perform 1 from public.account_landing_page_records lp
     where lp.account_id=p_account_id and lp.id=p_product_instance_id
-      and lp.landing_page_id=p_product_instance_id and lp.version_number is null
-    for share;
+      and lp.landing_page_id=p_product_instance_id and lp.version_number is null;
   if not found then raise exception using errcode='23503',message='openai_lp_identity_missing'; end if;
 
   -- Preserve the same locking, identity consistency and execution admission semantics as v4.
