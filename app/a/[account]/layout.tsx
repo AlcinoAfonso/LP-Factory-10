@@ -26,12 +26,12 @@ export default async function Layout({ children, params }: LayoutProps) {
   const ctx = await getClientAccountSectionContext(slug);
   const userEmail = await getUserEmail();
   const accountId = ctx?.account?.id ?? null;
-  const communicationBaseEntitlement = isCommunicationBaseEnabled() && accountId &&
-    ctx?.account?.status === "active" && ctx?.member?.status === "active"
+  const hasAccountAccess = Boolean(accountId && !ctx?.blocked && ctx?.account?.status === "active" && ctx?.member?.status === "active");
+  const commercialEntitlement = hasAccountAccess && accountId
     ? await readCommercialEntitlementSignal({ accountId })
     : null;
-  const communicationBaseEnabled = communicationBaseEntitlement?.ok === true &&
-    communicationBaseEntitlement.signal.isCommerciallyEligible;
+  const commerciallyEligible = commercialEntitlement?.ok === true && commercialEntitlement.signal.isCommerciallyEligible;
+  const communicationBaseEnabled = isCommunicationBaseEnabled() && commerciallyEligible;
   const primaryTaxon = accountId
     ? await getAccountOfficialNiche({ accountId })
     : null;
@@ -39,7 +39,6 @@ export default async function Layout({ children, params }: LayoutProps) {
     ? await getConfirmedOperationalNicheResolutionLabel({ accountId })
     : null;
   const resolvedNicheLabel = primaryTaxon?.name ?? operationalNicheLabel;
-  const hasAccountAccess = Boolean(accountId && !ctx?.blocked && ctx?.account?.status === "active" && ctx?.member?.status === "active");
   const [currentBase, completedSetupName] = hasAccountAccess && accountId
     ? await Promise.all([readCommunicationBase(accountId), readCompletedPendingSetupName(accountId)])
     : [null, null];
@@ -63,6 +62,7 @@ export default async function Layout({ children, params }: LayoutProps) {
         accountIdentity={publicName ? { publicName, officialTaxonName: primaryTaxon?.name ?? null, operationalNicheLabel } : undefined}
         accountMembersEnabled={isAccountMembersEnabled()}
         communicationBaseEnabled={communicationBaseEnabled}
+        landingPagesEnabled={commerciallyEligible && Boolean(ctx?.member?.role)}
       />
       {children}
     </AccessProvider>
