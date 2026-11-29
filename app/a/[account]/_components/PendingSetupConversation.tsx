@@ -8,7 +8,7 @@ import { FormField, FormFieldError, FormFieldHint, FormFieldLabel } from "@/comp
 import { Input } from "@/components/ui/input";
 import type { pendingSetupWhatsApp } from "../../../../lib/onboarding/niche-agent/dialogue";
 import type { PendingSetupConversation as PendingSetupConversationContract } from "../../../../lib/onboarding/pending-setup/contracts";
-import { formatWhatsApp, NicheConversation, nicheConversationHeaderClass } from "./NicheConversation";
+import { formatWhatsApp, NicheConversation, nicheConversationFieldClass, nicheConversationHeaderClass } from "./NicheConversation";
 import {
   completePendingSetupAction,
   conversePendingSetupAction,
@@ -136,6 +136,7 @@ export function PendingSetupConversation({
                 <Input id="completion-whatsapp" name="whatsapp_contact" type="tel" inputMode="numeric"
                   autoComplete="tel" placeholder="(99) 99999-9999" maxLength={15} value={whatsApp}
                   onChange={event => setWhatsApp(formatWhatsApp(event.target.value))} disabled={isCompletionPending}
+                  className={cn("min-h-11", nicheConversationFieldClass)}
                   aria-describedby={whatsApp && !whatsAppComplete ? "completion-whatsapp-hint" : undefined} />
                 {whatsApp && !whatsAppComplete ? (
                   <FormFieldHint id="completion-whatsapp-hint">Número incompleto. Você pode seguir sem informar.</FormFieldHint>

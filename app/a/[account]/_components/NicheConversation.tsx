@@ -14,6 +14,7 @@ type Message = Readonly<{ id: string; role: "user" | "assistant"; content: strin
 type Submission = Readonly<{ account: string; dialogueId: string | null; version: number; requestId: string; content: string }>;
 
 export const nicheConversationHeaderClass = "bg-brand-dark-900 px-4 py-3 text-white sm:px-6";
+export const nicheConversationFieldClass = "!border-muted-foreground/80";
 
 export function formatWhatsApp(raw: string) {
   const digits = raw.replace(/\D/g, "").slice(0, 11);
@@ -184,14 +185,15 @@ export function NicheConversation({
           {!pendingMessage ? <FormField>
             <FormFieldLabel htmlFor="niche-message">{label}</FormFieldLabel>
             <Textarea ref={input} id="niche-message" value={draft} onChange={event => setDraft(event.target.value)}
-              maxLength={4000} rows={3} readOnly={pending} />
+              maxLength={4000} rows={3} readOnly={pending} className={branded ? nicheConversationFieldClass : undefined} />
           </FormField> : null}
           {showWhatsApp && !pendingMessage ? <FormField>
             <FormFieldLabel htmlFor="niche-whatsapp">WhatsApp para contato com a LP Factory (opcional)</FormFieldLabel>
             <Input ref={contactInput} id="niche-whatsapp" type="tel" inputMode="numeric" autoComplete="tel"
               placeholder="(99) 99999-9999" maxLength={15} value={whatsApp}
               aria-describedby={whatsApp && !whatsAppComplete ? "niche-whatsapp-hint" : undefined}
-              onChange={event => setWhatsApp(formatWhatsApp(event.target.value))} disabled={pending} />
+              onChange={event => setWhatsApp(formatWhatsApp(event.target.value))} disabled={pending}
+              className={branded ? cn("min-h-11", nicheConversationFieldClass) : undefined} />
             {whatsApp && !whatsAppComplete ? <FormFieldHint id="niche-whatsapp-hint">
               Número incompleto. A conversa pode continuar sem ele.
             </FormFieldHint> : null}
