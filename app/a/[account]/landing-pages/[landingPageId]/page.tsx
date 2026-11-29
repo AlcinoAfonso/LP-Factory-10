@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
+import { readCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
+import { CreativeConversation } from "./CreativeConversation";
 import { LandingPagePreview } from "./LandingPagePreview";
 
 const taskLabels = new Map([
@@ -46,7 +48,9 @@ export default async function LandingPageDetail({ params, searchParams }: {
   if (!result) notFound();
 
   const { identity, version, versions } = result;
+  const conversation = await readAuthorized(readCreativeDialogue(account, identity.id));
   const listHref = `/a/${encodeURIComponent(account)}/landing-pages`;
+  const notes = conversation && version && typeof version.context_snapshot.notes === "string" ? version.context_snapshot.notes : null;
   const details = version ? Object.entries(version.tasks)
     .map(([key, value]) => ({ key, label: taskLabel(key), value: taskText(value) })).filter((task) => task.value) : [];
 
@@ -54,10 +58,10 @@ export default async function LandingPageDetail({ params, searchParams }: {
     <ManagementSection>
       <Link href={listHref} className={`${linkClass} -ml-2 text-sm`}>Voltar para Landing Pages</Link>
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold text-foreground [overflow-wrap:anywhere]">{identity.name ?? "LP sem nome"}</h1>
+        <h1 className="text-2xl font-semibold text-foreground [overflow-wrap:anywhere]">{identity.name ?? (conversation ? "Nova Landing Page" : "LP sem nome")}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <LandingPageStatus status={identity.status} />
-          {version ? <span>Versão {version.version_number}</span> : <span>Criada em <LandingPageDate timestamp={identity.created_at} /></span>}
+          {version ? <span>Versão {version.version_number}{conversation ? " salva" : ""}</span> : <span>Criada em <LandingPageDate timestamp={identity.created_at} /></span>}
         </div>
       </div>
 
@@ -93,11 +97,16 @@ export default async function LandingPageDetail({ params, searchParams }: {
                   <dd className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{task.value}</dd>
                 </div>
               ))}
+              {notes && <div><dt className="font-medium">Ressalvas</dt><dd className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{notes}</dd></div>}
             </dl>
             {details.length === 0 && <p className="px-3 pb-3 text-sm text-muted-foreground sm:px-4">Nenhuma tarefa registrada para esta versão.</p>}
           </details>
+          {conversation && <details className="space-y-2">
+            <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">Histórico da conversa</summary>
+            <CreativeConversation conversation={conversation} saved />
+          </details>}
         </>
-      ) : <EmptyState title="Nenhuma versão salva" />}
+      ) : conversation ? <CreativeConversation conversation={conversation} saved={false} /> : <EmptyState title="Nenhuma versão salva" />}
     </ManagementSection>
   );
 }

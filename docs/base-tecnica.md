@@ -235,6 +235,11 @@
 - O Dashboard entrega os recursos por uma porta dedicada ao iframe `srcdoc` sandboxed de origem opaca. O iframe cria URLs de Blob locais e fecha a porta antes de executar o conteúdo da LP. A CSP do documento externo bloqueia a navegação de rede do iframe interno. A CSP da prévia bloqueia fetch, subrecursos externos, formulários e popups. Links externos e embeds ficam inativos.
 - A prévia preserva HTML/CSS/JS incorporados ou associados, âncoras, referências estáticas locais e arquivos embutidos. A fidelidade de referências dinâmicas e mídias externas depende da avaliação com a primeira entrega real. A prova hospedada de upload/download permanece obrigatória antes da integração efetiva do Agente LP na Etapa 4.
 
+3.15.11 Abertura e diálogo do Especialista Criativo — D23, Etapa 4
+- A ação da listagem revalida sessão, conta, papel de edição, elegibilidade e nicho oficial. Abre identidade e diálogo na mesma transação, com retry no mesmo UUID. O detalhe retoma o diálogo específico da LP e mostra a versão somente após o salvamento.
+- O estado do diálogo conserva o nicho textual e as mensagens de tarefas. A aprovação sob lock referencia a síntese efetivamente apresentada. Os adaptadores aprovados pelo D23A recebem somente esse contexto e encaminham a entrega e os arquivos originais ao recebimento existente.
+- O envio real, a criação e o encerramento da ocorrência dependem dos contratos E21/D10D validados, da prova hospedada do Storage e de autorização expressa para o teste cobrável.
+
 3.16 Configuração e observabilidade de workloads OpenAI
 - `lib/openai-workloads/` resolve configuração somente pela API pública, sem variáveis legadas de modelo ou registry interno no consumidor. Produto é textual; catálogo de modelos de imagem permanece independente.
 - Boundary comum não transporta chamadas nem contém secrets, prompts, schemas funcionais, fallback ou persistência de domínio.

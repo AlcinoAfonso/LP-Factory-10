@@ -657,8 +657,8 @@
 
 1.19B.1 Chaves, constraints e relacionamentos
 - PK: id uuid; ordinal >= 1. Preserva UNIQUE (conversation_id, ordinal) e acrescenta UNIQUE (dialogue_id, ordinal).
-- conversation_id passa a nullable, preservando FK → account_pending_setup_conversations(id) ON UPDATE CASCADE ON DELETE RESTRICT. dialogue_id nullable referencia account_dialogues(id), com ON UPDATE NO ACTION e ON DELETE RESTRICT. CHECK exige exatamente um dos dois vínculos.
-- role: user | assistant; content: 1–4.000 caracteres após trim; created_at: timestamptz NOT NULL DEFAULT now(). O participante e a jornada vêm do Diálogo account_niche ou da conversa Pending Setup correspondente.
+- conversation_id nullable preserva a FK do Pending Setup. dialogue_id nullable preserva a FK de Nicho. `creative_dialogue_id` referencia a identidade de LP em `account_dialogues.landing_page_identity_id`, com ordinal único por diálogo. O CHECK exige exatamente um dos três vínculos.
+- role: user | assistant; content não vazio após trim, com o teto de 4.000 caracteres preservado para Pending Setup e Nicho. `creative_synthesis` identifica somente respostas do Especialista Criativo. created_at: timestamptz NOT NULL DEFAULT now().
 
 1.19B.2 Segurança
 - Append-only operacional; Trigger Hub: não; sem update/delete de conteúdo ou auditoria row-level.
@@ -670,11 +670,12 @@
 1.19C.1 Chaves, campos e relacionamentos
 - PK: id uuid, sem default; UNIQUE auxiliar: (id, account_id, user_id).
 - account_id e user_id: uuid NOT NULL; FK composta → account_users(account_id, user_id) ON UPDATE CASCADE ON DELETE RESTRICT.
-- origin: text NOT NULL, CHECK admite pending_setup ou account_niche.
+- origin: text NOT NULL, CHECK admite pending_setup, account_niche ou landing_page_creative. A origem criativa usa a identidade da LP como id do diálogo e a FK composta `(account_id, landing_page_identity_id)` para a identidade da mesma conta. Mantém uma conversa por LP, com o nicho textual lido na abertura.
 - started_at: timestamptz NOT NULL DEFAULT now(); ended_at: timestamptz nullable, com CHECK ended_at IS NULL OR ended_at >= started_at.
 - version: bigint NOT NULL DEFAULT 0, entre 0 e 9007199254740991. niche_state: jsonb NOT NULL DEFAULT {}, restrito a objeto; conserva contexto, revisão observada, requestId, resposta e proposta persistidas do nicho.
 - pending_turn_token: uuid nullable; pending_turn_started_at: timestamptz nullable; CHECK exige ambos nulos ou ambos preenchidos.
 - Pending Setup mantém o mesmo id da conversa e suas mensagens por conversation_id. A conta ativa usa Diálogo próprio account_niche e o vínculo alternativo dialogue_id em account_pending_setup_messages, sem nova tabela de mensagens.
+- A aprovação criativa registra a mensagem, o ator e a data. A FK da aprovação exige que a mensagem pertença à LP. A reserva de turno, a gravação da resposta e a aprovação usam o mesmo lock do diálogo; a aprovação aceita somente a síntese mais recente e registra uma única transição.
 - Índice account_dialogues_account_user_started_idx em (account_id, user_id, started_at).
 
 1.19C.2 Segurança
@@ -682,6 +683,7 @@
 - service_role: SELECT, INSERT e UPDATE; sem DELETE.
 - Sem participação no Trigger Hub ou trigger próprio.
 - Migration aplicada: 20261007153217_e10_12_account_context_attendance.sql.
+- A extensão criativa está em `20261129210000_d23_creative_dialogue.sql`. As novas RPCs usam SECURITY INVOKER e EXECUTE restrito a service_role. A abertura reaproveita a RPC de identidade e sua auditoria na mesma transação.
 
 1.19D account_context_summaries
 

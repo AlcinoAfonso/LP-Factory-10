@@ -8,12 +8,14 @@ import { buildDialogueCostDetail, dialogueIdentitySchema, DIALOGUE_PAGE_SIZE, pa
 import { executionColumns, readCostLedgerOperations } from "./costLedgerReadAdapter";
 
 const metadataColumns = "id,account_id,origin,started_at,ended_at";
+const nicheDialogueOrigins = ["pending_setup", "account_niche"];
 
 export async function listOpenAiCostDialogues(period: OpenAiCostsPeriod, active: OpenAiActiveCostReadModel | null): Promise<DialogueListResult> {
   try {
     const client = createServiceClient();
     const rows = await readDialoguePages(async after => {
       let query = client.from("account_dialogues").select(metadataColumns)
+        .in("origin", nicheDialogueOrigins)
         .gte("started_at", new Date(period.startTime * 1000).toISOString()).lt("started_at", new Date(period.endTime * 1000).toISOString())
         .order("id").limit(DIALOGUE_PAGE_SIZE);
       if (after) query = query.gt("id", after);
@@ -31,7 +33,8 @@ export async function listOpenAiCostDialogues(period: OpenAiCostsPeriod, active:
       ["pending_setup_conversation", "niche_resolution"].includes(e.workload)).map(e => e.economicEvent!.eventId))];
     for (let offset = 0; offset < candidates.length; offset += 100) {
       const batch = candidates.slice(offset, offset + 100);
-      const result = await client.from("account_dialogues").select(metadataColumns).in("id", batch).limit(batch.length + 1);
+      const result = await client.from("account_dialogues").select(metadataColumns)
+        .in("origin", nicheDialogueOrigins).in("id", batch).limit(batch.length + 1);
       if (result.error || !Array.isArray(result.data) || result.data.length > batch.length) throw Error("dialogue_read_failed");
       for (const raw of result.data) {
         const value = parseCostDialogue(raw);

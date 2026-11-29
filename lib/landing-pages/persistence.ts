@@ -66,7 +66,7 @@ function versionFileKey(accountId: string, landingPageId: string, versionId: str
   return [accountId, landingPageId, versionId, path].join("/");
 }
 
-async function requireAccess(accountSubdomain: string, write: boolean) {
+export async function requireAccess(accountSubdomain: string, write: boolean) {
   const actor = await requireAuthenticatedAccountMemberUser();
   if (!actor.allowed) throw new Error("landing_page_access_denied");
   const actorId = actor.context.actorUserId;
@@ -86,7 +86,7 @@ async function requireAccess(accountSubdomain: string, write: boolean) {
   if (!entitlement.ok) throw new Error("landing_page_entitlement_unavailable");
   if (!entitlement.signal.isCommerciallyEligible) throw new Error("landing_page_access_denied");
 
-  return { accountId: account.id, actorId, client: createServiceClient() };
+  return { accountId: account.id, actorId, role: member.role, client: createServiceClient() };
 }
 
 export async function createLandingPageIdentity(accountSubdomain: string, landingPageId: string) {

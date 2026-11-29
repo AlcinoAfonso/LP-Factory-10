@@ -176,6 +176,97 @@ try {
   await db.exec("set role service_role");
   await assert.rejects(confirmNiche("Manutenção de jardins", 2), /niche_product_exists/);
   console.log("D23: PostgreSQL 17 verified identity, versions, ACL/RLS, private manifest, audit and niche guard.");
+
+  await db.exec("reset role");
+  const attendance = readMigration("20261007153217_e10_12_account_context_attendance.sql");
+  const pending = readMigration("20260920223653_e10_9_pending_setup_conversation.sql");
+  const sharedMemory = readMigration("20261113111515_d15e_transversal_memory.sql");
+  const ddlBetween = (source, first, next) => {
+    const start = source.indexOf(first);
+    const end = source.indexOf(next, start);
+    assert.ok(start >= 0 && end > start);
+    return source.slice(start, end);
+  };
+  await db.exec("create table public.account_pending_setup_conversations(id uuid primary key);");
+  await db.exec(ddlBetween(attendance, "create table public.account_dialogues", "create table public.account_context_summaries"));
+  await db.exec(ddlBetween(pending, "create table public.account_pending_setup_messages", "create index account_pending_setup_messages_conversation_created_idx"));
+  await db.exec(ddlBetween(sharedMemory, "alter table public.account_dialogues", "-- All new operations"));
+  await db.exec(`
+    alter table public.account_dialogues enable row level security;
+    alter table public.account_pending_setup_messages enable row level security;
+    grant select, insert, update on public.account_dialogues to service_role;
+    grant select, insert on public.account_pending_setup_messages to service_role;
+  `);
+  const [pendingId, nicheId, creativeId, rejectedId, user1, reply1, user2, reply2, later] =
+    Array.from({ length: 9 }, (_, index) => id(index + 40));
+  await db.query("insert into public.account_pending_setup_conversations values ($1)", [pendingId]);
+  await db.query("insert into public.account_dialogues(id,account_id,user_id,origin) values ($1,$3,$4,'pending_setup'),($2,$3,$4,'account_niche')",
+    [pendingId,nicheId,account,owner]);
+  await db.query(`insert into public.account_pending_setup_messages(conversation_id,dialogue_id,ordinal,role,content)
+    values ($1,null,1,'user','Mensagem Pending Setup'),(null,$2,1,'assistant','Mensagem Nicho')`, [pendingId,nicheId]);
+  const legacyMessages = () => rows(`select conversation_id,dialogue_id,ordinal,role,content
+    from public.account_pending_setup_messages where conversation_id is not null or dialogue_id is not null order by role`);
+  const before = await legacyMessages();
+  await db.exec(readMigration("20261129210000_d23_creative_dialogue.sql"));
+  assert.deepEqual(await legacyMessages(), before);
+  const openCreative = (tenant, lp, actor, niche = "Paisagismo") => scalar(
+    "select public.open_landing_page_creative_dialogue_v1($1,$2,$3,$4)", [tenant, lp, actor, niche]);
+  const claim = (tenant, lp, actor, message) => scalar(
+    "select public.claim_landing_page_creative_turn_v1($1,$2,$3,$4,'Semana de lançamento')", [tenant, lp, actor, message]);
+  const complete = (message, reply, text) => scalar(
+    "select public.complete_landing_page_creative_turn_v1($1,$2,$3,$4,$5,$6,true)",
+    [account, creativeId, editor, message, reply, text]);
+  const approve = (message, actor = editor, tenant = account) => scalar(
+    "select public.approve_landing_page_creative_tasks_v1($1,$2,$3,$4)", [tenant, creativeId, actor, message]);
+
+  for (const role of ["anon", "authenticated", "ai_readonly", "readonly"]) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(openCreative(account, rejectedId, owner), /permission denied/);
+    await assert.rejects(claim(account, creativeId, editor, user1), /permission denied/);
+    await assert.rejects(approve(reply1), /permission denied/);
+    await db.exec("reset role");
+  }
+  await db.exec("set role service_role");
+  await assert.rejects(openCreative(account, rejectedId, viewer), /landing_page_access_denied/);
+  await assert.rejects(openCreative(otherAccount, rejectedId, editor), /landing_page_access_denied/);
+  await assert.rejects(openCreative(account, nicheId, owner), /duplicate key/);
+  assert.equal(await scalar("select count(*) from public.account_landing_page_records where id=$1", [nicheId]), 0);
+  assert.equal(await openCreative(account, creativeId, editor), creativeId);
+  assert.equal(await openCreative(account, creativeId, editor, "Mudança concorrente"), creativeId);
+  assert.equal(await scalar("select creative_niche_description from public.account_dialogues where id=$1", [creativeId]), "Paisagismo");
+  assert.equal(await scalar("select count(*) from public.account_landing_page_records where landing_page_id=$1", [creativeId]), 1);
+  assert.equal(await scalar("select version_number from public.account_landing_page_records where id=$1", [creativeId]), null);
+
+  await assert.rejects(db.query(`insert into public.account_dialogues(id,account_id,user_id,origin,landing_page_identity_id,creative_niche_description)
+    values ($1,$2,$3,'landing_page_creative',$1,'Outra conta')`, [otherIdentity,account,editor]), /account_dialogues_landing_page_identity_fk/);
+  await assert.rejects(db.query(`insert into public.account_pending_setup_messages(conversation_id,ordinal,role,content)
+    values ($1,2,'assistant',$2)`, [pendingId,"x".repeat(4001)]), /account_pending_setup_messages_content_chk/);
+  await assert.rejects(db.query(`insert into public.account_pending_setup_messages(creative_dialogue_id,ordinal,role,content)
+    values ($1,2,'assistant','incompatível')`, [nicheId]), /foreign key/);
+  assert.equal(await claim(account, creativeId, viewer, user1), false);
+  assert.equal(await claim(otherAccount, creativeId, outsider, user1), false);
+  assert.equal(await claim(account, creativeId, editor, user1), true);
+  assert.equal(await claim(account, creativeId, editor, user1), false);
+  assert.equal(await approve(user1), false);
+  assert.equal(await complete(user2, reply2, "Resposta sem turno"), false);
+  assert.equal(await complete(user1, reply1, "Primeira síntese"), true);
+  assert.equal(await claim(account, creativeId, editor, user1), false);
+  assert.equal(await claim(account, creativeId, editor, user2), true);
+  assert.equal(await approve(reply1), false);
+  const longSynthesis = "Síntese integral. ".repeat(300);
+  assert.equal(await complete(user2, reply2, longSynthesis), true);
+  assert.equal(await approve(reply1), false);
+  await assert.rejects(approve(reply2, viewer), /landing_page_access_denied/);
+  assert.equal(await approve(reply2, outsider, otherAccount), false);
+  assert.equal(await approve(reply2), true);
+  assert.equal(await approve(reply2), false);
+  assert.equal(await claim(account, creativeId, editor, later), false);
+  assert.equal(await scalar("select count(*) from public.account_landing_page_records where landing_page_id=$1", [creativeId]), 1);
+  assert.deepEqual(await rows(`select creative_approved_message_id,creative_approved_by from public.account_dialogues
+    where landing_page_identity_id=$1`, [creativeId]), [{ creative_approved_message_id: reply2, creative_approved_by: editor }]);
+  assert.equal(await scalar("select content from public.account_pending_setup_messages where id=$1", [reply2]), longSynthesis);
+  assert.deepEqual(await legacyMessages(), before);
+  console.log("D23 Etapa 4: PostgreSQL 17 verified atomic identity opening, legacy dialogue isolation, append-only turns, long synthesis and single exact approval.");
 } finally {
   await db.close();
 }
