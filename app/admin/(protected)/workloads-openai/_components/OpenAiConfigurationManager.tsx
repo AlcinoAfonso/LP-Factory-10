@@ -226,7 +226,7 @@ function ExpandedGroup({
             key={`${unit.environment}-${unit.workload}-${unit.configurationVersion}`}
             onDirtyChange={onDirtyChange}
             unit={unit}
-            label={grouped ? (unit.apiKind === "responses_text" ? "Texto" : "Imagem") : "Lifecycle técnico"}
+            label={group.key === "landing_page" ? unit.displayName : grouped ? (unit.apiKind === "responses_text" ? "Texto" : "Imagem") : "Lifecycle técnico"}
             options={configurationOptions.find((candidate) => candidate.workload === unit.workload)}
             catalogAvailable={catalogAvailable}
           />
@@ -281,7 +281,7 @@ function groupUnits(
 
 function configurationLabel(unit: OpenAiAdministrativeConfigurationUnit) {
   const revision = unit.activeRevision;
-  return `${revision.model} · ${revision.reasoningEffort} · ${openAiServiceTierLabel(revision.serviceTier)}`;
+  return `${revision.model} · ${revision.reasoningEffort} · ${openAiServiceTierLabel(revision.serviceTier)}${revision.imageModel ? ` · Imagens: ${revision.imageModel}` : ""}`;
 }
 
 function safeId(value: string) {

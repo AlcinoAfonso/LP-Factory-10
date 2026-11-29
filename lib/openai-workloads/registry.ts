@@ -120,6 +120,24 @@ export const openAiWorkloadRegistry = deepFreeze([
     },
   },
   {
+    id: "landing_page_creative",
+    displayName: "Especialista Criativo",
+    classification: "product_runtime",
+    configurationKind: "effective",
+    consumer: "Diálogo consultivo e criação genérica de Landing Pages (D23A)",
+    fallback: "Preservar diálogo e versões anteriores sem registrar entrega incompleta",
+    webSearch: null, // A política de pesquisa livre pertence ao consumidor D23A; não impor teto E21.
+    configuration: {
+      apiKind: "responses_text",
+      model: "gpt-6.2-sol",
+      imageModel: "gpt-image-2.6-sunburst",
+      reasoningEffort: "high",
+      serviceTier: "default",
+      source: "repo_catalog",
+      revision,
+    },
+  },
+  {
     id: "supabase_inspect",
     displayName: "Supabase Inspect",
     classification: "operational",
@@ -156,6 +174,12 @@ const workloadPresentations = deepFreeze([
     roadmapReference: "25.3.7",
     visualGroup: null,
   },
+  {
+    workload: "landing_page_creative",
+    name: "Agente LP",
+    roadmapReference: "D23A",
+    visualGroup: "landing_page",
+  },
 ] satisfies readonly OpenAiWorkloadPresentation[]);
 
 export function listOpenAiWorkloadPresentations(): readonly OpenAiWorkloadPresentation[] {
@@ -190,6 +214,7 @@ export function isValidResolvedOpenAiProductWorkload(
     actual.effectiveConfigurationVerified === true &&
     validOrigin &&
     isTechnicalModel(actual.model) &&
+    (actual.id === "landing_page_creative" ? isTechnicalModel(actual.imageModel ?? "") : actual.imageModel == null) &&
     isValidOpenAiServiceTierSnapshot(actual.model, actual.serviceTier, actual.id) &&
     openAiReasoningEfforts.includes(actual.reasoningEffort)
   );

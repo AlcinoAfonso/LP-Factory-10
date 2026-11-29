@@ -2,7 +2,7 @@ import type { OpenAiProductWorkloadId, OpenAiServiceTier } from "./contracts";
 
 // E21.2 policy only; the model/effort catalog retains its existing authority.
 export function listOpenAiServiceTiers(model: string, workload?: OpenAiProductWorkloadId): readonly OpenAiServiceTier[] {
-  if (model === "gpt-6.2-sol" && workload === "communication_base_agent") return ["default"];
+  if (model === "gpt-6.2-sol" && (workload === "communication_base_agent" || workload === "landing_page_creative")) return ["default"];
   if (model === "gpt-6-luna") return ["default", "fast"];
   if (model === "gpt-6.1-sol") return ["default", "fast", "ultrafast"];
   if (model === "gpt-6.1-terra") return ["default", "fast"];
@@ -14,7 +14,7 @@ export function isEligibleOpenAiServiceTier(model: string, value: unknown, workl
 }
 
 export function isValidOpenAiServiceTierSnapshot(model: string, value: unknown, workload?: OpenAiProductWorkloadId): boolean {
-  return (value == null && workload !== "communication_base_agent") || isEligibleOpenAiServiceTier(model, value, workload);
+  return (value == null && workload !== "communication_base_agent" && workload !== "landing_page_creative") || isEligibleOpenAiServiceTier(model, value, workload);
 }
 
 export function normalizeOpenAiAppliedServiceTier(value: unknown): string | null {
