@@ -229,6 +229,11 @@
 - Produto LP legado sem consumidor de conteúdo, escrita, revisão, reprodução, entrega de assets ou compatibilidade de catálogo. A guarda de redefinição de nicho pode consultar somente a existência de produto da conta, inclusive rascunho, sem reativar o produto.
 - Resíduos físicos inertes no `docs/schema.md`; limpeza destrutiva de banco/dados/Storage exige recorte próprio.
 
+3.15.10 Visualização privada de Landing Pages do D23
+- O recebimento server-only valida a composição antes de chamar o salvamento da Etapa 1. A versão preserva os bytes originais. A prévia recompõe o documento UTF-8 com os arquivos referenciados no manifesto da versão, sem persistir uma cópia transformada ou URLs temporárias.
+- A rota revalida conta, sessão, elegibilidade, LP e versão. Entrega HTML somente ao iframe do Dashboard, com origem opaca via `sandbox` no iframe e no header CSP, resposta privada sem cache e bloqueio de fetch, subrecursos externos, formulários, outros frames, popups e navegação do Dashboard. O iframe permite scripts locais, estilos, imagens, mídia e fontes da versão. Links para fora e embeds ficam inativos na prévia.
+- A composição suporta HTML/CSS/JS incorporados ou associados, referências estáticas locais (incluindo CSS e imports JS literais) e arquivos embutidos. Limites da prévia autocontida: 128 arquivos, 3 MiB de origem e 4 MB de HTML final. A fidelidade de referências dinâmicas e mídias externas depende da avaliação com a primeira entrega real. A prova hospedada de upload/download permanece obrigatória antes da integração efetiva do Agente LP na Etapa 4.
+
 3.16 Configuração e observabilidade de workloads OpenAI
 - `lib/openai-workloads/` resolve configuração somente pela API pública, sem variáveis legadas de modelo ou registry interno no consumidor. Produto é textual; catálogo de modelos de imagem permanece independente.
 - Boundary comum não transporta chamadas nem contém secrets, prompts, schemas funcionais, fallback ou persistência de domínio.

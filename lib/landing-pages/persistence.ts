@@ -5,6 +5,7 @@ import { getAccessContext } from "@/lib/access/getAccessContext";
 import { requireAuthenticatedAccountMemberUser } from "@/lib/access/guards";
 import { createServiceClient } from "@/lib/supabase/service";
 import { readCommercialEntitlementSignal } from "../commercial-entitlements";
+import type { PreviewFile } from "./preview-document";
 
 const TABLE = "account_landing_page_records";
 const BUCKET = "landing-page-version-files";
@@ -20,7 +21,7 @@ type LandingPageFile = Readonly<{
   data: Uint8Array;
 }>;
 
-type VersionDelivery = Readonly<{
+export type VersionDelivery = Readonly<{
   versionId: string;
   suggestedName: string;
   nicheDescription: string;
@@ -230,6 +231,33 @@ export async function readLandingPageFile(
     .download(versionFileKey(accountId, id, version.id, path));
   if (error) throw new Error("landing_page_file_read_failed");
   return data;
+}
+
+export async function readLandingPagePreviewPackage(
+  accountSubdomain: string,
+  landingPageId: string,
+  versionId: string,
+  limits: { files: number; sourceBytes: number },
+) {
+  const { accountId, client } = await requireAccess(accountSubdomain, false);
+  if (!UUID.test(landingPageId) || !UUID.test(versionId)) return null;
+  const id = normalizeId(landingPageId);
+  const version = await loadVersion(client, accountId, id, normalizeId(versionId));
+  if (!version) return null;
+  if (version.files.length > limits.files) throw new Error("landing_page_preview_too_large");
+
+  const files: PreviewFile[] = [];
+  let bytes = 0;
+  const storage = client.storage.from(BUCKET);
+  for (const path of version.files) {
+    if (!path || UNSAFE_FILE_PATH.test(path)) throw new Error("landing_page_invalid_manifest");
+    const { data, error } = await storage.download(versionFileKey(accountId, id, version.id, path));
+    if (error || !data) throw new Error("landing_page_file_read_failed");
+    bytes += data.size;
+    if (bytes > limits.sourceBytes) throw new Error("landing_page_preview_too_large");
+    files.push({ path, contentType: data.type, data: new Uint8Array(await data.arrayBuffer()) });
+  }
+  return { entryFile: version.entry_file, files };
 }
 
 export async function saveLandingPageVersion(
