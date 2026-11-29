@@ -54,45 +54,39 @@ begin
     v_expression, 'landing_page_creative');
 end $;
 
-alter table public.openai_workload_operational_configurations
-  drop constraint openai_workload_candidate_service_tier_chk,
-  add constraint openai_workload_candidate_service_tier_chk check (
-    candidate_service_tier is null or (
-      candidate_model is not null and modality='responses_text' and (
-        (candidate_model='gpt-6-luna' and candidate_service_tier in ('default','fast')) or
-        (candidate_model='gpt-6.1-sol' and candidate_service_tier in ('default','fast','ultrafast')) or
-        (candidate_model='gpt-6.1-terra' and candidate_service_tier in ('default','fast')) or
-        (workload in ('communication_base_agent','landing_page_creative') and candidate_model='gpt-6.2-sol' and candidate_service_tier='default')
-      )
-    )
-  );
-alter table public.openai_workload_configuration_revisions
-  drop constraint openai_workload_revision_service_tier_chk,
-  add constraint openai_workload_revision_service_tier_chk check (
-    (service_tier is null and workload not in ('communication_base_agent','landing_page_creative')) or
-    (service_tier is not null and modality='responses_text' and (
-      (model='gpt-6-luna' and service_tier in ('default','fast')) or
-      (model='gpt-6.1-sol' and service_tier in ('default','fast','ultrafast')) or
-      (model='gpt-6.1-terra' and service_tier in ('default','fast')) or
-      (workload in ('communication_base_agent','landing_page_creative') and model='gpt-6.2-sol' and service_tier='default')
-    ))
-  );
-alter table public.openai_workload_configuration_revisions
-  drop constraint openai_workload_revision_tier_proof_chk,
-  add constraint openai_workload_revision_tier_proof_chk check (
-    case
-      when service_tier is null then not (proof_metadata ?| array['requested_service_tier','applied_service_tier'])
-      when ((workload='communication_base_agent' and revision_number=1 and reasoning_effort='medium') or
-            (workload='landing_page_creative' and revision_number=1 and reasoning_effort='high'))
-        and model='gpt-6.2-sol' and service_tier='default' and proof_metadata->>'proof_kind'='bootstrap'
-      then not (proof_metadata ?| array['requested_service_tier','applied_service_tier'])
-      else coalesce(
-        proof_metadata->>'proof_kind'='operational' and
-        proof_metadata->>'requested_service_tier'=service_tier and
-        (proof_metadata->>'applied_service_tier'=service_tier or
-          (service_tier='fast' and proof_metadata->>'applied_service_tier'='priority')), false)
-    end
-  );
+-- Reuse the exact existing service-tier and proof expressions for every older workload.
+-- Only the new Creative unit receives a distinct permitted Standard/bootstrap case.
+do $$
+declare r record; v_count integer:=0; v_new text;
+begin
+  for r in select c.conname,c.conrelid,pg_get_expr(c.conbin,c.conrelid) as expression
+    from pg_constraint c where c.contype='c' and c.conrelid in (
+      'public.openai_workload_operational_configurations'::regclass,
+      'public.openai_workload_configuration_revisions'::regclass)
+      and c.conname in (
+        'openai_workload_candidate_service_tier_chk',
+        'openai_workload_revision_service_tier_chk',
+        'openai_workload_revision_tier_proof_chk') loop
+    v_count:=v_count+1;
+    if r.conname='openai_workload_candidate_service_tier_chk' then
+      v_new:=format(
+        '(workload <> %L AND (%s)) OR (workload=%L AND ((candidate_model is null AND candidate_service_tier is null) OR (candidate_model=%L AND candidate_service_tier=%L)))',
+        'landing_page_creative',r.expression,'landing_page_creative','gpt-6.2-sol','default');
+    elsif r.conname='openai_workload_revision_service_tier_chk' then
+      v_new:=format(
+        '(workload <> %L AND (%s)) OR (workload=%L AND model=%L AND service_tier=%L)',
+        'landing_page_creative',r.expression,'landing_page_creative','gpt-6.2-sol','default');
+    else
+      v_new:=format(
+        '(%s) OR (workload=%L AND revision_number=1 AND model=%L AND reasoning_effort=%L AND service_tier=%L AND proof_metadata->>%L=%L AND NOT (proof_metadata ?| ARRAY[%L,%L]))',
+        r.expression,'landing_page_creative','gpt-6.2-sol','high','default',
+        'proof_kind','bootstrap','requested_service_tier','applied_service_tier');
+    end if;
+    execute format('alter table %s drop constraint %I',r.conrelid::regclass,r.conname);
+    execute format('alter table %s add constraint %I check (%s)',r.conrelid::regclass,r.conname,v_new);
+  end loop;
+  if v_count <> 3 then raise exception 'e21_creative_tier_rules_incomplete'; end if;
+end $$;
 
 -- Existing v2 semantics preserved, expanded only to allow the new workload.
 CREATE OR REPLACE FUNCTION public.save_openai_workload_configuration_candidate_v2(p_environment text, p_workload text, p_model text, p_reasoning_effort text, p_quality text, p_actor_user_id uuid, p_expected_version bigint, p_service_tier text)
