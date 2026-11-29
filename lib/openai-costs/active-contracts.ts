@@ -146,6 +146,11 @@ export type OpenAiCostTrackingAdapter = Readonly<{
 export type OpenAiCostRecorder = OpenAiCostTrackingAdapter;
 
 export type OpenAiActiveCostOperation = Readonly<{
+  imageGeneration?: Readonly<{
+    model: string | null;
+    callCount: number | null;
+    calculatedCostUsd: string | null;
+  }> | null;
   operationId: string;
   sequence: number;
   retryOfOperationId: string | null;

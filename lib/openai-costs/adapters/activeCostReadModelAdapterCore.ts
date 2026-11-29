@@ -495,7 +495,8 @@ function parseOperation(row: Record<string, unknown>, sequence: number): OpenAiA
     .map((key) => nullableNonNegativeInteger(row[key]));
   const searchCount = nullableNonNegativeInteger(row.web_search_call_count);
   const snapshot = record(row.pricing_snapshot);
-  if (!operationId || retry === undefined || !model || !effort || !source || !revision || !startedAt ||
+  const imageGeneration = imageGenerationProjection(snapshot?.imageGeneration);
+  if (imageGeneration === undefined || !operationId || retry === undefined || !model || !effort || !source || !revision || !startedAt ||
       finishedAt === undefined || result === undefined || failure === undefined || !costStatus ||
       cost === undefined || unavailableReason === undefined || pricingVersion === undefined ||
       pricingEffectiveAt === undefined || searchPrice === undefined || promptVersion === undefined ||
@@ -516,6 +517,7 @@ function parseOperation(row: Record<string, unknown>, sequence: number): OpenAiA
     webSearchToolVersion,
     webSearchPricePerCallUsd: searchPrice ?? null,
     pricingVersion: pricingVersion ?? null, pricingEffectiveAt: pricingEffectiveAt ?? null,
+    imageGeneration,
     requestedServiceTier: financialTier(snapshot?.requestedServiceTier),
     appliedServiceTier: financialTier(snapshot?.appliedServiceTier),
     appliedModel: technicalText(snapshot?.appliedModel),
@@ -526,6 +528,17 @@ function parseOperation(row: Record<string, unknown>, sequence: number): OpenAiA
     cacheWriteTokens12h: nonNegativeInteger(snapshot?.cacheWriteTokens12h),
     costStatus, costUnavailableReason: unavailableReason ?? null, costUsd: cost ?? null,
   });
+}
+
+function imageGenerationProjection(value: unknown): OpenAiActiveCostOperation["imageGeneration"] | undefined {
+  if (value == null) return null;
+  const row = record(value);
+  if (!row) return undefined;
+  const model = row.model == null ? null : technicalText(row.model);
+  const callCount = nullableNonNegativeInteger(row.callCount);
+  const amount = row.costUsd == null ? null : decimal(row.costUsd);
+  if (model === undefined || callCount === undefined || amount === undefined) return undefined;
+  return { model, callCount: callCount ?? null, calculatedCostUsd: amount ?? null };
 }
 
 function financialTier(value: unknown) {
