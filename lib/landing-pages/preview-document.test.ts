@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { preparePreviewText, validatePreviewReferences } from "./preview-document";
 import { renderPreviewFrame } from "./preview-frame";
+import { previewFrameConnect, type PreviewRequest, type PreviewTemplate } from "./preview-protocol";
 
 const file = (path: string, content: string | Buffer) => ({ path, data: typeof content === "string" ? Buffer.from(content) : content });
 const entryFile = "pages/index.html";
@@ -73,4 +75,74 @@ test("permits module cycles while requiring all literal imports in the version",
     file("pages/main.js", 'import "./another.js";'), file("pages/another.js", 'import "./main.js";')];
   await validatePreviewReferences(entryFile, files);
   await assert.rejects(validatePreviewReferences(entryFile, files.slice(0, -1)), /file_missing/);
+});
+
+async function runFrame(templates: Map<string, PreviewTemplate>) {
+  const escaped = renderPreviewFrame().match(/srcdoc="([^"]+)"/)?.[1];
+  assert.ok(escaped);
+  const source = escaped.replaceAll("&lt;", "<").replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"').replaceAll("&amp;", "&").match(/<script>([\s\S]+)<\/script>/)?.[1];
+  assert.ok(source);
+  const reads: string[] = [];
+  const events: string[] = [];
+  const handlers = new Map<string, (event: unknown) => void | Promise<void>>();
+  let written = "";
+  const parent = {};
+  const port = {
+    onmessage: (_event: unknown) => {},
+    postMessage(message: { type: string; id: number; request: PreviewRequest }) {
+      if (message.type !== "file") {
+        events.push(message.type);
+        return;
+      }
+      const key = message.request.kind === "entry" ? "entry" : message.request.path;
+      reads.push(key);
+      const template = templates.get(key);
+      queueMicrotask(() => port.onmessage({ data: { id: message.id, template, failed: !template } }));
+    },
+    close() {},
+  };
+  runInNewContext(source, {
+    parent,
+    addEventListener: handlers.set.bind(handlers),
+    removeEventListener: handlers.delete.bind(handlers),
+    Blob,
+    URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
+    document: { open() {}, write(value: string) { written = value; }, close() {}, querySelector: () => ({}) },
+  });
+  const connect = handlers.get("message");
+  assert.ok(connect);
+  await connect({ source: parent, data: previewFrameConnect, ports: [port] });
+  return { reads, events, written };
+}
+
+test("expands a shared stylesheet once even when every ancestor imports it twice", async () => {
+  const templates = new Map([["entry", await preparePreviewText('<link rel="stylesheet" href="0.css">', "index.html", "entry")]]);
+  const expansions = new Map<number, number>();
+  for (let depth = 0; depth < 17; depth++) {
+    const source = depth === 16 ? "body { color: red }" : `@import "${depth + 1}.css";`.repeat(2);
+    const template = await preparePreviewText(source, depth + ".css", "style");
+    const references = template.references;
+    templates.set(depth + ".css", { ...template, get references() {
+      expansions.set(depth, (expansions.get(depth) ?? 0) + 1);
+      return references;
+    } });
+  }
+  const result = await runFrame(templates);
+  assert.deepEqual(result.events, ["ready"]);
+  assert.equal(result.reads.length, 18);
+  assert.equal(expansions.size, 17);
+  assert.ok([...expansions.values()].every(count => count === 1));
+  assert.match(result.written, /href="blob:test"/);
+});
+
+test("fails closed instead of waiting on a shared in-flight stylesheet cycle", async () => {
+  const templates = new Map([
+    ["entry", await preparePreviewText('<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css">', "index.html", "entry")],
+    ["a.css", await preparePreviewText('@import "b.css";', "a.css", "style")],
+    ["b.css", await preparePreviewText('@import "a.css";', "b.css", "style")],
+  ]);
+  const result = await runFrame(templates);
+  assert.deepEqual(result.events, ["failed"]);
+  assert.equal(result.written, "");
 });

@@ -8,8 +8,8 @@ const loadPreview = String.raw`
     removeEventListener("message", start);
     const port = event.ports[0];
     const requests = new Map();
-    const fetched = new Map();
     const urls = new Map();
+    const createdUrls = new Set();
     const imports = new Map();
     let sequence = 0;
 
@@ -22,15 +22,11 @@ const loadPreview = String.raw`
     };
 
     function read(request) {
-      const key = request.kind + ":" + (request.path ?? "");
-      if (!fetched.has(key)) {
-        fetched.set(key, new Promise((resolve, reject) => {
-          const id = ++sequence;
-          requests.set(id, {resolve, reject});
-          port.postMessage({type: "file", id, request});
-        }));
-      }
-      return fetched.get(key);
+      return new Promise((resolve, reject) => {
+        const id = ++sequence;
+        requests.set(id, {resolve, reject});
+        port.postMessage({type: "file", id, request});
+      });
     }
 
     function register(template) {
@@ -39,29 +35,45 @@ const loadPreview = String.raw`
     }
 
     async function replaceReferences(template, ancestors = []) {
-      const replacements = new Map(await Promise.all(template.references.map(async (reference) =>
-        [reference.marker, await resourceUrl(reference, ancestors)]
-      )));
+      const replacements = new Map();
+      const references = template.references;
+      async function replace(reference) {
+        replacements.set(reference.marker, await resourceUrl(reference, ancestors));
+      }
+      async function replaceStyles() {
+        // Keep one CSS ancestry at a time so a cycle cannot wait on a sibling's in-flight URL.
+        for (const reference of references) if (reference.kind === "style") await replace(reference);
+      }
+      await Promise.all([replaceStyles(), ...references.filter(ref => ref.kind !== "style").map(replace)]);
       return template.text.replace(/__D23_[0-9a-f]{32}_[0-9]+__/g, marker => replacements.get(marker) ?? marker);
     }
 
-    async function resourceUrl(request, ancestors = []) {
+    function resourceUrl(request, ancestors = []) {
       const key = request.kind + ":" + request.path;
       if (ancestors.includes(key)) throw new Error("preview_cyclic_stylesheet");
-      if (urls.has(key)) return urls.get(key);
+      if (!urls.has(key)) urls.set(key, buildResourceUrl(request, [...ancestors, key]));
+      return urls.get(key);
+    }
 
+    async function buildResourceUrl(request, ancestors) {
       const result = await read(request);
       let parts = [result.bytes];
       let type = request.kind === "script" ? "text/javascript" : result.contentType;
       if (request.kind === "style") {
-        parts = [await replaceReferences(result.template, [...ancestors, key])];
+        parts = [await replaceReferences(result.template, ancestors)];
         type = "text/css";
       } else if (request.kind === "module") {
         parts = [register(result.template).text];
         type = "text/javascript";
       }
-      if (!urls.has(key)) urls.set(key, URL.createObjectURL(new Blob(parts, {type})));
-      return urls.get(key);
+      const url = URL.createObjectURL(new Blob(parts, {type}));
+      createdUrls.add(url);
+      return url;
+    }
+
+    function releaseUrls() {
+      for (const url of createdUrls) URL.revokeObjectURL(url);
+      createdUrls.clear();
     }
 
     try {
@@ -74,17 +86,14 @@ const loadPreview = String.raw`
       }
       const importMap = JSON.stringify({imports: Object.fromEntries(resolvedImports)});
       const documentHtml = markup.replace(entry.importMapMarker, () => importMap);
-      fetched.clear();
       port.postMessage({type: "ready"});
       port.close();
       document.open();
       document.write(documentHtml);
       document.close();
-      addEventListener("pagehide", () => {
-        for (const url of urls.values()) URL.revokeObjectURL(url);
-      }, {once: true});
+      addEventListener("pagehide", releaseUrls, {once: true});
     } catch {
-      for (const url of urls.values()) URL.revokeObjectURL(url);
+      releaseUrls();
       document.querySelector("p").textContent = "Não foi possível carregar a visualização.";
       port.postMessage({type: "failed"});
       port.close();
