@@ -1,16 +1,9 @@
-import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import { init, parse as parseImports } from "es-module-lexer";
 import { defaultTreeAdapter, parse, serialize, type DefaultTreeAdapterTypes } from "parse5";
 import postcss from "postcss";
 import cssValue from "postcss-value-parser";
-
-export const previewLimits = {
-  files: 128,
-  sourceBytes: 3 * 1024 * 1024,
-  documentBytes: 4_000_000,
-};
-
-export type PreviewFile = { path: string; contentType: string; data: Uint8Array };
+import type { PreviewRequest, PreviewResourceKind, PreviewTemplate } from "./preview-protocol";
 
 const virtualOrigin = "https://landing-page.invalid";
 const utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -22,18 +15,6 @@ const resources = new Map([
 
 function encodedPath(path: string) {
   return path.split("/").map(encodeURIComponent).join("/");
-}
-
-function assertDocumentSize(value: string) {
-  if (Buffer.byteLength(value) > previewLimits.documentBytes) throw new Error("landing_page_preview_too_large");
-  return value;
-}
-
-function dataUrl(contentType: string, data: Uint8Array | string) {
-  const mime = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(contentType)
-    ? contentType : "application/octet-stream";
-  const bytes = typeof data === "string" ? Buffer.from(data, "utf-8") : Buffer.from(data);
-  return `data:${mime};base64,${bytes.toString("base64")}`;
 }
 
 function fileReference(reference: string, from: string) {
@@ -73,60 +54,31 @@ function setText(element: DefaultTreeAdapterTypes.Element, text: string) {
   defaultTreeAdapter.insertText(element, text);
 }
 
-export async function compileLandingPagePreview(entryFile: string, files: readonly PreviewFile[]) {
-  if (files.length > previewLimits.files ||
-      files.reduce((total, file) => total + file.data.byteLength, 0) > previewLimits.sourceBytes) {
-    throw new Error("landing_page_preview_too_large");
-  }
-  const manifest = new Map(files.map((file) => [file.path, file]));
-  if (manifest.size !== files.length) throw new Error("landing_page_invalid_manifest");
-  const read = (path: string) => {
-    const file = manifest.get(path);
-    if (!file) throw new Error("landing_page_preview_file_missing");
-    return file;
-  };
+type PreviewTextKind = "entry" | "style" | "module";
 
-  const cssCache = new Map<string, string>();
-  const binaryCache = new Map<string, string>();
-  const currentStylesheets = new Set<string>();
-  const inlineModuleUrls = new Map<string, string>();
-  const pendingModules = new Set<string>();
-  const moduleKey = (path: string) => `@d23/${encodedPath(path)}`;
-  let moduleParsingReady = false;
-  let expandedBytes = 0;
+// The same parsers inspect links on receipt and emit a template only for a preview read.
+async function processPreviewText(
+  source: string, path: string, kind: PreviewTextKind, render: boolean,
+): Promise<PreviewTemplate> {
+  const nonce = render ? randomUUID().replaceAll("-", "") : "";
+  const references: PreviewTemplate["references"] = [];
+  const imports = new Map<string, string>();
 
-  function reserveExpansion(value: string) {
-    // Bound intermediate expansions before serialization, including repeated references.
-    expandedBytes += Buffer.byteLength(value);
-    if (expandedBytes > previewLimits.documentBytes * 3) throw new Error("landing_page_preview_too_large");
-    return value;
-  }
-
-  function resourceUrl(reference: string, from: string, stylesheet = false) {
+  function resourceUrl(reference: string, resourceKind: PreviewResourceKind = "asset") {
     const ref = reference.trim();
-    if (!ref || ref.startsWith("#") || /^data:/i.test(ref)) return ref;
-    const { path, hash } = fileReference(ref, from);
-    const file = read(path);
-    if (stylesheet) {
-      if (currentStylesheets.has(path)) throw new Error("landing_page_cyclic_stylesheet");
-      if (!cssCache.has(path)) {
-        currentStylesheets.add(path);
-        cssCache.set(path, dataUrl("text/css", rewriteCss(utf8.decode(file.data), path)));
-        currentStylesheets.delete(path);
-      }
-      return reserveExpansion(cssCache.get(path)! + hash);
-    }
-    if (!binaryCache.has(path)) {
-      binaryCache.set(path, dataUrl(file.contentType.split(";", 1)[0], file.data));
-    }
-    return reserveExpansion(binaryCache.get(path)! + hash);
+    if (resourceKind !== "module" && (!ref || ref.startsWith("#") || /^data:/i.test(ref))) return ref;
+    const target = fileReference(ref, path);
+    const marker = render ? `__D23_${nonce}_${references.length}__` : "";
+    references.push({ marker, path: target.path, kind: resourceKind });
+    return render ? marker + target.hash : ref;
   }
 
-  function rewriteCssValue(value: string, from: string, stylesheet = false) {
+  function rewriteCssValue(value: string, stylesheet = false) {
     const parsed = cssValue(value);
+    const resourceKind = stylesheet ? "style" : "asset";
     if (stylesheet) {
       const first = parsed.nodes.find((node) => node.type !== "space" && node.type !== "comment");
-      if (first?.type === "string") first.value = resourceUrl(first.value, from, true);
+      if (first?.type === "string") first.value = resourceUrl(first.value, resourceKind);
     }
     parsed.walk((node) => {
       if (node.type !== "function") return;
@@ -134,45 +86,46 @@ export async function compileLandingPagePreview(entryFile: string, files: readon
       if (name === "url") {
         const argument = node.nodes.find((child) => child.type === "string" || child.type === "word");
         if (argument) {
-          node.nodes = [{ type: "string", value: resourceUrl(argument.value, from, stylesheet), quote: '"',
+          node.nodes = [{ type: "string", value: resourceUrl(argument.value, resourceKind), quote: '"',
             sourceIndex: argument.sourceIndex, sourceEndIndex: argument.sourceEndIndex }];
         }
         return false;
       }
       if (name === "image-set" || name === "-webkit-image-set") {
         for (const option of node.nodes) {
-          if (option.type === "string") option.value = resourceUrl(option.value, from);
+          if (option.type === "string") option.value = resourceUrl(option.value);
         }
       }
     });
-    return assertDocumentSize(parsed.toString());
+    return render ? parsed.toString() : value;
   }
 
-  function rewriteCss(source: string, from: string, inline = false) {
-    const root = postcss.parse(inline ? `a{${source}}` : source, { from: undefined, map: false });
-    root.walkDecls((declaration) => { declaration.value = rewriteCssValue(declaration.value, from); });
-    root.walkAtRules("import", (rule) => { rule.params = rewriteCssValue(rule.params, from, true); });
-    const result = assertDocumentSize(root.toString());
+  function rewriteCss(css: string, inline = false) {
+    const root = postcss.parse(inline ? `a{${css}}` : css, { from: undefined, map: false });
+    root.walkDecls((declaration) => { declaration.value = rewriteCssValue(declaration.value); });
+    root.walkAtRules("import", (rule) => { rule.params = rewriteCssValue(rule.params, true); });
+    if (!render) return css;
+    const result = root.toString();
     return inline ? result.slice(2, -1) : result;
   }
 
-  async function rewriteModule(source: string, from: string) {
-    if (!moduleParsingReady) {
-      await init();
-      moduleParsingReady = true;
-    }
-    const [imports] = parseImports(source);
-    let result = source;
-    for (const imported of imports.toReversed()) {
+  async function rewriteModule(code: string) {
+    await init();
+    const [specifiers] = parseImports(code);
+    let result = code;
+    for (const imported of specifiers.toReversed()) {
       const reference = imported.specifier;
       if (!reference || (imported.type === "dynamic" && imported.glob)) continue;
       if (!/^\.{1,2}\//.test(reference) && !reference.startsWith("/")) {
         throw new Error("landing_page_external_module");
       }
-      const { path } = fileReference(reference, from);
-      pendingModules.add(path);
-      const key = moduleKey(path);
-      result = result.slice(0, imported.start) + (imported.type === "dynamic" ? JSON.stringify(key) : key) + result.slice(imported.end);
+      const target = fileReference(reference, path).path;
+      const specifier = `@d23/${encodedPath(target)}`;
+      imports.set(specifier, target);
+      if (render) {
+        result = result.slice(0, imported.start)
+          + (imported.type === "dynamic" ? JSON.stringify(specifier) : specifier) + result.slice(imported.end);
+      }
     }
     return result;
   }
@@ -199,33 +152,23 @@ export async function compileLandingPagePreview(entryFile: string, files: readon
 
       for (const name of resources.get(tagName) ?? []) {
         const attribute = get(name);
-        if (attribute) attribute.value = resourceUrl(attribute.value, entryFile);
+        if (attribute) attribute.value = resourceUrl(attribute.value);
       }
       const style = get("style");
-      if (style) style.value = rewriteCss(style.value, entryFile, true);
+      if (style) style.value = rewriteCss(style.value, true);
       if (tagName === "img" || tagName === "source") {
         const srcset = get("srcset");
-        if (srcset) srcset.value = rewriteSourceSet(srcset.value, (ref) => resourceUrl(ref, entryFile));
+        if (srcset) srcset.value = rewriteSourceSet(srcset.value, (ref) => resourceUrl(ref));
       }
       if (tagName === "link") {
         const href = get("href");
-        if (href) href.value = resourceUrl(href.value, entryFile, rel.includes("stylesheet"));
+        if (href) href.value = resourceUrl(href.value, rel.includes("stylesheet") ? "style" : "asset");
       }
-      if (tagName === "style") setText(node, rewriteCss(textContent(node), entryFile));
+      if (tagName === "style") setText(node, rewriteCss(textContent(node)));
       if (tagName === "script") {
         const src = get("src");
-        if (scriptType === "module") {
-          if (src) {
-            const { path } = fileReference(src.value, entryFile);
-            const code = await rewriteModule(utf8.decode(read(path).data), path);
-            src.value = reserveExpansion(dataUrl("text/javascript", code));
-          } else {
-            setText(node, await rewriteModule(textContent(node), entryFile));
-          }
-        } else if (src) {
-          const ref = src.value.trim();
-          src.value = /^data:/i.test(ref) ? ref : reserveExpansion(dataUrl("text/javascript", read(fileReference(ref, entryFile).path).data));
-        }
+        if (src) src.value = resourceUrl(src.value, scriptType === "module" ? "module" : "script");
+        else if (scriptType === "module") setText(node, await rewriteModule(textContent(node)));
       }
       if (tagName === "template" && "content" in node) {
         await walk(defaultTreeAdapter.getTemplateContent(node as DefaultTreeAdapterTypes.Template));
@@ -234,30 +177,55 @@ export async function compileLandingPagePreview(entryFile: string, files: readon
     }
   }
 
-  const source = utf8.decode(read(entryFile).data);
-  if (!source.trim()) throw new Error("landing_page_invalid_entry_file");
-  const document = parse(source);
-  await walk(document);
-  for (const path of pendingModules) {
-    inlineModuleUrls.set(moduleKey(path), reserveExpansion(dataUrl("text/javascript", await rewriteModule(utf8.decode(read(path).data), path))));
-  }
-  if (inlineModuleUrls.size) {
+  let text: string;
+  let importMapMarker: string | undefined;
+  if (kind === "entry") {
+    if (!source.trim()) throw new Error("landing_page_invalid_entry_file");
+    const document = parse(source);
+    await walk(document);
+    if (!render) return { text: "", references, imports: [...imports].map(([specifier, path]) => ({ specifier, path })) };
     const html = document.childNodes.find(defaultTreeAdapter.isElementNode)!;
     const head = html.childNodes.find((node): node is DefaultTreeAdapterTypes.Element =>
       defaultTreeAdapter.isElementNode(node) && node.tagName === "head")!;
     const importMap = defaultTreeAdapter.createElement("script", head.namespaceURI, [{ name: "type", value: "importmap" }]);
-    setText(importMap, JSON.stringify({ imports: Object.fromEntries(inlineModuleUrls) }));
+    importMapMarker = `__D23_MAP_${nonce}__`;
+    setText(importMap, importMapMarker);
     if (head.childNodes[0]) defaultTreeAdapter.insertBefore(head, importMap, head.childNodes[0]);
     else defaultTreeAdapter.appendChild(head, importMap);
+    text = serialize(document);
+  } else {
+    text = kind === "style" ? rewriteCss(source) : await rewriteModule(source);
   }
-  return assertDocumentSize(serialize(document));
+  return { text, references, imports: [...imports].map(([specifier, path]) => ({ specifier, path })), importMapMarker };
 }
 
-export async function renderIsolatedLandingPagePreview(entryFile: string, files: readonly PreviewFile[]) {
-  const document = await compileLandingPagePreview(entryFile, files);
-  const srcdoc = document.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+export function preparePreviewText(source: string, path: string, kind: PreviewTextKind) {
+  return processPreviewText(source, path, kind, true);
+}
 
-  // The response's frame-src policy is enforced by this containing document on network navigation.
-  return assertDocumentSize(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Visualização privada</title><style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0;overflow:hidden}</style></head><body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Landing Page" srcdoc="${srcdoc}"></iframe></body></html>`);
+export async function validatePreviewReferences(
+  entryFile: string, files: readonly { path: string; data: Uint8Array }[],
+) {
+  const manifest = new Map(files.map((file) => [file.path, file.data]));
+  if (manifest.size !== files.length) throw new Error("landing_page_invalid_manifest");
+  const visited = new Set<string>();
+  const styles = new Set<string>();
+
+  async function visit(request: PreviewRequest) {
+    const path = request.kind === "entry" ? entryFile : request.path;
+    const data = manifest.get(path);
+    if (!data) throw new Error("landing_page_preview_file_missing");
+    if (request.kind === "asset" || request.kind === "script") return;
+    const key = request.kind + ":" + path;
+    if (request.kind === "style" && styles.has(path)) throw new Error("landing_page_cyclic_stylesheet");
+    if (visited.has(key)) return;
+    visited.add(key);
+    if (request.kind === "style") styles.add(path);
+    const template = await processPreviewText(utf8.decode(data), path, request.kind, false);
+    for (const resource of template.references) await visit(resource);
+    for (const imported of template.imports) await visit({ kind: "module", path: imported.path });
+    if (request.kind === "style") styles.delete(path);
+  }
+
+  await visit({ kind: "entry" });
 }

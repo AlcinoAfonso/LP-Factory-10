@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Select } from "@/components/ui/select";
+import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
 
 type PreviewMode = "desktop" | "mobile";
 const narrowViewport = "(max-width: 767px)";
@@ -20,7 +22,14 @@ export function LandingPagePreview({ src, title }: { src: string; title: string 
     () => null,
   );
   const [preferredMode, setPreferredMode] = useState<PreviewMode | null>(null);
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const disconnect = useRef<() => void>(null);
+  const frameRef = useCallback((frame: HTMLIFrameElement | null) => {
+    if (!frame) disconnect.current?.();
+  }, []);
+  const frameKey = src + ":" + attempt;
   const mode = preferredMode ?? viewportMode ?? "desktop";
 
   return (
@@ -39,7 +48,12 @@ export function LandingPagePreview({ src, title }: { src: string; title: string 
           </Select>
         </label>
       </div>
-      {loadedSrc !== src && <LoadingState label="Carregando visualização…" />}
+      {loaded !== frameKey && <LoadingState label="Carregando visualização…" />}
+      {failed === frameKey && (
+        <Button type="button" variant="secondary" onClick={() => setAttempt((next) => next + 1)}>
+          Recarregar visualização
+        </Button>
+      )}
       <div
         role="region"
         aria-label="Área de visualização da página"
@@ -48,12 +62,19 @@ export function LandingPagePreview({ src, title }: { src: string; title: string 
       >
         {viewportMode && (
           <iframe
-            key={src}
+            key={frameKey}
+            ref={frameRef}
             src={src}
             title={title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
-            onLoad={() => setLoadedSrc(src)}
+            onLoad={(event) => {
+              setLoaded(frameKey);
+              const target = event.currentTarget.contentWindow;
+              if (!target) return;
+              disconnect.current?.();
+              disconnect.current = connectLandingPagePreview(target, src, () => setFailed(frameKey));
+            }}
             className={`block h-full w-full border-0 bg-white ${mode === "mobile" ? "mx-auto max-w-[375px]" : "min-w-[960px]"}`}
           />
         )}

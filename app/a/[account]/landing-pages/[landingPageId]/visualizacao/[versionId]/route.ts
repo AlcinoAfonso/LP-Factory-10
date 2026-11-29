@@ -1,5 +1,5 @@
-import { readLandingPagePreviewPackage } from "../../../../../../../lib/landing-pages/persistence";
-import { previewLimits, renderIsolatedLandingPagePreview } from "../../../../../../../lib/landing-pages/preview-document";
+import { readLandingPageVersion } from "../../../../../../../lib/landing-pages/persistence";
+import { renderPreviewFrame } from "../../../../../../../lib/landing-pages/preview-frame";
 
 const headers = {
   "Cache-Control": "private, no-store",
@@ -7,11 +7,11 @@ const headers = {
   "Content-Security-Policy": [
     "default-src 'none'",
     "sandbox allow-scripts",
-    "script-src 'unsafe-inline' data:",
-    "style-src 'unsafe-inline' data:",
-    "img-src data:",
-    "media-src data:",
-    "font-src data:",
+    "script-src 'unsafe-inline' data: blob:",
+    "style-src 'unsafe-inline' data: blob:",
+    "img-src data: blob:",
+    "media-src data: blob:",
+    "font-src data: blob:",
     "connect-src 'none'",
     "webrtc 'block'",
     "frame-src 'none'",
@@ -48,12 +48,13 @@ export async function GET(request: Request, { params }: {
   }
   try {
     const { account, landingPageId, versionId } = await params;
-    const delivery = await readLandingPagePreviewPackage(account, landingPageId, versionId, previewLimits);
-    if (!delivery) return unavailable(404);
-    const html = await renderIsolatedLandingPagePreview(delivery.entryFile, delivery.files);
-    return new Response(html, { headers });
+    const version = await readLandingPageVersion(account, landingPageId, versionId);
+    if (!version) return unavailable(404);
+    return new Response(renderPreviewFrame(), { headers });
   } catch (error) {
-    if (error instanceof Error && error.message === "landing_page_access_denied") return unavailable(404);
+    if (error instanceof Error && ["landing_page_access_denied", "landing_page_invalid_id"].includes(error.message)) {
+      return unavailable(404);
+    }
     console.warn(JSON.stringify({ scope: "landing_pages", event: "private_preview_unavailable" }));
     return unavailable(503);
   }
