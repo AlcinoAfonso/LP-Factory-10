@@ -37,11 +37,12 @@ begin
       case when r.conname like '%modality_chk' then ' and modality=''responses_text''' else '' end);
   end loop;
   if v_count <> 7 then raise exception 'e21_creative_allowlist_incomplete'; end if;
-end $;
+end;
+$$;
 
 -- Financial coverage keeps its own historical cut; only admit the new workload ID.
 -- Register the cut prospectively at the authorized first-use gate, not at bootstrap.
-do $
+do $$
 declare v_expression text;
 begin
   select pg_get_expr(c.conbin,c.conrelid) into v_expression
@@ -52,10 +53,11 @@ begin
   alter table public.openai_cost_coverage drop constraint openai_cost_coverage_workload_check;
   execute format('alter table public.openai_cost_coverage add constraint openai_cost_coverage_workload_check check ((%s) or workload=%L)',
     v_expression, 'landing_page_creative');
-end $;
+end;
+$$;
 
--- Reuse the exact existing service-tier and proof expressions for every older workload.
--- Only the new Creative unit receives a distinct permitted Standard/bootstrap case.
+-- Reuse the current model/tier combinations. Creative also accepts GPT-6.2-Sol
+-- on Standard and requires an explicit tier in every revision.
 do $$
 declare r record; v_count integer:=0; v_new text;
 begin
@@ -70,12 +72,12 @@ begin
     v_count:=v_count+1;
     if r.conname='openai_workload_candidate_service_tier_chk' then
       v_new:=format(
-        '(workload <> %L AND (%s)) OR (workload=%L AND ((candidate_model is null AND candidate_service_tier is null) OR (candidate_model=%L AND candidate_service_tier=%L)))',
-        'landing_page_creative',r.expression,'landing_page_creative','gpt-6.2-sol','default');
+        '(%s) OR (workload=%L AND modality=%L AND candidate_model is not null AND candidate_model=%L AND candidate_service_tier=%L)',
+        r.expression,'landing_page_creative','responses_text','gpt-6.2-sol','default');
     elsif r.conname='openai_workload_revision_service_tier_chk' then
       v_new:=format(
-        '(workload <> %L AND (%s)) OR (workload=%L AND model=%L AND service_tier=%L)',
-        'landing_page_creative',r.expression,'landing_page_creative','gpt-6.2-sol','default');
+        '(workload <> %L OR service_tier is not null) AND ((%s) OR (workload=%L AND modality=%L AND model=%L AND service_tier=%L))',
+        'landing_page_creative',r.expression,'landing_page_creative','responses_text','gpt-6.2-sol','default');
     else
       v_new:=format(
         '(%s) OR (workload=%L AND revision_number=1 AND model=%L AND reasoning_effort=%L AND service_tier=%L AND proof_metadata->>%L=%L AND NOT (proof_metadata ?| ARRAY[%L,%L]))',
@@ -119,7 +121,7 @@ begin
     where environment = p_environment and workload = p_workload;
   return v_version;
 end;
-$function$
+$function$;
 
 
 create function public.save_openai_workload_configuration_candidate_v3(
@@ -374,7 +376,7 @@ begin
   returning configuration.configuration_version into v_next_version;
   return query select v_revision_id, v_revision_number, v_next_version;
 end;
-$function$
+$function$;
 
 
 create function public.discard_openai_workload_configuration_candidate_v2(
