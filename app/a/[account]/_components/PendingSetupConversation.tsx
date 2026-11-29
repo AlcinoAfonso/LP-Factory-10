@@ -8,7 +8,7 @@ import { FormField, FormFieldError, FormFieldHint, FormFieldLabel } from "@/comp
 import { Input } from "@/components/ui/input";
 import type { pendingSetupWhatsApp } from "../../../../lib/onboarding/niche-agent/dialogue";
 import type { PendingSetupConversation as PendingSetupConversationContract } from "../../../../lib/onboarding/pending-setup/contracts";
-import { formatWhatsApp, NicheConversation } from "./NicheConversation";
+import { formatWhatsApp, NicheConversation, nicheConversationHeaderClass } from "./NicheConversation";
 import {
   completePendingSetupAction,
   conversePendingSetupAction,
@@ -53,21 +53,26 @@ export function PendingSetupConversation({
   return (
     <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
       <section
-        className="overflow-hidden rounded-2xl border border-surface-border bg-white shadow-card"
+        className={cn("overflow-hidden rounded-2xl border shadow-card",
+          conversation.attendanceEnabled ? "border-border bg-card text-card-foreground" : "border-surface-border bg-white")}
       >
         {conversation.attendanceEnabled ? (
-          <div className="space-y-4 px-5 py-5 sm:px-8">
-            <h1 className="text-xl font-semibold text-foreground">Conte sobre seu negócio</h1>
-            <NicheConversation account={accountSubdomain} dialogueId={conversation.id} version={conversation.version}
-              messages={conversation.messages} retry={retry} ended={ready}
-              whatsappMode={whatsappMode}
-              introductoryMessage={conversation.preferredName
-                ? "Sou o Agente Nicho da LP Factory. Olá, " + conversation.preferredName + "! Conte um pouco sobre seu negócio."
-                : conversation.preferredNameDeclined
-                  ? "Sou o Agente Nicho da LP Factory. Conte um pouco sobre seu negócio."
-                  : "Olá! Sou o Agente Nicho da LP Factory. Como posso chamar você? Se preferir, pode começar falando sobre seu negócio."}
-              label="Sua mensagem" submit={conversePendingSetupAction} />
-          </div>
+          <>
+            <header className={nicheConversationHeaderClass}>
+              <h1 className="text-base font-semibold">Conte sobre seu negócio</h1>
+            </header>
+            <div className="p-3 sm:p-4">
+              <NicheConversation account={accountSubdomain} dialogueId={conversation.id} version={conversation.version}
+                messages={conversation.messages} retry={retry} ended={ready}
+                whatsappMode={whatsappMode}
+                introductoryMessage={conversation.preferredName
+                  ? "Sou o Agente Nicho da LP Factory. Olá, " + conversation.preferredName + "! Conte um pouco sobre seu negócio."
+                  : conversation.preferredNameDeclined
+                    ? "Sou o Agente Nicho da LP Factory. Conte um pouco sobre seu negócio."
+                    : "Olá! Sou o Agente Nicho da LP Factory. Como posso chamar você? Se preferir, pode começar falando sobre seu negócio."}
+                label="Sua mensagem" branded submit={conversePendingSetupAction} />
+            </div>
+          </>
         ) : null}
         {!conversation.attendanceEnabled && passageEnabled && !conversation.businessDisplayName ? (
           <form action={nameAction} className="border-t border-surface-border px-5 py-5 sm:px-8">
