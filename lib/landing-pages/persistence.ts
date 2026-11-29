@@ -5,7 +5,7 @@ import { getAccessContext } from "@/lib/access/getAccessContext";
 import { requireAuthenticatedAccountMemberUser } from "@/lib/access/guards";
 import { createServiceClient } from "@/lib/supabase/service";
 import { readCommercialEntitlementSignal } from "../commercial-entitlements";
-import type { PreviewFile } from "./preview-document";
+import type { PreviewRequest } from "./preview-protocol";
 
 const TABLE = "account_landing_page_records";
 const BUCKET = "landing-page-version-files";
@@ -220,44 +220,36 @@ export async function readLandingPageVersion(accountSubdomain: string, landingPa
 }
 
 export async function readLandingPageFile(
-  accountSubdomain: string, landingPageId: string, versionId: string, path: string,
+  accountSubdomain: string, landingPageId: string, versionId: string, request: PreviewRequest,
 ) {
-  const { accountId, client } = await requireAccess(accountSubdomain, false);
-  const id = normalizeId(landingPageId);
-  const version = await loadVersion(client, accountId, id, normalizeId(versionId));
-  if (!version?.files.includes(path)) return null;
-
-  const { data, error } = await client.storage.from(BUCKET)
-    .download(versionFileKey(accountId, id, version.id, path));
-  if (error) throw new Error("landing_page_file_read_failed");
-  return data;
-}
-
-export async function readLandingPagePreviewPackage(
-  accountSubdomain: string,
-  landingPageId: string,
-  versionId: string,
-  limits: { files: number; sourceBytes: number },
-) {
-  const { accountId, client } = await requireAccess(accountSubdomain, false);
   if (!UUID.test(landingPageId) || !UUID.test(versionId)) return null;
+  const { accountId, client } = await requireAccess(accountSubdomain, false);
   const id = normalizeId(landingPageId);
-  const version = await loadVersion(client, accountId, id, normalizeId(versionId));
+  const { data: version, error: versionError } = await client.from(TABLE)
+    .select("id, entry_file, files")
+    .eq("account_id", accountId)
+    .eq("landing_page_id", id)
+    .eq("id", normalizeId(versionId))
+    .not("version_number", "is", null)
+    .maybeSingle<Pick<Version, "id" | "entry_file" | "files">>();
+  if (versionError) throw new Error("landing_page_read_failed");
   if (!version) return null;
-  if (version.files.length > limits.files) throw new Error("landing_page_preview_too_large");
+  const path = request.kind === "entry" ? version.entry_file : request.path;
+  if (!path || UNSAFE_FILE_PATH.test(path) || !version.files.includes(path)) return null;
 
-  const files: PreviewFile[] = [];
-  let bytes = 0;
   const storage = client.storage.from(BUCKET);
-  for (const path of version.files) {
-    if (!path || UNSAFE_FILE_PATH.test(path)) throw new Error("landing_page_invalid_manifest");
-    const { data, error } = await storage.download(versionFileKey(accountId, id, version.id, path));
-    if (error || !data) throw new Error("landing_page_file_read_failed");
-    bytes += data.size;
-    if (bytes > limits.sourceBytes) throw new Error("landing_page_preview_too_large");
-    files.push({ path, contentType: data.type, data: new Uint8Array(await data.arrayBuffer()) });
+  const key = versionFileKey(accountId, id, version.id, path);
+  // The SDK exposes the body as a stream and the MIME type via object metadata.
+  let contentType: string | undefined;
+  if (request.kind === "asset") {
+    const info = await storage.info(key);
+    if (info.error) throw new Error("landing_page_file_read_failed");
+    const storedType: unknown = info.data.contentType ?? info.data.metadata?.mimetype;
+    if (typeof storedType === "string") contentType = storedType;
   }
-  return { entryFile: version.entry_file, files };
+  const { data, error } = await storage.download(key).asStream();
+  if (error || !data) throw new Error("landing_page_file_read_failed");
+  return { path, stream: data, contentType };
 }
 
 export async function saveLandingPageVersion(
