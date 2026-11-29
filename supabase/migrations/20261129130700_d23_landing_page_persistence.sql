@@ -45,11 +45,6 @@ grant select on public.account_landing_page_records to service_role;
 insert into storage.buckets (id, name, public)
 values ('landing-page-version-files', 'landing-page-version-files', false);
 
-create policy landing_page_version_files_no_direct_access on storage.objects
-  as restrictive for all to anon, authenticated
-  using (bucket_id <> 'landing-page-version-files')
-  with check (bucket_id <> 'landing-page-version-files');
-
 -- The server supplies the actor from Access Context. Each write revalidates the
 -- membership and records the same actor in the existing audit sink.
 create function public.create_account_landing_page_identity_v1(

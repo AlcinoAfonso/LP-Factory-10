@@ -1212,7 +1212,7 @@
 - O append bloqueia a identidade, confere a presença do conjunto de arquivos no Storage e atribui o próximo número em transação. Reenvio da mesma entrega com o mesmo UUID e autor retorna a versão já gravada; divergência falha. As gravações registram `landing_page_created` e `landing_page_version_saved` em `audit_logs`, com o ator explícito e, para versão, a origem e o indicador de execução por IA.
 
 1.40.3 Storage
-- O bucket privado `landing-page-version-files` usa `<conta>/<lp>/<versão>/<caminho relativo>`. Policy restritiva impede acesso direto de anon e authenticated. O adapter grava com upsert desabilitado e só reutiliza um objeto existente com conteúdo e tipo iguais. Leituras conferem a versão da conta e seu manifesto. Arquivos de um salvamento interrompido podem ficar no prefixo privado e são reutilizáveis em retry idêntico.
+- O bucket privado `landing-page-version-files` usa `<conta>/<lp>/<versão>/<caminho relativo>`. O RLS de Storage bloqueia o acesso direto de anon e authenticated na ausência de policy que conceda acesso ao bucket. O adapter grava com upsert desabilitado e só reutiliza um objeto existente com conteúdo e tipo iguais. Leituras conferem a versão da conta e seu manifesto. Arquivos de um salvamento interrompido podem ficar no prefixo privado e são reutilizáveis em retry idêntico.
 - Migration `supabase/migrations/20261129130700_d23_landing_page_persistence.sql`. Aplicação hospedada segue o fluxo pós-merge de Platform Config 2.3.
 
 2. Views

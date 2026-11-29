@@ -39,8 +39,10 @@ try {
     create role service_role bypassrls;
     create role readonly;
     create role ai_readonly;
-    alter default privileges in schema public grant select on tables to readonly, ai_readonly;
-    alter default privileges in schema public grant execute on functions to anon, authenticated, readonly, ai_readonly;
+    create role proof_migration bypassrls;
+    create role proof_storage_owner;
+    alter default privileges for role proof_migration in schema public grant select on tables to readonly, ai_readonly;
+    alter default privileges for role proof_migration in schema public grant execute on functions to anon, authenticated, readonly, ai_readonly;
     create schema auth;
     create table auth.users (id uuid primary key);
     create table public.accounts (id uuid primary key, status text not null);
@@ -66,17 +68,29 @@ try {
     alter table storage.objects enable row level security;
     grant usage on schema storage to authenticated, anon;
     grant all on storage.objects to authenticated, anon;
-    create policy proof_ambient_allow on storage.objects for all to authenticated, anon using (true) with check (true);
+    create policy proof_other_bucket on storage.objects for all to authenticated, anon
+      using (bucket_id = 'legacy-proof') with check (bucket_id = 'legacy-proof');
     insert into storage.buckets values ('legacy-proof','legacy-proof',false);
     insert into storage.objects values ('legacy-proof','legacy-file');
     grant all on public.accounts, public.account_users, public.account_taxonomy,
       public.account_landing_pages, public.business_taxons to service_role;
+    alter table storage.objects owner to proof_storage_owner;
+    alter table storage.buckets owner to proof_storage_owner;
+    grant usage on schema storage to proof_storage_owner;
+    grant usage, create on schema public to proof_migration;
+    grant usage on schema auth, storage to proof_migration;
+    grant references on auth.users, public.accounts to proof_migration;
+    grant select, update on public.accounts, public.account_users to proof_migration;
+    grant select on storage.objects to proof_migration;
+    grant insert on storage.buckets, public.audit_logs to proof_migration;
   `);
   const officialNiche = readMigration("20261112162500_d15e_official_text_niche.sql");
   const nicheFunctionEnd = officialNiche.indexOf("create function public.commit_account_pending_setup_turn_v4");
   assert.ok(nicheFunctionEnd > 0);
   await db.exec(officialNiche.slice(0, nicheFunctionEnd) + "\ncommit;");
+  await db.exec("set role proof_migration");
   await db.exec(readMigration("20261129130700_d23_landing_page_persistence.sql"));
+  await db.exec("reset role");
 
   await db.query("insert into auth.users values ($1),($2),($3),($4)", [owner, editor, viewer, outsider]);
   await db.query("insert into public.accounts values ($1,'active'),($2,'active')", [account, otherAccount]);
