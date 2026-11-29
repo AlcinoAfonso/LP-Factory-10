@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
+import { LandingPagePreview } from "./LandingPagePreview";
 
 const taskLabels = new Map([
   ["briefing", "Briefing"], ["objective", "Objetivo"], ["objetivo", "Objetivo"],
@@ -73,9 +74,15 @@ export default async function LandingPageDetail({ params, searchParams }: {
               <Button variant="secondary" type="submit" className="min-h-11 border border-border">Ver versão</Button>
             </form>
           )}
-          <section aria-labelledby="version-tasks" className="space-y-3 rounded-md border border-border p-3 sm:p-4">
-            <h2 id="version-tasks" className="text-base font-semibold text-foreground">Tarefas da versão</h2>
-            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+          <LandingPagePreview
+            src={`${listHref}/${identity.id}/visualizacao/${version.id}`}
+            title={`Visualização de ${identity.name ?? "LP sem nome"}, versão ${version.version_number}`}
+          />
+          <details className="rounded-md border border-border">
+            <summary className="min-h-11 cursor-pointer px-3 py-2.5 font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4">
+              Tarefas da versão
+            </summary>
+            <dl className="grid gap-x-6 gap-y-3 px-3 pb-3 text-sm sm:grid-cols-2 sm:px-4">
               <div>
                 <dt className="font-medium">Nicho histórico</dt>
                 <dd className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{version.niche_description}</dd>
@@ -87,8 +94,8 @@ export default async function LandingPageDetail({ params, searchParams }: {
                 </div>
               ))}
             </dl>
-            {details.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma tarefa registrada para esta versão.</p>}
-          </section>
+            {details.length === 0 && <p className="px-3 pb-3 text-sm text-muted-foreground sm:px-4">Nenhuma tarefa registrada para esta versão.</p>}
+          </details>
         </>
       ) : <EmptyState title="Nenhuma versão salva" />}
     </ManagementSection>
