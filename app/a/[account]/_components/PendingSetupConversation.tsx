@@ -120,13 +120,13 @@ export function PendingSetupConversation({
               conversationId={conversation.id}
               version={conversation.version}
             />
-            <FeedbackMessage tone="success">
+            <FeedbackMessage tone="success" className={conversation.attendanceEnabled ? "!text-foreground" : undefined}>
               {conversation.attendanceEnabled
                 ? "Dados do negócio confirmados e salvos."
                 : "Entendimento concluído. Falta apenas confirmar a passagem para a próxima etapa."}
             </FeedbackMessage>
             {completionState.formError ? (
-              <FeedbackMessage tone="error" className="mt-4">
+              <FeedbackMessage tone="error" className={cn("mt-4", conversation.attendanceEnabled && "!text-foreground")}>
                 {completionState.formError}
               </FeedbackMessage>
             ) : null}

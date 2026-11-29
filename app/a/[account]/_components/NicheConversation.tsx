@@ -176,7 +176,7 @@ export function NicheConversation({
       </div>
       {ended ? null : (
         <form onSubmit={send} className="space-y-3">
-          {error ? <FeedbackMessage tone="error">{error}</FeedbackMessage> : null}
+          {error ? <FeedbackMessage tone="error" className={branded ? "!text-foreground" : undefined}>{error}</FeedbackMessage> : null}
           {pendingMessage && !error && !pending ? <p role="status" className="text-sm text-muted-foreground">
             A conversa tem uma mensagem aguardando resposta.
           </p> : null}
