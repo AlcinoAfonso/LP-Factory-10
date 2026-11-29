@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 
-export function LogoutButton() {
+export function LogoutButton({ className = 'rounded-md border px-3 py-1.5 text-sm hover:bg-gray-50' }: { className?: string }) {
   const router = useRouter()
   
   const logout = async () => {
@@ -17,7 +17,7 @@ export function LogoutButton() {
       type="button"
       onClick={logout}
       aria-label="Sair da sessão"
-      className="rounded-md border px-3 py-1.5 text-sm hover:bg-gray-50"
+      className={className}
     >
       Sair
     </button>

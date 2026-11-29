@@ -24,6 +24,7 @@ export type AccountSwitcherListProps = {
   error: string | null;
   /** Handlers externos */
   onRetry: () => void;
+  isDisabledAt: (idx: number) => boolean;
   onSelect: (idx: number) => void;
   onCreate: () => void;
   /** Controle de popover */
@@ -43,6 +44,7 @@ export function AccountSwitcherList({
   loading,
   error,
   onRetry,
+  isDisabledAt,
   onSelect,
   onCreate,
   open,
@@ -64,11 +66,11 @@ export function AccountSwitcherList({
       style={{
         position: "fixed",
         top: pos.top,
-        left: pos.leftCenter,
+        left: `clamp(min(10.75rem, 50vw), ${pos.leftCenter}px, calc(100vw - min(10.75rem, 50vw)))`,
         transform: "translateX(-50%)",
         zIndex: 60,
       }}
-      className="w-80 rounded-2xl border border-border bg-popover p-2 shadow-lg"
+      className="w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-border bg-popover p-2 shadow-lg"
     >
       <div className="px-2 py-1.5 text-xs text-muted-foreground">Minhas contas</div>
 
@@ -94,7 +96,7 @@ export function AccountSwitcherList({
       {!loading && !error && list.length > 0 && (
         <div className="max-h-72 overflow-auto pr-1">
           {list.map((acc, idx) => {
-            const disabled = acc.memberStatus !== "active";
+            const disabled = isDisabledAt(idx);
             const displayName =
               acc.accountName ?? acc.accountSubdomain ?? "(sem nome)";
             const status = acc.accountStatus as string;

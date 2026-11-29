@@ -6,7 +6,7 @@ import { useAccountSwitcher } from "./useAccountSwitcher";
 import { AccountSwitcherTrigger } from "./AccountSwitcherTrigger";
 import { AccountSwitcherList } from "./AccountSwitcherList";
 
-export function AccountSwitcher() {
+export function AccountSwitcher({ menuRow = false }: { menuRow?: boolean }) {
   const {
     // estado/controle
     open,
@@ -32,6 +32,7 @@ export function AccountSwitcher() {
     // UX/A11y
     focusIndex,
     onMenuKeyDown,
+    isDisabledAt,
 
     // ações
     handleSelect,
@@ -39,36 +40,36 @@ export function AccountSwitcher() {
   } = useAccountSwitcher();
 
   // Não renderiza o switcher quando há 0 ou 1 conta
-  if (hideTrigger) return null;
+  if (hideTrigger || (menuRow && !open && !error && list.length <= 1)) return null;
 
   return (
-    <div className="relative inline-block text-left">
+    <div className={menuRow ? 'w-full' : 'relative inline-block text-left'} onKeyDown={onMenuKeyDown}>
       <AccountSwitcherTrigger
         open={open}
         onToggle={toggleOpen}
         btnRef={btnRef as React.RefObject<HTMLButtonElement>}
         id={btnId}
-        label="Trocar conta"
+        label={menuRow ? 'Trocar de conta' : 'Trocar conta'}
+        title={menuRow ? 'Trocar de conta' : undefined}
+        className={menuRow ? 'min-h-11 !rounded-md text-left text-popover-foreground' : undefined}
       />
 
-      {/* contêiner invisível apenas para centralizar o onKeyDown do menu */}
-      <div onKeyDown={onMenuKeyDown}>
-        <AccountSwitcherList
-          list={list}
-          focusIndex={focusIndex}
-          itemRefs={itemRefs}
-          loading={loading}
-          error={error}
-          onRetry={refetch}
-          onSelect={handleSelect}
-          onCreate={handleCreate}
-          open={open}
-          popRef={popRef as React.RefObject<HTMLDivElement>}
-          pos={pos}
-          menuId={menuId}
-          labelledBy={btnId}
-        />
-      </div>
+      <AccountSwitcherList
+        list={list}
+        focusIndex={focusIndex}
+        itemRefs={itemRefs}
+        loading={loading}
+        error={error}
+        isDisabledAt={isDisabledAt}
+        onRetry={refetch}
+        onSelect={handleSelect}
+        onCreate={handleCreate}
+        open={open}
+        popRef={popRef as React.RefObject<HTMLDivElement>}
+        pos={pos}
+        menuId={menuId}
+        labelledBy={btnId}
+      />
     </div>
   );
 }

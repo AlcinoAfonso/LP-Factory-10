@@ -1,23 +1,25 @@
 // components/layout/UserMenu.tsx
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { LogoutButton } from '@/components/logout-button';
 import { useAccessContext } from '@/providers/AccessProvider';
 import { AccountSwitcher } from '@/components/features/account-switcher/AccountSwitcher';
+import { useHeaderMenu } from './useHeaderMenu';
+
+const accountActionClass = 'flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm text-popover-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
 export default function UserMenu({
   userEmail: emailProp,
   userRole: roleProp,
+  accountMenu,
 }: {
   userEmail?: string;
   userRole?: string;
+  accountMenu?: { membersHref?: string; membersCurrent: boolean };
 }) {
   const ctx = useAccessContext() as any;
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const { id, open, triggerRef, close, toggle, onClickCapture, onKeyDown } = useHeaderMenu();
 
   // Fonte principal: props; fallback: contexto
   const userEmail: string =
@@ -29,55 +31,47 @@ export default function UserMenu({
   const userRole: string =
     roleProp ?? (ctx?.member?.role as string | undefined) ?? '—';
 
-  const initials = useMemo(() => {
-    const src = userEmail?.trim();
-    const ch = (src ? src.charAt(0) : 'U').toUpperCase();
-    return /[A-Z0-9]/i.test(ch) ? ch : 'U';
-  }, [userEmail]);
-
-  useEffect(() => {
-    function handleClickOutside(ev: MouseEvent) {
-      if (!open) return;
-      const t = ev.target as Node | null;
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(t!) &&
-        btnRef.current &&
-        !btnRef.current.contains(t!)
-      ) {
-        setOpen(false);
-      }
-    }
-    function handleEsc(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') setOpen(false);
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [open]);
+  const initial = userEmail.trim().charAt(0).toUpperCase();
+  const label = accountMenu ? 'Menu da conta' : 'Menu do usuário';
+  const identity = `${userEmail} · ${userRole}`;
 
   return (
-    <div className="relative">
+    <div className={accountMenu ? 'sm:relative' : 'relative'} onClickCapture={onClickCapture} onKeyDown={onKeyDown}>
       <button
-        ref={btnRef}
+        ref={triggerRef}
         type="button"
-        aria-haspopup="menu"
+        aria-label={label}
+        aria-describedby={accountMenu ? `${id}-identity` : undefined}
+        aria-haspopup={accountMenu ? undefined : 'menu'}
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-brand-600/20 bg-brand-50 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-50/70"
-        title={userEmail}
+        aria-controls={open ? id : undefined}
+        onClick={toggle}
+        className={`inline-flex ${accountMenu ? 'size-11' : 'size-8'} items-center justify-center rounded-full border border-brand-600/20 bg-brand-50 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}
+        title={accountMenu ? identity : userEmail}
       >
-        {initials}
+        {/[A-Z0-9]/i.test(initial) ? initial : 'U'}
       </button>
+      {accountMenu && <span id={`${id}-identity`} className="sr-only">{identity}</span>}
 
-      {open && (
+      {open && (accountMenu ? (
+        <nav id={id} aria-label={label} className="absolute right-3 top-full z-50 mt-2 w-52 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border bg-popover p-1 shadow-lg sm:right-0">
+          {accountMenu.membersHref && (
+            <Link href={accountMenu.membersHref} aria-current={accountMenu.membersCurrent ? 'page' : undefined}
+              onClick={close} className={accountActionClass}>
+              Membros
+            </Link>
+          )}
+          <AccountSwitcher menuRow />
+          <Link href="/workspace/profile" onClick={close} className={accountActionClass}>
+            Perfil
+          </Link>
+          <LogoutButton className={accountActionClass} />
+        </nav>
+      ) : (
         <div
-          ref={menuRef}
+          id={id}
           role="menu"
-          aria-label="Menu do usuário"
+          aria-label={label}
           className="absolute right-0 z-50 mt-2 w-72 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
         >
           {/* Cabeçalho: email e papel (sem separador abaixo) */}
@@ -88,7 +82,7 @@ export default function UserMenu({
 
           {/* Ações */}
           <nav className="p-1">
-            <MenuItem href="/workspace/profile" onClick={() => setOpen(false)}>
+            <MenuItem href="/workspace/profile" onClick={close}>
               Perfil
             </MenuItem>
 
@@ -107,7 +101,7 @@ export default function UserMenu({
             </div>
           </nav>
         </div>
-      )}
+      ))}
     </div>
   );
 }
