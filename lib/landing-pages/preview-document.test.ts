@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import test from "node:test";
-import { compileLandingPagePreview, previewLimits, type PreviewFile } from "./preview-document";
+import { compileLandingPagePreview, previewLimits, renderIsolatedLandingPagePreview, type PreviewFile } from "./preview-document";
 
 const asset = (path: string, contentType: string, content: string): PreviewFile => ({
   path, contentType, data: Buffer.from(content),
@@ -50,6 +50,16 @@ test("removes document navigators and external embeds but preserves local anchor
   assert.doesNotMatch(result, /example\.invalid|http-equiv|prefetch|<iframe|<object|target=|ping=/);
   assert.match(result, /<a>External<\/a>\s*<a href="#contact">Local<\/a>/);
   assert.match(result, /window\.localFixture = true/);
+});
+
+test("places the delivery only in the sandboxed inline frame of the containing document", async () => {
+  const result = await renderIsolatedLandingPagePreview("pages/index.html", [
+    html('<main aria-label="Conteúdo &amp; detalhes"><script>window.fixture = true;</script></main>'),
+  ]);
+  assert.match(result, /<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Landing Page" srcdoc="&lt;!DOCTYPE html&gt;/);
+  assert.match(result, /aria-label=&quot;Conteúdo &amp;amp; detalhes&quot;/);
+  assert.match(result, /&lt;script&gt;window\.fixture = true;&lt;\/script&gt;/);
+  assert.doesNotMatch(result, /<main|<script|allow-same-origin/);
 });
 
 test("fails closed on missing files, external dependencies, CSS cycles and the package budget", async () => {

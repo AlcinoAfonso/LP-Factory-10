@@ -1,7 +1,7 @@
 import "server-only";
 
 import { saveLandingPageVersion, type VersionDelivery } from "./persistence";
-import { compileLandingPagePreview } from "./preview-document";
+import { renderIsolatedLandingPagePreview } from "./preview-document";
 
 export async function receiveLandingPageDelivery(
   accountSubdomain: string,
@@ -15,6 +15,6 @@ export async function receiveLandingPageDelivery(
   }
 
   // Validate the reproducible document before keeping the original delivery as a new version.
-  await compileLandingPagePreview(delivery.entryFile, delivery.files);
+  await renderIsolatedLandingPagePreview(delivery.entryFile, delivery.files);
   return saveLandingPageVersion(accountSubdomain, landingPageId, delivery);
 }

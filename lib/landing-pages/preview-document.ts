@@ -248,3 +248,12 @@ export async function compileLandingPagePreview(entryFile: string, files: readon
   }
   return assertDocumentSize(serialize(document));
 }
+
+export async function renderIsolatedLandingPagePreview(entryFile: string, files: readonly PreviewFile[]) {
+  const document = await compileLandingPagePreview(entryFile, files);
+  const srcdoc = document.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+  // The response's frame-src policy is enforced by this containing document on network navigation.
+  return assertDocumentSize(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Visualização privada</title><style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0;overflow:hidden}</style></head><body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Landing Page" srcdoc="${srcdoc}"></iframe></body></html>`);
+}

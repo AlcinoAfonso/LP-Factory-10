@@ -1,5 +1,5 @@
 import { readLandingPagePreviewPackage } from "../../../../../../../lib/landing-pages/persistence";
-import { compileLandingPagePreview, previewLimits } from "../../../../../../../lib/landing-pages/preview-document";
+import { previewLimits, renderIsolatedLandingPagePreview } from "../../../../../../../lib/landing-pages/preview-document";
 
 const headers = {
   "Cache-Control": "private, no-store",
@@ -13,6 +13,7 @@ const headers = {
     "media-src data:",
     "font-src data:",
     "connect-src 'none'",
+    "webrtc 'block'",
     "frame-src 'none'",
     "worker-src 'none'",
     "object-src 'none'",
@@ -20,6 +21,7 @@ const headers = {
     "base-uri 'none'",
     "frame-ancestors 'self'",
   ].join("; "),
+  "Cross-Origin-Resource-Policy": "same-origin",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
@@ -48,7 +50,7 @@ export async function GET(request: Request, { params }: {
     const { account, landingPageId, versionId } = await params;
     const delivery = await readLandingPagePreviewPackage(account, landingPageId, versionId, previewLimits);
     if (!delivery) return unavailable(404);
-    const html = await compileLandingPagePreview(delivery.entryFile, delivery.files);
+    const html = await renderIsolatedLandingPagePreview(delivery.entryFile, delivery.files);
     return new Response(html, { headers });
   } catch (error) {
     if (error instanceof Error && error.message === "landing_page_access_denied") return unavailable(404);

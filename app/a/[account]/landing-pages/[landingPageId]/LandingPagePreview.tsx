@@ -14,14 +14,14 @@ function subscribeToViewport(callback: () => void) {
 }
 
 export function LandingPagePreview({ src, title }: { src: string; title: string }) {
-  const isNarrow = useSyncExternalStore(
+  const viewportMode = useSyncExternalStore<PreviewMode | null>(
     subscribeToViewport,
-    () => window.matchMedia(narrowViewport).matches,
-    () => false,
+    () => window.matchMedia(narrowViewport).matches ? "mobile" : "desktop",
+    () => null,
   );
   const [preferredMode, setPreferredMode] = useState<PreviewMode | null>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const mode = preferredMode ?? (isNarrow ? "mobile" : "desktop");
+  const mode = preferredMode ?? viewportMode ?? "desktop";
 
   return (
     <section aria-labelledby="landing-page-preview" className="min-w-0 space-y-2">
@@ -44,17 +44,19 @@ export function LandingPagePreview({ src, title }: { src: string; title: string 
         role="region"
         aria-label="Área de visualização da página"
         tabIndex={0}
-        className="overflow-x-auto rounded-md border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-[min(72vh,48rem)] min-h-[26rem] overflow-x-auto rounded-md border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <iframe
-          key={src}
-          src={src}
-          title={title}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-          onLoad={() => setLoadedSrc(src)}
-          className={`block h-[min(72vh,48rem)] min-h-[26rem] w-full border-0 bg-white ${mode === "mobile" ? "mx-auto max-w-[375px]" : "min-w-[960px]"}`}
-        />
+        {viewportMode && (
+          <iframe
+            key={src}
+            src={src}
+            title={title}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            onLoad={() => setLoadedSrc(src)}
+            className={`block h-full w-full border-0 bg-white ${mode === "mobile" ? "mx-auto max-w-[375px]" : "min-w-[960px]"}`}
+          />
+        )}
       </div>
     </section>
   );

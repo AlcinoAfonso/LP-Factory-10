@@ -231,7 +231,7 @@
 
 3.15.10 Visualização privada de Landing Pages do D23
 - O recebimento server-only valida a composição antes de chamar o salvamento da Etapa 1. A versão preserva os bytes originais. A prévia recompõe o documento UTF-8 com os arquivos referenciados no manifesto da versão, sem persistir uma cópia transformada ou URLs temporárias.
-- A rota revalida conta, sessão, elegibilidade, LP e versão. Entrega HTML somente ao iframe do Dashboard, com origem opaca via `sandbox` no iframe e no header CSP, resposta privada sem cache e bloqueio de fetch, subrecursos externos, formulários, outros frames, popups e navegação do Dashboard. O iframe permite scripts locais, estilos, imagens, mídia e fontes da versão. Links para fora e embeds ficam inativos na prévia.
+- A rota revalida conta, sessão, elegibilidade, LP e versão. Entrega ao iframe do Dashboard um documento privado sem cache que contém um iframe `srcdoc` sandboxed de origem opaca. A CSP do documento que contém a prévia bloqueia navegação do iframe para URLs de rede. A política também bloqueia fetch, subrecursos externos, formulários e popups. A prévia permite scripts locais, estilos, imagens, mídia e fontes da versão. Links para fora e embeds ficam inativos.
 - A composição suporta HTML/CSS/JS incorporados ou associados, referências estáticas locais (incluindo CSS e imports JS literais) e arquivos embutidos. Limites da prévia autocontida: 128 arquivos, 3 MiB de origem e 4 MB de HTML final. A fidelidade de referências dinâmicas e mídias externas depende da avaliação com a primeira entrega real. A prova hospedada de upload/download permanece obrigatória antes da integração efetiva do Agente LP na Etapa 4.
 
 3.16 Configuração e observabilidade de workloads OpenAI
