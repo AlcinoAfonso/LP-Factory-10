@@ -684,7 +684,7 @@
 - service_role: SELECT, INSERT e UPDATE; sem DELETE.
 - Sem participação no Trigger Hub ou trigger próprio.
 - Migration aplicada: 20261007153217_e10_12_account_context_attendance.sql.
-- A extensão criativa está em `20261129210000_d23_creative_dialogue.sql`; a criação direta acrescenta `claim_landing_page_creative_generation_v1` e ajusta a guarda de autorização em `20261130132644_d23_creative_direct_generation.sql`, sem alterar as tabelas nem os registros anteriores. As novas RPCs usam SECURITY INVOKER e EXECUTE restrito a service_role. A abertura reaproveita a RPC de identidade e sua auditoria na mesma transação.
+- A extensão criativa está em `20261129210000_d23_creative_dialogue.sql`; a criação direta acrescenta `claim_landing_page_creative_generation_v1` e ajusta a guarda de autorização em `20261130132644_d23_creative_direct_generation.sql`, sem criar tabelas nem reescrever registros anteriores. As novas RPCs usam SECURITY INVOKER e EXECUTE restrito a service_role. A abertura reaproveita a RPC de identidade e sua auditoria na mesma transação.
 
 1.19D account_context_summaries
 
