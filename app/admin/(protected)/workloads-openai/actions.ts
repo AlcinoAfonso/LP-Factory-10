@@ -70,6 +70,7 @@ export async function saveOpenAiConfigurationCandidateAction(
     model: candidate.model,
     reasoningEffort: candidate.reasoningEffort,
     quality: candidate.quality,
+    imageModel: candidate.imageModel,
     serviceTier: candidate.serviceTier,
     actorUserId: authorized.actorUserId,
     expectedVersion: authorized.unit.expectedVersion,
@@ -97,7 +98,7 @@ export async function saveAndApplyOpenAiConfigurationAction(
         process.env.OPENAI_API_KEY ?? "", crypto.randomUUID()),
       save: expectedVersion => saveOpenAiConfigurationCandidate({ ...unit, expectedVersion,
         model: candidate.model, reasoningEffort: candidate.reasoningEffort, quality: candidate.quality,
-        serviceTier: candidate.serviceTier }),
+        imageModel: candidate.imageModel, serviceTier: candidate.serviceTier }),
       promote: (expectedVersion, proofMetadata) => promoteOpenAiConfigurationCandidate({ ...unit, expectedVersion, proofMetadata }),
       activate: (expectedVersion, targetRevisionId) => activateOpenAiConfigurationRevision({ ...unit, expectedVersion, targetRevisionId }),
     });
@@ -282,13 +283,17 @@ type ParsedCandidate = Readonly<{
   model: string;
   reasoningEffort: OpenAiReasoningEffort | null;
   quality: null;
+  imageModel: string | null;
   serviceTier: OpenAiServiceTier | null;
   configuration: ResolvedOpenAiProductWorkload;
 }>;
 
 async function candidateIsEligibleForSave(candidate: ParsedCandidate) {
   const catalog = await readOpenAiModelCatalog();
-  return catalog.ok && isOpenAiModelCatalogConfigurationAvailable(catalog.value, {
+  return catalog.ok && (candidate.imageModel == null || catalog.value.some((entry) =>
+    entry.apiKind === "image_generation" && entry.model === candidate.imageModel && entry.availableForSelection &&
+    entry.parameters.some((parameter) => parameter.kind === "quality" && parameter.availableForSelection))) &&
+    isOpenAiModelCatalogConfigurationAvailable(catalog.value, {
     apiKind: candidate.configuration.apiKind,
     model: candidate.model,
     reasoningEffort: candidate.reasoningEffort,
@@ -305,7 +310,11 @@ async function candidateIsStillEligible(
     workload: unit.workload,
     expectedVersion: unit.expectedVersion,
   });
-  return current.ok &&
+  const imageCatalog = await readOpenAiModelCatalog();
+  const imageAllowed = candidate.imageModel == null || (imageCatalog.ok && imageCatalog.value.some((entry) =>
+    entry.apiKind === "image_generation" && entry.model === candidate.imageModel && entry.availableForSelection &&
+    entry.parameters.some((parameter) => parameter.kind === "quality" && parameter.availableForSelection)));
+  return imageAllowed && current.ok &&
     current.value.apiKind === candidate.configuration.apiKind &&
     current.value.model === candidate.model &&
     current.value.reasoningEffort === candidate.reasoningEffort &&
@@ -321,11 +330,17 @@ async function parseCandidate(
       model: string;
       reasoningEffort: OpenAiReasoningEffort | null;
       quality: null;
+      imageModel: string | null;
       serviceTier: OpenAiServiceTier | null;
       configuration: ResolvedOpenAiProductWorkload;
     }>
   | Readonly<{ ok: false; state: OpenAiOperationalActionState }>
 > {
+  const imageModel = parseTechnicalValue(formData.get("imageModel"), 128);
+  if ((unit.workload === "landing_page_creative" && !imageModel) ||
+      (unit.workload !== "landing_page_creative" && formData.get("imageModel") != null)) {
+    return { ok: false, state: validationFailure("Modelo especializado de imagens inválido.") };
+  }
   const model = parseTechnicalValue(formData.get("model"), 128);
   if (!model) return { ok: false, state: validationFailure("Modelo inválido.") };
 
@@ -353,6 +368,7 @@ async function parseCandidate(
           workload: unit.workload as OpenAiProductWorkloadId,
           apiKind: "responses_text",
           model,
+          imageModel,
           reasoningEffort,
           serviceTier,
           revision: "1",
@@ -371,6 +387,7 @@ async function parseCandidate(
     model,
     reasoningEffort,
     quality: null,
+    imageModel,
     serviceTier,
     configuration: resolved.value,
   };
@@ -379,10 +396,12 @@ async function parseCandidate(
 function candidateFormData(value: Readonly<{
   model: string;
   reasoningEffort: OpenAiReasoningEffort | null;
+  imageModel: string | null;
   serviceTier: OpenAiServiceTier | null;
 }>) {
   const formData = new FormData();
   formData.set("model", value.model);
+  if (value.imageModel) formData.set("imageModel", value.imageModel);
   formData.set("serviceTier", value.serviceTier ?? "");
   if (value.reasoningEffort) {
     formData.set("reasoningEffort", value.reasoningEffort);

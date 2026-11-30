@@ -63,6 +63,7 @@ export async function resolveOpenAiProductWorkload(
     operational.value.environment !== environment ||
     !isDecimalRevision(operational.value.revision) ||
     !isTechnicalModel(operational.value.model) ||
+    (workload.id === "landing_page_creative" ? !isTechnicalModel(operational.value.imageModel ?? "") : operational.value.imageModel != null) ||
     !isValidOpenAiServiceTierSnapshot(operational.value.model, operational.value.serviceTier, workload.id)
   ) {
     return failure(
@@ -74,6 +75,7 @@ export async function resolveOpenAiProductWorkload(
   return success(
     toResolvedProductWorkload(workload, {
       model: operational.value.model,
+      imageModel: operational.value.imageModel ?? null,
       serviceTier: operational.value.serviceTier ?? null,
       reasoningEffort: operational.value.reasoningEffort,
       source: "supabase_operational",
@@ -167,6 +169,7 @@ function toResolvedProductWorkload(
   workload: OpenAiProductWorkloadDefinition,
   configuration: Readonly<{
     model: string;
+    imageModel?: string | null;
     reasoningEffort: OpenAiProductWorkloadDefinition["configuration"]["reasoningEffort"];
     source: ResolvedOpenAiProductWorkload["source"];
     revision: string;
@@ -182,6 +185,7 @@ function toResolvedProductWorkload(
     consumer: workload.consumer,
     fallback: workload.fallback,
     model: configuration.model,
+    imageModel: configuration.imageModel ?? null,
     serviceTier: configuration.serviceTier ?? null,
     reasoningEffort: configuration.reasoningEffort,
     source: configuration.source,
