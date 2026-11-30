@@ -670,13 +670,13 @@
 1.19C.1 Chaves, campos e relacionamentos
 - PK: id uuid, sem default; UNIQUE auxiliar: (id, account_id, user_id).
 - account_id e user_id: uuid NOT NULL; FK composta → account_users(account_id, user_id) ON UPDATE CASCADE ON DELETE RESTRICT.
-- origin: text NOT NULL, CHECK admite pending_setup, account_niche ou landing_page_creative. A origem criativa usa a identidade da LP como id do diálogo e a FK composta `(account_id, landing_page_identity_id)` para a identidade da mesma conta. Mantém uma conversa por LP, com o nicho textual lido na abertura.
+- origin: text NOT NULL, CHECK admite pending_setup, account_niche ou landing_page_creative. A origem criativa usa a identidade da LP como id do diálogo e a FK composta `(account_id, landing_page_identity_id)` para a identidade da mesma conta. Mantém um registro de criação por LP, com o nicho textual lido na abertura; conversas anteriores são preservadas.
 - started_at: timestamptz NOT NULL DEFAULT now(); ended_at: timestamptz nullable, com CHECK ended_at IS NULL OR ended_at >= started_at.
 - version: bigint NOT NULL DEFAULT 0, entre 0 e 9007199254740991. niche_state: jsonb NOT NULL DEFAULT {}, restrito a objeto; conserva contexto, revisão observada, requestId, resposta e proposta persistidas do nicho.
 - pending_turn_token: uuid nullable; pending_turn_started_at: timestamptz nullable; CHECK exige ambos nulos ou ambos preenchidos.
 - Pending Setup mantém o mesmo id da conversa e suas mensagens por conversation_id. A conta ativa usa Diálogo próprio account_niche e o vínculo alternativo dialogue_id em account_pending_setup_messages, sem nova tabela de mensagens.
-- A aprovação criativa registra a mensagem, o ator e a data. A FK da aprovação exige que a mensagem pertença à LP. A reserva de turno, a gravação da resposta e a aprovação usam o mesmo lock do diálogo; a aprovação aceita somente a síntese mais recente e registra uma única transição.
-- A origem criativa fixa o ambiente no primeiro turno. A resolução de falha exige o token vigente, libera a reserva e preserva o ID da mensagem não respondida. Uma geração reserva UUID próprio, estado e instante de início. O manifesto temporário conserva metadados e digests da entrega até a versão ser confirmada. As transições comparam UUID, estado e reserva, e a confirmação de encerramento financeiro é restrita a desfecho definitivo.
+- A autorização direta registra o ator e a data do clique em Criar Landing Page, sem mensagem de aprovação. Aprovações históricas mantêm mensagem, ator, data e a FK que vincula a mensagem à LP. A reserva usa o mesmo lock do diálogo; uma autorização direta impede novos turnos e não admite aprovação de síntese posterior.
+- A origem criativa fixa o ambiente no primeiro turno histórico ou na reserva da criação direta. A resolução de falha exige o token vigente, libera a reserva e preserva o ID da mensagem não respondida. Uma geração reserva UUID próprio, estado e instante de início. O manifesto temporário conserva metadados e digests da entrega até a versão ser confirmada. As transições comparam UUID, estado e reserva, e a confirmação de encerramento financeiro é restrita a desfecho definitivo.
 - Índice account_dialogues_account_user_started_idx em (account_id, user_id, started_at).
 
 1.19C.2 Segurança
@@ -684,7 +684,7 @@
 - service_role: SELECT, INSERT e UPDATE; sem DELETE.
 - Sem participação no Trigger Hub ou trigger próprio.
 - Migration aplicada: 20261007153217_e10_12_account_context_attendance.sql.
-- A extensão criativa está em `20261129210000_d23_creative_dialogue.sql`. As novas RPCs usam SECURITY INVOKER e EXECUTE restrito a service_role. A abertura reaproveita a RPC de identidade e sua auditoria na mesma transação.
+- A extensão criativa está em `20261129210000_d23_creative_dialogue.sql`; a criação direta acrescenta `claim_landing_page_creative_generation_v1` e ajusta a guarda de autorização em `20261130132644_d23_creative_direct_generation.sql`, sem criar tabelas nem reescrever registros anteriores. As novas RPCs usam SECURITY INVOKER e EXECUTE restrito a service_role. A abertura reaproveita a RPC de identidade e sua auditoria na mesma transação.
 
 1.19D account_context_summaries
 

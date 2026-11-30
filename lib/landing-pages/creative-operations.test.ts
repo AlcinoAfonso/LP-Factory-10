@@ -58,4 +58,16 @@ test("uses only approved creative context and sends the original delivery to Sta
     synthesisMessageId: "sintese", approvedBy: "ator-da-aprovacao",
     approvedAt: "2026-11-29T20:00:00Z", notes: "Ressalva preservada",
   });
+
+  // The direct creation click is the authorization; no message or tasks are invented.
+  const direct: CreativeConversation = { ...conversation, messages: [], approval: {
+    messageId: null, actorId: "ator-da-aprovacao", at: "2026-11-29T20:00:00Z",
+  } };
+  assert.deepEqual(JSON.parse(String(operations.prepareCreativeCreation(direct, tools).request.input)), { nicho: "Paisagismo" });
+  await operations.saveCreativeDelivery("qa", "lp-direta", "versao-direta", direct, page);
+  assert.deepEqual(saved[1][2].tasks, {});
+  assert.deepEqual(saved[1][2].contextSnapshot, {
+    authorization: "create_click", approvedBy: "ator-da-aprovacao",
+    approvedAt: "2026-11-29T20:00:00Z", notes: "Ressalva preservada",
+  });
 });

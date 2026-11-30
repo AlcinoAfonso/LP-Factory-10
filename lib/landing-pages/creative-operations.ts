@@ -3,7 +3,7 @@ import "server-only";
 import { creativeCreationRequest, creativeDialogueRequest, type CreativeMessage, type CreativePage } from "./creative-responses";
 import { receiveLandingPageDelivery } from "./receive-delivery";
 
-type CreativeApproval = Readonly<{ messageId: string; actorId: string; at: string }>;
+type CreativeApproval = Readonly<{ messageId: string | null; actorId: string; at: string }>;
 type CreativeDialogueMessage = CreativeMessage & Readonly<{ id: string; synthesis: boolean }>;
 
 export type CreativeConversation = Readonly<{
@@ -20,8 +20,10 @@ export function prepareCreativeDialogue(conversation: CreativeConversation) {
 
 function approvedSynthesis(conversation: CreativeConversation) {
   const approval = conversation.approval;
+  if (!approval) throw new Error("landing_page_approval_required");
+  if (approval.messageId === null) return { approval, text: null };
   const latest = conversation.messages.at(-1);
-  if (!approval || !latest?.synthesis || latest.role !== "assistant" || latest.id !== approval.messageId) {
+  if (!latest?.synthesis || latest.role !== "assistant" || latest.id !== approval.messageId) {
     throw new Error("landing_page_approval_required");
   }
   return { approval, text: latest.text };
@@ -40,8 +42,11 @@ export function saveCreativeDelivery(
   const { approval, text } = approvedSynthesis(conversation);
   return receiveLandingPageDelivery(account, landingPageId, {
     versionId, suggestedName: page.suggestedName, nicheDescription: conversation.niche,
-    tasks: { "Síntese aprovada": text },
-    contextSnapshot: { synthesisMessageId: approval.messageId, approvedBy: approval.actorId, approvedAt: approval.at, notes: page.notes },
+    tasks: text === null ? {} : { "Síntese aprovada": text },
+    contextSnapshot: {
+      ...(approval.messageId === null ? { authorization: "create_click" } : { synthesisMessageId: approval.messageId }),
+      approvedBy: approval.actorId, approvedAt: approval.at, notes: page.notes,
+    },
     origin: "ai_generation", entryFile: page.entryFile, files: page.files,
   });
 }

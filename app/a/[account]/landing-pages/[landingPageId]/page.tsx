@@ -121,10 +121,13 @@ export default async function LandingPageDetail({ params, searchParams }: {
             </dl>
             {details.length === 0 && <p className="px-3 pb-3 text-sm text-muted-foreground sm:px-4">Nenhuma tarefa registrada para esta versão.</p>}
           </details>
-          {conversationProps && <details className="space-y-2">
-            <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">Histórico da conversa</summary>
-            <CreativeConversation {...conversationProps} saved />
-          </details>}
+          {conversationProps && (conversationProps.conversation.messages.length > 0 ||
+            (conversationProps.conversation.generation && !conversationProps.conversation.generation.occurrenceClosed)) && (
+            <details className="space-y-2">
+              <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">Histórico da criação</summary>
+              <CreativeConversation {...conversationProps} saved />
+            </details>
+          )}
         </>
       ) : conversationProps ? <CreativeConversation {...conversationProps} saved={false} /> : <EmptyState title="Nenhuma versão salva" />}
     </ManagementSection>

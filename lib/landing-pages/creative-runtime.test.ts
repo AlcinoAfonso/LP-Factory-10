@@ -54,6 +54,12 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
           generation: { id: generationId, state: "generating", startedAt: new Date().toISOString(), delivery: null, occurrenceClosed: false } };
         return true;
       },
+      claimDirectCreativeGeneration: async (_account: string, _lp: string, generationId: string, environment: "preview") => {
+        if (state.pending || state.generation || (state.environment && state.environment !== environment)) return false;
+        state = { ...state, environment, approval: state.approval ?? { messageId: null, actorId: accountId, at: new Date().toISOString() },
+          generation: { id: generationId, state: "generating", startedAt: new Date().toISOString(), delivery: null, occurrenceClosed: false } };
+        return true;
+      },
       changeCreativeGeneration: async (_account: string, _lp: string, current: CreativeGeneration, next: CreativeGeneration) => {
         if (state.generation?.id !== current.id || state.generation?.state !== current.state ||
           state.generation?.startedAt !== current.startedAt) return false;
@@ -182,6 +188,28 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
       assert.equal(originalSavers.length, writeAttempts);
     }
     assert.equal(calls.length, 5);
+
+    // The new click flow performs no dialogue request and claims only one generation.
+    state = { ...state, messages: [], approval: null, generation: null, pending: null, environment: null };
+    calls = [];
+    version = null;
+    httpFailure = 0;
+    lostGeneration = false;
+    process.env.D23_CREATIVE_ENABLED = "false";
+    assert.equal(await runtime.createApprovedLandingPage(account, landingPageId), "unavailable");
+    assert.equal(calls.length, 0);
+    process.env.D23_CREATIVE_ENABLED = "true";
+    assert.deepEqual((await Promise.all([
+      runtime.createApprovedLandingPage(account, landingPageId),
+      runtime.createApprovedLandingPage(account, landingPageId),
+    ])).sort(), ["saved", "stale"]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].promptVersion, "d23a-creation-v2");
+    assert.deepEqual(JSON.parse(String(calls[0].request.input)), { nicho: "Paisagismo" });
+    assert.deepEqual(state.messages, []);
+    assert.equal(state.approval?.messageId, null);
+    assert.equal(await runtime.createApprovedLandingPage(account, landingPageId), "stale");
+    assert.equal(calls.length, 1);
   } finally {
     if (oldKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldKey;
     if (oldFlag === undefined) delete process.env.D23_CREATIVE_ENABLED; else process.env.D23_CREATIVE_ENABLED = oldFlag;

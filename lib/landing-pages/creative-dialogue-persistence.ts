@@ -84,7 +84,7 @@ export async function readCreativeDialogue(account: string, landingPageId: strin
   return {
     niche: data.creative_niche_description,
     messages,
-    approval: data.creative_approved_message_id ? {
+    approval: data.creative_approved_by && data.creative_approved_at ? {
       messageId: data.creative_approved_message_id,
       actorId: data.creative_approved_by,
       at: data.creative_approved_at,
@@ -115,6 +115,21 @@ export async function approveCreativeTasks(
     p_environment: environment,
   });
   if (error || typeof data !== "boolean") throw new Error("landing_page_approval_failed");
+  return data;
+}
+
+export async function claimDirectCreativeGeneration(
+  account: string, landingPageId: string, generationId: string, environment: CreativeEnvironment,
+) {
+  const { accountId, actorId, client } = await requireAccess(account, true);
+  const { data, error } = await client.rpc("claim_landing_page_creative_generation_v1", {
+    p_account_id: accountId,
+    p_landing_page_id: landingPageId,
+    p_actor_id: actorId,
+    p_generation_id: generationId,
+    p_environment: environment,
+  });
+  if (error || typeof data !== "boolean") throw new Error("landing_page_generation_claim_failed");
   return data;
 }
 
