@@ -222,6 +222,12 @@ function OperationDetails({ operation }: Readonly<{ operation: OpenAiActiveCostO
         <Detail label="Reasoning tokens" value={numberOrUnavailable(operation.reasoningTokens)} />
         <Detail label="Total tokens" value={numberOrUnavailable(operation.totalTokens)} />
         <Detail label="Web Search" value={numberOrUnavailable(operation.webSearchCallCount)} />
+        {operation.imageGeneration ? <>
+          <Detail label="Modelo de imagem" value={operation.imageGeneration.model ?? "Não identificado"} code />
+          <Detail label="Chamadas de imagem" value={numberOrUnavailable(operation.imageGeneration.callCount)} />
+          <Detail label="Custo de imagens" value={operation.imageGeneration.calculatedCostUsd === null
+            ? "Indisponível" : formatUsd(operation.imageGeneration.calculatedCostUsd)} />
+        </> : null}
         <Detail label="Versão de preço" value={operation.pricingVersion ?? "Indisponível"} code={Boolean(operation.pricingVersion)} />
       </dl>
       {operation.costUnavailableReason ? (

@@ -125,6 +125,21 @@ export function operationFinancialTerminal(
       "cacheWriteTokens30m", "cacheWriteTokens12h"] as const) {
       if ((snapshot[key] ?? null) !== (input[key] ?? null)) throw new OpenAiCostTrackingPersistenceError("conflict");
     }
+    // The frozen image-price evidence belongs to the same idempotent operation.
+    const imageSnapshot = snapshot.imageGeneration as Record<string, unknown> | null | undefined;
+    const imageAttempt = input.imageGeneration ?? null;
+    if ((imageSnapshot == null) !== (imageAttempt == null)) {
+      throw new OpenAiCostTrackingPersistenceError("conflict");
+    }
+    if (imageSnapshot && imageAttempt) {
+      for (const key of ["model", "requested", "callCount", "inputTokens", "textInputTokens",
+        "imageInputTokens", "outputTokens", "imageOutputTokens", "textOutputTokens",
+        "totalTokens", "cachedTokens", "cachedImageTokens", "cachedTextTokens"] as const) {
+        if ((imageSnapshot[key] ?? null) !== (imageAttempt[key] ?? null)) {
+          throw new OpenAiCostTrackingPersistenceError("conflict");
+        }
+      }
+    }
   }
   if (row.cost_status !== "calculated" && row.cost_status !== "unavailable") {
     throw new OpenAiCostTrackingPersistenceError("unavailable");

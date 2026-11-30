@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   clientOpenAiCostContext,
+  type OpenAiImageGenerationEvidence,
   type OpenAiCostExecutionContext,
   type OpenAiCostExecutionTerminal,
   type OpenAiCostOccurrenceContext,
@@ -25,6 +26,34 @@ export function openAiCostResponseEvidence(payload: unknown) {
     cacheWriteTokens30m: metric(writes?.ttl_30m_tokens),
     cacheWriteTokens12h: metric(writes?.ttl_12h_tokens),
   } as const;
+}
+
+// The native tool can omit cached counts and even skip incomplete calls in aggregates.
+// Return only non-sensitive metrics; never copy the provider payload to the ledger.
+export function openAiCostImageGenerationEvidence(payload: unknown, requested: boolean, configuredModel: string | null): OpenAiImageGenerationEvidence | null {
+  if (!requested) return null;
+  const row = record(payload);
+  const output = Array.isArray(row?.output) ? row.output : null;
+  const callCount = output?.filter((item) => record(item)?.type === "image_generation_call").length ?? null;
+  const tool = record(record(row?.tool_usage)?.image_gen);
+  const details = record(tool?.input_tokens_details);
+  const cached = record(tool?.cached_tokens_details);
+  const outputDetails = record(tool?.output_tokens_details);
+  return {
+    requested,
+    model: configuredModel,
+    callCount,
+    inputTokens: metric(tool?.input_tokens),
+    textInputTokens: metric(details?.text_tokens),
+    imageInputTokens: metric(details?.image_tokens),
+    outputTokens: metric(tool?.output_tokens),
+    imageOutputTokens: metric(outputDetails?.image_tokens),
+    textOutputTokens: metric(outputDetails?.text_tokens),
+    totalTokens: metric(tool?.total_tokens),
+    cachedTokens: metric(tool?.cached_tokens),
+    cachedImageTokens: metric(cached?.cached_image_tokens),
+    cachedTextTokens: metric(cached?.cached_text_tokens),
+  };
 }
 
 export function openAiCostWebSearchCallCount(payload: unknown, requested: boolean): number | null {
