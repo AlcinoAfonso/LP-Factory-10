@@ -8,6 +8,8 @@ import { readCreativeEntry } from "../../../../lib/landing-pages/creative-dialog
 import { CreateLandingPage } from "./_components/CreateLandingPage";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized, statusLabel } from "./_components/presentation";
 
+export const maxDuration = 300;
+
 type Query = { estado?: string | string[]; ordem?: string | string[] };
 
 function StatusFilter({ href, current, order, states }: {
