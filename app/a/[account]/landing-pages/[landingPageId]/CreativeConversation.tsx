@@ -30,6 +30,7 @@ export function CreativeConversation({ conversation, saved, account, landingPage
   const composer = useRef<HTMLTextAreaElement>(null);
   const refocus = useRef(false);
   const [draft, setDraft] = useState({ id: "", text: "" });
+  const [activeIntent, setActiveIntent] = useState<FormDataEntryValue | null>(null);
   const [now, setNow] = useState<number | null>(null);
   const sent = conversation.messages.some(({ id }) => id === draft.id);
   const message = sent ? "" : draft.text;
@@ -38,6 +39,7 @@ export function CreativeConversation({ conversation, saved, account, landingPage
     intent: FormDataEntryValue | null;
   } | null, form: FormData) => {
     const intent = form.get("intent");
+    setActiveIntent(intent);
     if (intent === "send") {
       const id = draft.id || crypto.randomUUID();
       form.set("messageId", id);
@@ -80,6 +82,7 @@ export function CreativeConversation({ conversation, saved, account, landingPage
   }, [waiting, canCompose]);
 
   const retrySave = generation?.state === "saving" && !saving;
+  const showSaving = saving || (pending && activeIntent === "recover" && retrySave);
   const recovery = canEdit && (
     turn && !turning ? "Retomar conversa"
       : retrySave ? "Tentar salvar novamente"
@@ -122,10 +125,10 @@ export function CreativeConversation({ conversation, saved, account, landingPage
           ))}
         </ol>
       )}
-      {turning && <LoadingState label="Preparando resposta…" />}
-      {!saved && creating && <LoadingState label="Criando Landing Page…" />}
-      {!saved && saving && <LoadingState label="Salvando Landing Page…" />}
-      {!saved && retrySave && <FeedbackMessage tone="warning">A criação foi concluída. O salvamento ainda não foi confirmado.</FeedbackMessage>}
+      {(turning || (pending && activeIntent === "send")) && <LoadingState label="Preparando resposta…" />}
+      {!saved && !showSaving && (creating || (pending && activeIntent === "create")) && <LoadingState label="Criando Landing Page…" />}
+      {!saved && showSaving && <LoadingState label="Salvando Landing Page…" />}
+      {!saved && retrySave && !showSaving && <FeedbackMessage tone="warning">A criação foi concluída. O salvamento ainda não foi confirmado.</FeedbackMessage>}
       {!saved && generation?.state === "uncertain" && (
         <FeedbackMessage tone="warning">{generation.hasDelivery
           ? "Não foi possível recuperar todos os arquivos da entrega. A conversa e as tarefas foram preservadas."

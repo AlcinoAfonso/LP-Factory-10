@@ -63,7 +63,7 @@ export async function sendCreativeMessage(
 
   try {
     const claimed = await readCreativeDialogue(account, landingPageId);
-    if (claimed?.pending?.id !== messageId) return "busy";
+    if (!claimed?.canEdit || claimed.pending?.id !== messageId) return "busy";
     const request = prepareCreativeDialogue(claimed);
     const result = await requestOpenAiResponses({ ...runtime, ...request, requestId: messageId });
     if (result.ok && await completeCreativeTurn(account, landingPageId, messageId, crypto.randomUUID(), result.value)) {
@@ -87,7 +87,7 @@ export async function createApprovedLandingPage(
   if (!await approveCreativeTasks(account, landingPageId, synthesisId, generationId, runtime.environment)) return "stale";
   const approved = await readCreativeDialogue(account, landingPageId);
   const generation = approved?.generation;
-  if (!approved || !generation || generation.id !== generationId || generation.state !== "generating") return "stale";
+  if (!approved?.canEdit || !generation || generation.id !== generationId || generation.state !== "generating") return "stale";
 
   // A reserved generation is never dispatched again. Only a known pre-transport rejection permits a new reservation.
   const result = await requestOpenAiResponses({
