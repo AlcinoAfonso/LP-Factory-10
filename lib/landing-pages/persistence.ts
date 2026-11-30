@@ -99,10 +99,11 @@ export async function authorizeReservedLandingPageWrite(
     client.from("accounts").select("id").eq("id", accountId).eq("status", "active").maybeSingle(),
     client.from("account_users").select("user_id").eq("account_id", accountId).eq("user_id", actorId)
       .eq("status", "active").in("role", ["owner", "admin", "editor"]).maybeSingle(),
-    readCommercialEntitlementSignal({ accountId }),
+    client.from("v_account_commercial_entitlement_effective").select("is_commercially_eligible")
+      .eq("account_id", accountId).maybeSingle(),
   ]);
-  if (account.error || member.error || !entitlement.ok) throw new Error("landing_page_entitlement_unavailable");
-  if (!account.data || !member.data || !entitlement.signal.isCommerciallyEligible) {
+  if (account.error || member.error || entitlement.error) throw new Error("landing_page_entitlement_unavailable");
+  if (!account.data || !member.data || entitlement.data?.is_commercially_eligible !== true) {
     throw new Error("landing_page_access_denied");
   }
   return { accountId, actorId, client };

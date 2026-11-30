@@ -115,7 +115,9 @@ export async function recoverCreativeOperation(account: string, landingPageId: s
     const apiKey = process.env.OPENAI_API_KEY?.trim();
     const run = await readCreativeBackground(client, environment, { id: generation.id, accountId, landingPageId });
     if (!run) return "unavailable";
-    if (!run.occurrenceClosed) await recoverCreativeBackground(client, apiKey, run);
+    if (!run.occurrenceClosed) {
+      await recoverCreativeBackground(client, apiKey, run, creativeOperationExpired(run.startedAt));
+    }
     const latest = await readCreativeDialogue(account, landingPageId);
     if (latest?.generation?.state === "saved") return "saved";
     if (latest?.generation?.state === "failed") return "generation_failed";

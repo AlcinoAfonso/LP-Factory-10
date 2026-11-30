@@ -36,6 +36,8 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   let providerReads = 0;
   let providerPosts = 0;
   let writeDenied = false;
+  let missSavedVersionOnce = false;
+  let submitted: Record<string, unknown> | undefined;
   let run: CreativeBackgroundRun = {
     id, accountId, landingPageId, environment: "preview", niche: "Paisagismo",
     state: "generating", startedAt, responseId: null, terminal: null, delivery: null, occurrenceClosed: false,
@@ -88,16 +90,16 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
       },
     };
     if (name === "./persistence") return {
-      authorizeReservedLandingPageWrite: async (account: string, actor: string) => {
-        assert.deepEqual([account, actor], [accountId, actorId]);
-        if (writeDenied) throw new Error("landing_page_access_denied");
-        return { accountId, actorId };
+      ...realLoad.call(this, name, parent, isMain) as object,
+      hasReservedLandingPageVersion: async () => {
+        if (!missSavedVersionOnce) return store.has(id);
+        missSavedVersionOnce = false;
+        return false;
       },
-      hasReservedLandingPageVersion: async () => store.has(id),
       readLandingPageDeliveryFiles: async () => null,
       saveLandingPageVersion: async (writer: { accountId: string; actorId: string }, lp: string, delivery: VersionDelivery) => {
         assert.deepEqual([writer.accountId, writer.actorId, lp, delivery.versionId], [accountId, actorId, landingPageId, id]);
-        if (++uploads === 1) throw new Error("landing_page_file_write_failed");
+        if (++uploads <= 2) throw new Error("landing_page_file_write_failed");
         const existing = store.get(delivery.versionId);
         if (existing) assert.deepEqual(delivery, existing);
         store.set(delivery.versionId, delivery);
@@ -106,13 +108,34 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     };
     return realLoad.call(this, name, parent, isMain);
   };
-  const { completeCreativeBackground, dispatchCreativeBackground } = await import("./creative-background")
+  const { completeCreativeBackground, dispatchCreativeBackground, recoverCreativeBackground } = await import("./creative-background")
     .finally(() => { loader._load = realLoad; });
-  const ledgerQuery = {
-    select: () => ledgerQuery, eq: () => ledgerQuery,
-    maybeSingle: async () => ({ data: admissions.includes(id) ? { id } : null, error: null }),
-  };
-  const client = { from: () => ledgerQuery } as unknown as Parameters<typeof completeCreativeBackground>[0];
+  const client = { from: (table: string) => {
+    const filters = new Map<string, string>();
+    const query = {
+      select: () => query,
+      eq: (key: string, value: string) => { filters.set(key, value); return query; },
+      in: () => query,
+      maybeSingle: async () => {
+        if (table === "accounts") {
+          assert.equal(filters.get("id"), accountId);
+          return { data: { id: accountId }, error: null };
+        }
+        if (table === "account_users") {
+          assert.equal(filters.get("account_id"), accountId);
+          assert.equal(filters.get("user_id"), actorId);
+          return { data: writeDenied ? null : { user_id: actorId }, error: null };
+        }
+        if (table === "v_account_commercial_entitlement_effective") {
+          assert.equal(filters.get("account_id"), accountId);
+          return { data: { is_commercially_eligible: true }, error: null };
+        }
+        return { data: admissions.includes(id) ? { id } : null, error: null };
+      },
+    };
+    return query;
+  },
+  } as unknown as Parameters<typeof completeCreativeBackground>[0];
   const css = "body { color: blue; }";
   const html = '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><h1>Original</h1></body></html>';
   const originalFetch = globalThis.fetch;
@@ -120,12 +143,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   globalThis.fetch = async (_url, init) => {
     if (init?.method === "POST") {
       providerPosts++;
-      const body = JSON.parse(String(init.body));
-      assert.deepEqual(body.metadata, { d23_generation: id, d23_environment: "preview" });
-      assert.equal(body.background, true);
-      assert.equal(body.store, false);
-      assert.equal(body.background_options, undefined);
-      assert.equal(body.service_tier, "default");
+      submitted = JSON.parse(String(init.body));
       throw new Error("provider accepted but the connection dropped");
     }
     assert.equal(_url, "https://api.openai.com/v1/responses/" + responseId);
@@ -144,13 +162,23 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   };
 
   assert.equal(await dispatchCreativeBackground(client, "synthetic", run, { input: '{"nicho":"Paisagismo"}' }), "uncertain");
+  assert.deepEqual(submitted?.metadata, { d23_generation: id, d23_environment: "preview" });
+  assert.equal(submitted?.background, true);
+  assert.equal(submitted?.store, false);
+  assert.equal(submitted?.background_options, undefined);
+  assert.equal(submitted?.service_tier, "default");
   assert.equal(run.responseId, null);
   assert.ok(Date.now() - Date.parse(startedAt) > 210_000);
+  // A terminated request may have left only the original reservation.
+  run = { ...run, state: "generating", startedAt };
+  await recoverCreativeBackground(client, "synthetic", run, true);
+  assert.equal(run.state, "uncertain");
   assert.equal(await completeCreativeBackground(client, "synthetic", "production", responseId), true);
   assert.equal(store.size, 0);
   assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), false);
   assert.equal(run.responseId, responseId);
   assert.equal(run.state, "saving");
+  const pendingDelivery = run.delivery;
   assert.equal(store.size, 0);
   assert.equal(closed, 0);
   assert.deepEqual(await Promise.all([
@@ -172,11 +200,18 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
   assert.equal(providerReads, reads);
 
-  // With the same valid terminal response, revocation prevents any private bucket write.
+  // A concurrent callback may discover revocation just after another one saved the version.
   writeDenied = true;
+  missSavedVersionOnce = true;
+  run = { ...run, state: "saving", startedAt, delivery: pendingDelivery, occurrenceClosed: false };
+  const priorUploads = uploads;
+  assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
+  assert.equal(run.state, "saved");
+  assert.equal(uploads, priorUploads);
+
+  // Without an already committed version, revocation prevents any private bucket write.
   run = { ...run, state: "generating", startedAt, terminal: null, delivery: null, occurrenceClosed: false };
   store.clear();
-  const priorUploads = uploads;
   operations.clear();
   executions.clear();
   assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);

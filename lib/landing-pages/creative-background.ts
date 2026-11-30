@@ -104,9 +104,12 @@ function logBackground(run: CreativeBackgroundRun, outcome: string) {
   console.warn(JSON.stringify({ event: "landing_page_creative_background", generationId: run.id, outcome }));
 }
 
-export function recoverCreativeBackground(client: Client, apiKey: string | undefined, run: CreativeBackgroundRun) {
+export function recoverCreativeBackground(
+  client: Client, apiKey: string | undefined, run: CreativeBackgroundRun, dispatchExpired: boolean,
+) {
   if (run.responseId && apiKey) return completeCreativeBackground(client, apiKey, run.environment, run.responseId, run);
   if (run.terminal) return settleCreativeBackground(client, run);
+  if (!run.responseId && run.state === "generating" && dispatchExpired) return markUncertain(client, run);
   return false;
 }
 
@@ -129,7 +132,7 @@ export async function completeCreativeBackground(
         return settleCreativeBackground(client, run, { ...run.delivery, files });
       }
     } catch (error) {
-      if (isWriteDenied(error)) return settleCreativeBackground(client, run, undefined, "failed");
+      if (isWriteDenied(error)) return settleCreativeBackground(client, run, undefined, await outcomeAfterWriteDenial(client, run));
       // Retrieve the original again if an interrupted upload left a partial manifest.
     }
   }
@@ -217,15 +220,30 @@ function isWriteDenied(error: unknown) {
   return error instanceof Error && error.message === "landing_page_access_denied";
 }
 
+async function outcomeAfterWriteDenial(client: Client, run: CreativeBackgroundRun) {
+  const saved = await hasReservedLandingPageVersion(client, run.accountId, run.landingPageId, run.id, run.approval.actorId);
+  return saved ? "saved" as const : "failed" as const;
+}
+
 async function saveBackgroundDelivery(client: Client, run: CreativeBackgroundRun, page: CreativePage) {
-  try {
+  async function commit() {
     const writer = await authorizeReservedLandingPageWrite(run.accountId, run.approval.actorId, client);
     await saveCreativeDelivery(writer, run.landingPageId, run.id, await settlementConversation(client, run), page);
     return "saved" as const;
+  }
+  try {
+    return await commit().catch((error: unknown) => {
+      // The response is already in memory. Retry once before needing another
+      // provider retrieval, while preserving the same version and originals.
+      if (error instanceof Error &&
+          (error.message === "landing_page_file_write_failed" || error.message === "landing_page_save_failed")) {
+        return commit();
+      }
+      throw error;
+    });
   } catch (error) {
-    if (isWriteDenied(error) || (error instanceof Error && error.message === "landing_page_invalid_delivery")) {
-      return "failed" as const;
-    }
+    if (isWriteDenied(error)) return outcomeAfterWriteDenial(client, run);
+    if (error instanceof Error && error.message === "landing_page_invalid_delivery") return "failed" as const;
     throw error;
   }
 }

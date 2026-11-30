@@ -50,6 +50,7 @@ export function CreativeConversation({ conversation, saved, account, landingPage
   const turning = !!turn && (now === null || now < turn.retryAt);
   const creating = generation?.state === "generating" && (generation.background || now === null || now < generation.retryAt);
   const awaitingAcceptance = creating && generation.background && !generation.canQueryProvider;
+  const acceptanceUnconfirmed = awaitingAcceptance && now !== null && now >= generation.retryAt;
   const saving = generation?.state === "saving" && generation.retryAt !== 0 && (now === null || now < generation.retryAt);
   const waiting = pending || turning || creating || saving;
   const canStart = !saved && !turn && !generation && canSend;
@@ -68,7 +69,7 @@ export function CreativeConversation({ conversation, saved, account, landingPage
   const recovery = canEdit && (
     turn && !turning ? "Atualizar status"
       : retrySave ? "Tentar salvar novamente"
-        : (generation?.state === "generating" && (!creating || generation.canQueryProvider)) ||
+        : (generation?.state === "generating" && (!creating || generation.canQueryProvider || acceptanceUnconfirmed)) ||
           (generation?.state === "uncertain" && generation.canQueryProvider) ||
           (saved && generation && !generation.occurrenceClosed) ||
           (generation?.state === "failed" && !generation.occurrenceClosed)
@@ -99,12 +100,15 @@ export function CreativeConversation({ conversation, saved, account, landingPage
         </ol>
       )}
       {turning && <LoadingState label="Concluindo operação anterior…" />}
-      {!saved && !showSaving && (creating || (pending && activeIntent === "create")) && (
+      {!saved && !showSaving && !acceptanceUnconfirmed && (creating || (pending && activeIntent === "create")) && (
         <div className="space-y-2" role="status">
           <LoadingState label={awaitingAcceptance ? "Aguardando confirmação do envio…" : "Criando sua Landing Page…"} />
           {!awaitingAcceptance && <p className="text-sm text-muted-foreground">O Especialista Criativo está desenvolvendo a página com base no seu nicho.</p>}
           {generation?.background && <p className="text-sm text-muted-foreground">Você pode sair e voltar depois para acompanhar o resultado.</p>}
         </div>
+      )}
+      {!saved && acceptanceUnconfirmed && (
+        <FeedbackMessage tone="warning">O envio está sem confirmação. Você pode sair e voltar para conferir o resultado.</FeedbackMessage>
       )}
       {!saved && showSaving && <LoadingState label="Salvando Landing Page…" />}
       {!saved && retrySave && !showSaving && <FeedbackMessage tone="warning">A criação foi concluída. O salvamento ainda não foi confirmado.</FeedbackMessage>}
