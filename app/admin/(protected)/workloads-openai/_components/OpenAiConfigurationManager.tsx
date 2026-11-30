@@ -142,7 +142,9 @@ export function OpenAiConfigurationManager({
                       <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                         <ConfigurationSummary units={group.units} />
                         <span className="text-xs text-muted-foreground">Recorte: {group.roadmapReference}</span>
-                        <span className="text-xs text-muted-foreground">Imagem: Não</span>
+                        <span className="text-xs text-muted-foreground">
+                          Imagem: {group.units.some((unit) => Boolean(unit.activeRevision.imageModel)) ? "Sim" : "Não"}
+                        </span>
                       </div>
 
                       <button
