@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { readLandingPageManagementList } from "../../../../lib/landing-pages/persistence";
+import { readCreativeEntry } from "../../../../lib/landing-pages/creative-dialogue-persistence";
+import { CreateLandingPage } from "./_components/CreateLandingPage";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized, statusLabel } from "./_components/presentation";
 
 type Query = { estado?: string | string[]; ordem?: string | string[] };
@@ -33,7 +36,9 @@ export default async function LandingPagesPage({ params, searchParams }: {
   searchParams: Promise<Query>;
 }) {
   const [{ account }, query] = await Promise.all([params, searchParams]);
-  const entries = await readAuthorized(readLandingPageManagementList(account));
+  const [entries, creativeEntry] = await readAuthorized(Promise.all([
+    readLandingPageManagementList(account), readCreativeEntry(account),
+  ]));
   const href = `/a/${encodeURIComponent(account)}/landing-pages`;
   const states = [...new Set(entries.map((entry) => entry.status))];
   const status = states.find((value) => value === query.estado) ?? "";
@@ -49,10 +54,7 @@ export default async function LandingPagesPage({ params, searchParams }: {
     <ManagementSection>
       <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
         <h1 className="text-2xl font-semibold text-foreground">Landing Pages</h1>
-        <div className="space-y-1">
-          <Button disabled aria-describedby="create-landing-page-status" className="min-h-11">Criar Landing Page</Button>
-          <p id="create-landing-page-status" className="text-sm text-muted-foreground">Disponível após a integração com o Agente LP.</p>
-        </div>
+        <CreateLandingPage account={account} landingPageId={randomUUID()} state={creativeEntry} />
       </div>
 
       {entries.length === 0 ? <EmptyState title="Nenhuma Landing Page ainda" /> : (

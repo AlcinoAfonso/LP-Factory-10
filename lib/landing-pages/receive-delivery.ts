@@ -14,6 +14,10 @@ export async function receiveLandingPageDelivery(
     throw new Error("landing_page_invalid_delivery");
   }
 
-  await validatePreviewReferences(delivery.entryFile, delivery.files);
+  try {
+    await validatePreviewReferences(delivery.entryFile, delivery.files);
+  } catch (cause) {
+    throw new Error("landing_page_invalid_delivery", { cause });
+  }
   return saveLandingPageVersion(accountSubdomain, landingPageId, delivery);
 }
