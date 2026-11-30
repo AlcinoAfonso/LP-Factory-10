@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { openCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
@@ -25,5 +26,8 @@ export async function openCreativeDialogueAction(
   } catch {
     // The identity and any durable generation state remain accessible for recovery.
   }
-  redirect(`/a/${encodeURIComponent(account)}/landing-pages/${landingPageId}`);
+  const list = `/a/${encodeURIComponent(account)}/landing-pages`;
+  revalidatePath(list);
+  revalidatePath(`${list}/${landingPageId}`);
+  redirect(`${list}/${landingPageId}`);
 }
