@@ -5,6 +5,7 @@ export const openAiProductWorkloadIds = [
   "communication_base_stage1_assistance",
   "communication_base_stage2_intelligence",
   "communication_base_agent",
+  "landing_page_creative",
 ] as const;
 
 export const openAiOperationalWorkloadIds = ["supabase_inspect"] as const;
@@ -59,6 +60,7 @@ export type OpenAiWorkloadEnvironment =
 export type OpenAiEffectiveConfiguration = Readonly<{
   apiKind: "responses_text";
   model: string;
+  imageModel?: string | null;
   reasoningEffort: OpenAiReasoningEffort;
   serviceTier?: OpenAiServiceTier;
   source: "repo_catalog";
@@ -113,6 +115,7 @@ export type ResolvedOpenAiProductWorkload = Readonly<{
   consumer: string;
   fallback: string;
   model: string;
+  imageModel?: string | null;
   reasoningEffort: OpenAiReasoningEffort;
   serviceTier?: OpenAiServiceTier | null;
   source: OpenAiConfigurationSource;
@@ -151,6 +154,7 @@ export type OpenAiOperationalConfiguration = Readonly<{
   workload: OpenAiProductWorkloadId;
   apiKind: "responses_text";
   model: string;
+  imageModel?: string | null;
   reasoningEffort: OpenAiReasoningEffort;
   serviceTier?: OpenAiServiceTier | null;
   revision: string;
@@ -175,6 +179,7 @@ export type OpenAiTextWorkloadConfigurationOptions = Readonly<{
   workload: OpenAiProductWorkloadId;
   displayName: string;
   apiKind: "responses_text";
+  imageModels?: readonly string[];
   options: readonly Readonly<{
     model: string;
     reasoningEffort: OpenAiReasoningEffort;
@@ -226,6 +231,7 @@ export type OpenAiModelCatalogReadResult =
 export type OpenAiAdministrativeConfigurationValue = Readonly<{
   apiKind: "responses_text";
   model: string;
+  imageModel?: string | null;
   reasoningEffort: OpenAiReasoningEffort;
   serviceTier?: OpenAiServiceTier | null;
 }>;

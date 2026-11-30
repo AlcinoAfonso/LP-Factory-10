@@ -15,6 +15,7 @@ export const costActionLabels: Record<OpenAiCostActionKind, string> = {
   communication_base_adjust: "Ajustar seção da Base",
   niche_resolution: "Resolver nicho",
   initial_attendance: "Atendimento inicial",
+  landing_page_create: "Criar Landing Page",
 };
 
 export function summarizeOccurrencePeriod(active: OpenAiActiveCostReadModel) {

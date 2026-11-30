@@ -945,6 +945,7 @@
 - Unidades mutáveis de taxon_input_catalog_sufficiency_evaluation e landing_page_dynamic_market_research removidas; revisões/ativações históricas preservadas inertes. Quatro unidades antigas de drafts também permanecem inertes, fora da allowlist corrente do runtime.
 
 1.28.2 Colunas
+- `candidate_image_model text null`: somente para `landing_page_creative`, vinculado à candidata textual; qualidade/size seguem seleção automática da ferramenta.
 - environment text not null
 - workload text not null
 - modality text not null (`responses_text | image_generation`, derivada pelo workload)
@@ -979,6 +980,7 @@
 1.29 openai_workload_configuration_revisions
 1.29.1 Função e colunas
 - Snapshots validados e append-only da configuração operacional por unidade.
+- `image_model text null`: obrigatório no snapshot `landing_page_creative`, nulo nas demais unidades. Revisions anteriores permanecem inalteradas.
 - id uuid primary key default gen_random_uuid()
 - environment text not null
 - workload text not null
@@ -1009,6 +1011,8 @@
 - public, anon, authenticated e ai_readonly: sem grants.
 - service_role: SELECT e INSERT; sem UPDATE, DELETE ou TRUNCATE.
 - O trigger `openai_workload_configuration_revisions_append_only` rejeita UPDATE e DELETE inclusive quando houver privilégio superior ao grant operacional.
+
+- D23A/E21 (migration `20261129181000_e21_lp_creative_image_model.sql`, a aplicar antes do runtime): adiciona o workload `landing_page_creative` a sete allowlists sem alterar as outras unidades; bootstrap GPT-6.2-Sol/high/Standard com `gpt-image-2.6-sunburst` em Preview/Production. Candidate v3, promoção v2 e descarte v2 preservam as RPCs anteriores, revalidam o modelo de imagem contra o catálogo e usam as ativações e rollback existentes. Proof metadata do bootstrap não substitui QA real da ferramenta.
 
 1.30 openai_workload_configuration_activations
 1.30.1 Função e colunas
@@ -1543,6 +1547,7 @@
 - A consulta D10D usa `occurrence_id` exato, informado diretamente ou obtido pelo vínculo de uma execução. Após autorizar `platform_admin`, lê `closed_at` antes de paginar as execuções e operações de toda a ocorrência com `service_role`. O total de uma ocorrência encerrada inclui somente snapshots de todas as admissões comprovadas e calculáveis. Pendências, custos indisponíveis e ausência de valor comprovado ficam explícitos. Esse detalhe não participa dos agregados do período nem da reconciliação.
 - A migration proposta `20261122124310_d10d_occurrence_cost_dimensions.sql` acrescenta `product_type`, `product_instance_id` e `action_kind` ao lifecycle, com inserção por `start_openai_cost_execution_v4` e atualização restrita a `closed_at`. V4 serializa a abertura pelo mesmo lock de v3 e confirma apenas dimensões persistidas e coincidentes antes de delegar o escopo e o replay a v3. Ocorrências anteriores sem dimensões mantêm essa condição e são rejeitadas por v4.
 - `read_openai_active_cost_rows_v3` usa intervalo UTC semiaberto e keyset `(operation.started_at, execution_id, sequence)` com precisão de microssegundos. Execuções sem operação permanecem consultáveis pela data da execução. `read_openai_product_cost_v1` soma o custo histórico da Base por UUID da conta, com contagens de pendências e indisponibilidade e estado de abertura.
+- D23/D10D: a migration `20261129181100_d10d_landing_page_occurrence.sql` estende o CHECK do lifecycle para `landing_page` + `landing_page_create`, conservando `communication_base` e as ações sem produto. A RPC `start_openai_cost_execution_v5` (`SECURITY INVOKER`, `service_role`) valida a identidade permanente na tabela `account_landing_page_records`, seu vínculo à conta e a ausência dos quatro campos econômicos da LP legada, antes de abrir a mesma ocorrência sob o lock transacional vigente e delegar a v3. A v4 da Base permanece disponível; as consultas v3 recebem as dimensões pelo lifecycle. O custeio de `tool_usage.image_gen` permanece dentro do snapshot financeiro do terminal v2, sem nova tabela nem duplicação da operação; estados incompletos não viram zero.
 - Os três novos contratos da Etapa 5 usam `SECURITY INVOKER` e são restritos a `service_role`. A ausência de v4 bloqueia novos envios com dimensões declaradas. A ausência exata do leitor v3 mantém a leitura anterior e a consulta por produto fica indisponível. No rollout canônico, validar a migration e as permissões no ambiente alvo antes de promover o runtime. A cobertura de produto começa prospectivamente.
 - As tabelas do ledger ativo usam RLS sem policies diretas. `anon`, `authenticated` e `ai_readonly` não possuem acesso; `service_role` recebe somente leitura, inserção e atualização terminal necessárias, sem DELETE ou TRUNCATE.
 - Triggers preservam identidade e impedem DELETE, segunda finalização e mutação posterior dos cortes de cobertura.

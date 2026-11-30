@@ -150,7 +150,9 @@ function occurrenceAction(row: OccurrenceRow) {
 }
 
 function occurrenceProduct(row: OccurrenceRow) {
-  return row.product ? "Base de Comunicação" : row.action ? "Sem produto vinculado" : "Vínculo não comprovado";
+  return row.product?.type === "landing_page" ? `Landing Page · ${row.product.instanceId}` :
+    row.product?.type === "communication_base" ? "Base de Comunicação" :
+    row.action ? "Sem produto vinculado" : "Vínculo não comprovado";
 }
 
 function occurrenceStatus(row: OccurrenceRow) {

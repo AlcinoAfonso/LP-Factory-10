@@ -172,6 +172,11 @@ export function projectOpenAiWorkloadConfigurationOptions(
         workload: presentation.workload,
         displayName: presentation.name,
         apiKind,
+        ...(presentation.workload === "landing_page_creative" ? {
+          imageModels: catalog.filter((model) => model.apiKind === "image_generation" &&
+            model.availableForSelection && model.parameters.some((parameter) =>
+              parameter.kind === "quality" && parameter.availableForSelection)).map((model) => model.model),
+        } : {}),
         options: models.flatMap((model) =>
           model.parameters
             .filter(

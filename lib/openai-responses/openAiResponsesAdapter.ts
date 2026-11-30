@@ -17,6 +17,7 @@ import {
   newOpenAiCostId,
   openAiCostRecorder,
   openAiCostResponseEvidence,
+  openAiCostImageGenerationEvidence,
   openAiCostWebSearchCallCount,
   confirmOpenAiCostAdmission,
   closeOpenAiCostOccurrence,
@@ -138,8 +139,21 @@ export async function requestOpenAiResponses<T>(
   const nowIso = dependencies.nowIso ?? (() => new Date().toISOString());
   const recorder = dependencies.costRecorder ?? openAiCostRecorder;
   const createId = dependencies.createId ?? newOpenAiCostId;
-  const webSearchRequested = Array.isArray(input.request.tools) &&
-    input.request.tools.some((tool) => asRecord(tool)?.type === "web_search");
+  const requestedTools = Array.isArray(input.request.tools) ? input.request.tools : [];
+  const webSearchRequested = requestedTools.some((tool) => asRecord(tool)?.type === "web_search");
+  const imageTools = requestedTools.filter((tool) => asRecord(tool)?.type === "image_generation");
+  const imageModel = "imageModel" in input.configuration && typeof input.configuration.imageModel === "string"
+    ? input.configuration.imageModel : null;
+  const imageToolRequested = imageTools.length > 0;
+  const isCreative = (input.configuration.id as string) === "landing_page_creative";
+  const lpProduct = input.financialContext.occurrenceDimensions?.product?.type === "landing_page";
+  // Both the provider tool's model and the D23 identity must come from governed contracts.
+  if ((imageToolRequested && (!isCreative || imageTools.length !== 1 || !imageModel ||
+      asRecord(imageTools[0])?.model !== imageModel)) ||
+      (lpProduct && (!isCreative || !input.occurrenceId || input.closeOccurrenceOnCompletion))) {
+    emitEvent(createOpenAiWorkloadFailureEvent(eventContext, "configuration_invalid"));
+    return { ok: false, kind: "configuration_invalid", reason: "creative_tool_or_occurrence_invalid" };
+  }
   const executionId = createId();
   const operationId = createId();
   const financialStartedAt = nowIso();
@@ -188,6 +202,7 @@ export async function requestOpenAiResponses<T>(
     await Promise.resolve().then(() => recorder.finishOperation({
       operationId,
       ...openAiCostResponseEvidence(financialResponse),
+      ...(imageToolRequested ? { imageGeneration: openAiCostImageGenerationEvidence(financialResponse, true, imageModel) } : {}),
       requestedServiceTier: normalizeOpenAiAppliedServiceTier(eventContext.requestedServiceTier),
       result: input.result,
       failureCategory: input.failureCategory,
