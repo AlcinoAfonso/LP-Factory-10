@@ -289,7 +289,41 @@ try {
     /account_dialogues_creative_shape/);
   assert.equal(await scalar("select content from public.account_pending_setup_messages where id=$1", [reply2]), longSynthesis);
   assert.deepEqual(await legacyMessages(), before);
-  console.log("D23 Etapa 4: PostgreSQL 17 verified scoped dispatch, expiry without replay, exact concurrent approval and uncertain occurrence protection.");
+  // Direct authorization preserves the old rows and rejects duplicate/cross-environment dispatch.
+  await db.exec("reset role");
+  const historyBeforeDirect = await rows("select * from public.account_pending_setup_messages order by id");
+  const oldDialogueBeforeDirect = await rows("select * from public.account_dialogues order by id");
+  await db.exec(readMigration("20261130132644_d23_creative_direct_generation.sql"));
+  assert.deepEqual(await rows("select * from public.account_dialogues order by id"), oldDialogueBeforeDirect);
+  assert.deepEqual(await rows("select * from public.account_pending_setup_messages order by id"), historyBeforeDirect);
+  const [directId, directAttempt, secondAttempt, directMessage, directReply] = Array.from({ length: 5 }, (_, index) => id(index + 52));
+  const claimDirect = (tenant, lp, actor, attempt = directAttempt, environment = "preview") => scalar(
+    "select public.claim_landing_page_creative_generation_v1($1,$2,$3,$4,$5)", [tenant, lp, actor, attempt, environment]);
+  for (const role of ["anon", "authenticated", "ai_readonly", "readonly"]) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(claimDirect(account, directId, editor), /permission denied/);
+    await db.exec("reset role");
+  }
+  await db.exec("set role service_role");
+  assert.equal(await openCreative(account, directId, editor), directId);
+  await assert.rejects(claimDirect(account, directId, viewer), /landing_page_access_denied/);
+  assert.equal(await claimDirect(otherAccount, directId, outsider), false);
+  assert.equal(await claimDirect(account, directId, editor, directId), false);
+  assert.equal(await claimDirect(account, directId, editor, directAttempt, "unknown"), false);
+  assert.deepEqual(await Promise.all([claimDirect(account, directId, editor), claimDirect(account, directId, editor, secondAttempt)]), [true, false]);
+  assert.deepEqual(await rows(`select creative_approved_message_id,creative_approved_by,creative_generation_id,creative_generation_state,creative_environment
+    from public.account_dialogues where landing_page_identity_id=$1`, [directId]), [{
+    creative_approved_message_id: null, creative_approved_by: editor, creative_generation_id: directAttempt,
+    creative_generation_state: "generating", creative_environment: "preview",
+  }]);
+  assert.equal(await scalar("select count(*) from public.account_pending_setup_messages where creative_dialogue_id=$1", [directId]), 0);
+  assert.equal(await claim(account, directId, editor, directMessage), false);
+  assert.equal(await scalar("select public.complete_landing_page_creative_turn_v1($1,$2,$3,$4,$5,$6,true)", [account,directId,editor,directMessage,directReply,"Resposta tardia"]), false);
+  assert.equal(await claimDirect(account, directId, editor, secondAttempt, "production"), false);
+  await db.query("update public.account_dialogues set creative_generation_state=\x27uncertain\x27,creative_generation_started_at=null where id=$1", [directId]);
+  assert.equal(await claimDirect(account, directId, editor, secondAttempt), false);
+  assert.deepEqual(await legacyMessages(), before);
+  console.log("D23 Etapa 4: PostgreSQL 17 verified scoped dispatch, expiry, historical approvals and direct niche-only generation without dialogue or duplicate dispatch.");
 } finally {
   await db.close();
 }
