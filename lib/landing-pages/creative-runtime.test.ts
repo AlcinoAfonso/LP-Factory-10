@@ -22,6 +22,7 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
   let failDialogue = true;
   let lostGeneration = false;
   let incompleteDelivery = false;
+  let invalidCss = false;
   let savedFiles: CreativePage["files"] | null = null;
   const loader = Module as unknown as { _load: (name: string, parent: unknown, isMain: boolean) => unknown };
   const realLoad = loader._load;
@@ -68,6 +69,9 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
           ? { ok: false, kind: "timeout", reason: "openai_timeout" }
           : { ok: true, value: { text: "Tarefas aceitas", readyForApproval: true } };
         assert.equal(input.request.tools && (input.request.tools as Record<string, unknown>[])[1].model, "imagem-governada");
+        if (invalidCss) return { ok: true, value: { ...page, files: [{
+          ...page.files[0], data: new TextEncoder().encode("<style>body { color: red;</style><h1>Original</h1>"),
+        }] } };
         return lostGeneration ? { ok: false, kind: "transport_error", reason: "openai_transport_error" } : { ok: true, value: page };
       },
     };
@@ -78,7 +82,7 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
     if (name === "../openai-costs") return {
       landingPageCostContext: (account: string, lp: string) => ({ account, lp }),
       closeOpenAiCostOccurrence: async ({ occurrenceId }: { occurrenceId: string }) => {
-        assert.equal(state.generation?.state, "saved");
+        assert.equal(state.generation?.state, invalidCss ? "failed" : "saved");
         closed.push(occurrenceId);
         return true;
       },
@@ -87,9 +91,7 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
       requireAccess: async () => ({ accountId }),
       readLandingPageVersion: async () => version,
       readLandingPageDeliveryFiles: async () => incompleteDelivery ? null : savedFiles,
-    };
-    if (name === "./receive-delivery") return {
-      receiveLandingPageDelivery: async (_slug: string, _lp: string, delivery: { versionId: string; files: CreativePage["files"] }) => {
+      saveLandingPageVersion: async (_slug: string, _lp: string, delivery: { versionId: string; files: CreativePage["files"] }) => {
         originalSavers.push(delivery.versionId);
         assert.deepEqual(delivery.files, page.files);
         savedFiles = delivery.files;
@@ -151,6 +153,17 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
     assert.equal(await runtime.recoverCreativeOperation(account, landingPageId), "uncertain");
     assert.equal(version, null);
     assert.equal(calls.length, 1);
+
+    // A preview parser failure is definitive and happens before any upload.
+    state = { ...state, approval: null, generation: null };
+    invalidCss = true;
+    const writeAttempts = originalSavers.length;
+    assert.equal(await runtime.createApprovedLandingPage(account, landingPageId, "synthesis"), "generation_failed");
+    assert.equal(state.generation?.state, "failed");
+    assert.equal(originalSavers.length, writeAttempts);
+    assert.equal(closed.length, 2);
+    assert.equal(await runtime.recoverCreativeOperation(account, landingPageId), "generation_failed");
+    assert.equal(calls.length, 2);
   } finally {
     if (oldKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldKey;
     if (oldFlag === undefined) delete process.env.D23_CREATIVE_ENABLED; else process.env.D23_CREATIVE_ENABLED = oldFlag;

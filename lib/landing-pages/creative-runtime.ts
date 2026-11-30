@@ -163,11 +163,7 @@ async function saveDelivery(
   try {
     await saveCreativeDelivery(account, landingPageId, saving.id, conversation, page);
   } catch (error) {
-    if (error instanceof Error && [
-      "landing_page_invalid_delivery", "landing_page_invalid_entry_file", "landing_page_invalid_manifest",
-      "landing_page_preview_file_missing", "landing_page_external_resource", "landing_page_external_module",
-      "landing_page_cyclic_stylesheet",
-    ].includes(error.message)) {
+    if (error instanceof Error && error.message === "landing_page_invalid_delivery") {
       await finishCreativeGeneration(account, accountId, landingPageId, conversation, saving, "failed");
       return "generation_failed";
     }
