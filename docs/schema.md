@@ -685,6 +685,7 @@
 - Sem participação no Trigger Hub ou trigger próprio.
 - Migration aplicada: 20261007153217_e10_12_account_context_attendance.sql.
 - A extensão criativa está em `20261129210000_d23_creative_dialogue.sql`; a criação direta acrescenta `claim_landing_page_creative_generation_v1` e ajusta a guarda de autorização em `20261130132644_d23_creative_direct_generation.sql`, sem criar tabelas nem reescrever registros anteriores. As novas RPCs usam SECURITY INVOKER e EXECUTE restrito a service_role. A abertura reaproveita a RPC de identidade e sua auditoria na mesma transação.
+- A migration `20261130144500_d23_creative_background.sql` acrescenta snapshot E21, ID da resposta e terminal financeiro sanitizado aos diálogos criativos. A RPC `claim_landing_page_creative_background_v1`, exclusiva de `service_role`, registra o snapshot na mesma transação da reserva existente. Índices únicos impedem reutilizar UUID de geração assíncrona ou ID de resposta. O UUID da geração identifica a versão, a operação e a execução em suas respectivas tabelas. Os campos novos ficam nulos nos registros anteriores, inclusive nas tentativas indeterminadas.
 
 1.19D account_context_summaries
 

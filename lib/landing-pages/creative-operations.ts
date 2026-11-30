@@ -36,11 +36,11 @@ export function prepareCreativeCreation(conversation: CreativeConversation, tool
 
 // The transport and financial occurrence are supplied only by the validated E21/D10D integration.
 export function saveCreativeDelivery(
-  account: string, landingPageId: string, versionId: string,
+  writer: Parameters<typeof receiveLandingPageDelivery>[0], landingPageId: string, versionId: string,
   conversation: CreativeConversation, page: CreativePage,
 ) {
   const { approval, text } = approvedSynthesis(conversation);
-  return receiveLandingPageDelivery(account, landingPageId, {
+  return receiveLandingPageDelivery(writer, landingPageId, {
     versionId, suggestedName: page.suggestedName, nicheDescription: conversation.niche,
     tasks: text === null ? {} : { "Síntese aprovada": text },
     contextSnapshot: {

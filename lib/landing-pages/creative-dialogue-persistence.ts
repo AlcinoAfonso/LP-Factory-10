@@ -12,17 +12,19 @@ type CreativeEnvironment = "development" | "preview" | "production";
 const messageSchema = z.object({
   id: z.uuid(), role: z.enum(["user", "assistant"]), content: z.string(), creative_synthesis: z.boolean(),
 });
-const deliverySchema = z.object({
+export const creativeDeliverySchema = z.object({
   suggestedName: z.string(), entryFile: z.string(), notes: z.string().nullable(),
   files: z.array(z.object({ path: z.string(), contentType: z.string(), digest: z.hash("sha256") })),
 });
-export type CreativeDelivery = z.infer<typeof deliverySchema>;
+export type CreativeDelivery = z.infer<typeof creativeDeliverySchema>;
 export type CreativeGeneration = {
   id: string;
   state: "generating" | "saving" | "saved" | "failed" | "uncertain";
   startedAt: string | null;
   delivery: CreativeDelivery | null;
   occurrenceClosed: boolean;
+  background?: boolean;
+  responseId?: string | null;
 };
 export type CreativeDialogue = CreativeConversation & {
   environment: CreativeEnvironment | null;
@@ -36,7 +38,7 @@ export async function readCreativeEntry(account: string): Promise<"ready" | "vie
   const { accountId, role, client } = await requireAccess(account, false);
   if (role === "viewer") return "viewer";
   const [dialogues, niche] = await Promise.all([
-    client.from("account_dialogues").select("landing_page_identity_id").eq("origin", dialogueOrigin).limit(0),
+    client.from("account_dialogues").select("creative_background_configuration").eq("origin", dialogueOrigin).limit(0),
     readAccountOfficialNiche(accountId),
   ]);
   if (dialogues.error || !niche.ok) return "unavailable";
@@ -60,9 +62,15 @@ export async function openCreativeDialogue(account: string, landingPageId: strin
 
 export async function readCreativeDialogue(account: string, landingPageId: string): Promise<CreativeDialogue | null> {
   const { accountId, client, role } = await requireAccess(account, false);
-  const { data, error } = await client.from("account_dialogues").select(dialogueColumns)
+  const read = <Columns extends string>(columns: Columns) => client.from("account_dialogues").select(columns)
     .eq("account_id", accountId).eq("origin", dialogueOrigin)
     .eq("landing_page_identity_id", landingPageId).maybeSingle();
+  let { data, error } = await read(`${dialogueColumns},creative_background_configuration,creative_response_id` as const);
+  if (error?.code === "42703" || error?.code === "PGRST204") {
+    const legacy = await read(dialogueColumns);
+    error = legacy.error;
+    data = legacy.data && { ...legacy.data, creative_background_configuration: null, creative_response_id: null };
+  }
   if (error) {
     // Deployments can serve existing LPs while the new dialogue migration is pending.
     if (error.code === "42703" || error.code === "PGRST204") return null;
@@ -95,39 +103,28 @@ export async function readCreativeDialogue(account: string, landingPageId: strin
     generation: data.creative_generation_id ? {
       id: data.creative_generation_id, state: data.creative_generation_state,
       startedAt: data.creative_generation_started_at,
-      delivery: data.creative_delivery ? deliverySchema.parse(data.creative_delivery) : null,
+      delivery: data.creative_delivery ? creativeDeliverySchema.parse(data.creative_delivery) : null,
       occurrenceClosed: data.creative_occurrence_closed,
+      background: Boolean(data.creative_background_configuration),
+      responseId: data.creative_response_id ?? null,
     } : null,
     canEdit: role !== "viewer",
   };
 }
 
-export async function approveCreativeTasks(
-  account: string, landingPageId: string, messageId: string, generationId: string, environment: CreativeEnvironment,
-) {
-  const { accountId, actorId, client } = await requireAccess(account, true);
-  const { data, error } = await client.rpc("approve_landing_page_creative_tasks_v1", {
-    p_account_id: accountId,
-    p_landing_page_id: landingPageId,
-    p_actor_id: actorId,
-    p_message_id: messageId,
-    p_generation_id: generationId,
-    p_environment: environment,
-  });
-  if (error || typeof data !== "boolean") throw new Error("landing_page_approval_failed");
-  return data;
-}
-
-export async function claimDirectCreativeGeneration(
+export async function claimCreativeBackground(
   account: string, landingPageId: string, generationId: string, environment: CreativeEnvironment,
+  messageId: string | null, configuration: Readonly<Record<string, unknown>>,
 ) {
   const { accountId, actorId, client } = await requireAccess(account, true);
-  const { data, error } = await client.rpc("claim_landing_page_creative_generation_v1", {
+  const { data, error } = await client.rpc("claim_landing_page_creative_background_v1", {
     p_account_id: accountId,
     p_landing_page_id: landingPageId,
     p_actor_id: actorId,
     p_generation_id: generationId,
     p_environment: environment,
+    p_message_id: messageId,
+    p_configuration: configuration,
   });
   if (error || typeof data !== "boolean") throw new Error("landing_page_generation_claim_failed");
   return data;

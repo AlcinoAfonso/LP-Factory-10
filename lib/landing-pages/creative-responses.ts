@@ -75,13 +75,15 @@ export function creativeDialogueRequest(
   };
 }
 
+export const creativeCreationPromptVersion = "d23a-creation-v2";
+
 export function creativeCreationRequest(input: Readonly<{
   niche: string;
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
   imageGeneration: Readonly<Record<string, unknown> & { type: "image_generation"; output_format?: "png" }>;
 }>): CreativeResponse<CreativePage> {
   return {
-    promptVersion: "d23a-creation-v2",
+    promptVersion: creativeCreationPromptVersion,
     request: {
       instructions: creationPrompt,
       store: false,

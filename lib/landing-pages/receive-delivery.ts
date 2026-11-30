@@ -4,7 +4,7 @@ import { saveLandingPageVersion, type VersionDelivery } from "./persistence";
 import { validatePreviewReferences } from "./preview-document";
 
 export async function receiveLandingPageDelivery(
-  accountSubdomain: string,
+  writer: Parameters<typeof saveLandingPageVersion>[0],
   landingPageId: string,
   delivery: VersionDelivery,
 ) {
@@ -19,5 +19,5 @@ export async function receiveLandingPageDelivery(
   } catch (cause) {
     throw new Error("landing_page_invalid_delivery", { cause });
   }
-  return saveLandingPageVersion(accountSubdomain, landingPageId, delivery);
+  return saveLandingPageVersion(writer, landingPageId, delivery);
 }

@@ -12,7 +12,10 @@ import { creativeConversationAction } from "./creative-actions";
 type CreativeView = Conversation & {
   pending: { retryAt: number } | null;
   failedTurnIds: string[];
-  generation: { state: CreativeGeneration["state"]; retryAt: number; hasDelivery: boolean; occurrenceClosed: boolean } | null;
+  generation: {
+    state: CreativeGeneration["state"]; retryAt: number; hasDelivery: boolean; occurrenceClosed: boolean;
+    background: boolean; canQueryProvider: boolean;
+  } | null;
 };
 
 const feedback = {
@@ -45,7 +48,8 @@ export function CreativeConversation({ conversation, saved, account, landingPage
   const generation = conversation.generation;
   const turn = conversation.pending;
   const turning = !!turn && (now === null || now < turn.retryAt);
-  const creating = generation?.state === "generating" && (now === null || now < generation.retryAt);
+  const creating = generation?.state === "generating" && (generation.background || now === null || now < generation.retryAt);
+  const awaitingAcceptance = creating && generation.background && !generation.canQueryProvider;
   const saving = generation?.state === "saving" && generation.retryAt !== 0 && (now === null || now < generation.retryAt);
   const waiting = pending || turning || creating || saving;
   const canStart = !saved && !turn && !generation && canSend;
@@ -64,7 +68,8 @@ export function CreativeConversation({ conversation, saved, account, landingPage
   const recovery = canEdit && (
     turn && !turning ? "Atualizar status"
       : retrySave ? "Tentar salvar novamente"
-        : (generation?.state === "generating" && !creating) ||
+        : (generation?.state === "generating" && (!creating || generation.canQueryProvider)) ||
+          (generation?.state === "uncertain" && generation.canQueryProvider) ||
           (saved && generation && !generation.occurrenceClosed) ||
           (generation?.state === "failed" && !generation.occurrenceClosed)
           ? "Atualizar status" : null
@@ -96,8 +101,9 @@ export function CreativeConversation({ conversation, saved, account, landingPage
       {turning && <LoadingState label="Concluindo operação anterior…" />}
       {!saved && !showSaving && (creating || (pending && activeIntent === "create")) && (
         <div className="space-y-2" role="status">
-          <LoadingState label="Criando sua Landing Page…" />
-          <p className="text-sm text-muted-foreground">O Especialista Criativo está desenvolvendo a página com base no seu nicho.</p>
+          <LoadingState label={awaitingAcceptance ? "Aguardando confirmação do envio…" : "Criando sua Landing Page…"} />
+          {!awaitingAcceptance && <p className="text-sm text-muted-foreground">O Especialista Criativo está desenvolvendo a página com base no seu nicho.</p>}
+          {generation?.background && <p className="text-sm text-muted-foreground">Você pode sair e voltar depois para acompanhar o resultado.</p>}
         </div>
       )}
       {!saved && showSaving && <LoadingState label="Salvando Landing Page…" />}
