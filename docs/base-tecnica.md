@@ -237,7 +237,7 @@
 
 3.15.11 Especialista Criativo — D23, Etapa 4
 - A ação da listagem revalida sessão, conta, papel de edição, elegibilidade e nicho oficial. Abre identidade e diálogo na mesma transação, com retry no mesmo UUID. O detalhe retoma o diálogo específico da LP e mostra a versão somente após o salvamento.
-- Os prompts D23A recebem somente nicho e tarefas. A reserva de turno persiste a mensagem antes do transporte. A confirmação sob lock vincula a síntese exata e reserva o UUID da primeira versão. Turno sem confirmação libera a conversa após falha ou expiração, preservando a mensagem e impedindo reenvio automático.
+- O diálogo recebe nicho e histórico de tarefas. No experimento `d23a-creation-v2`, a criação recebe exclusivamente o nicho. A reserva de turno persiste a mensagem antes do transporte. A confirmação sob lock vincula a síntese exata e reserva o UUID da primeira versão. Turno sem confirmação libera a conversa após falha ou expiração, preservando a mensagem e impedindo reenvio automático.
 - E21 resolve o snapshot textual e de imagem do ambiente. D10D admite cada despacho na mesma ocorrência da LP, vinculada à conta e ao ambiente da conversa. O encerramento é solicitado após versão salva ou falha funcional definitiva. Desfecho indeterminado fica registrado com a ocorrência aberta.
 - Geração concluída grava o manifesto antes do recebimento existente. A retomada confere a versão e os arquivos privados com seus digests e tenta salvar pelo mesmo UUID. Arquivos que não chegaram ao Storage permanecem uma entrega incompleta. A prévia é disponibilizada após a versão ser confirmada na persistência.
 

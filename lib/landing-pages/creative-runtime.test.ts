@@ -69,6 +69,8 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
         if (input.promptVersion === "d23a-dialogue-v1") return failDialogue
           ? { ok: false, kind: "timeout", reason: "openai_timeout" }
           : { ok: true, value: { text: "Tarefas aceitas", readyForApproval: true } };
+        assert.equal(input.promptVersion, "d23a-creation-v2");
+        assert.deepEqual(JSON.parse(String(input.request.input)), { nicho: state.niche });
         assert.equal(input.request.tools && (input.request.tools as Record<string, unknown>[])[1].model, "imagem-governada");
         if (httpFailure) return { ok: false, kind: "http_error", reason: `openai_http_${httpFailure}` };
         if (invalidCss) return { ok: true, value: { ...page, files: [{

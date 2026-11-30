@@ -15,7 +15,7 @@ Sua missão é criar uma landing page de padrão excepcional, moderna, diferenci
 
 
 
-A partir do nicho e das tarefas aprovadas, explore amplamente seu conhecimento paramétrico e sua criatividade. Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
+A partir exclusivamente do nicho informado, explore amplamente seu conhecimento paramétrico e sua criatividade. Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
 
 
 
@@ -77,16 +77,15 @@ export function creativeDialogueRequest(
 
 export function creativeCreationRequest(input: Readonly<{
   niche: string;
-  approvedTasks: string;
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
   imageGeneration: Readonly<Record<string, unknown> & { type: "image_generation"; output_format?: "png" }>;
 }>): CreativeResponse<CreativePage> {
   return {
-    promptVersion: "d23a-creation-v1",
+    promptVersion: "d23a-creation-v2",
     request: {
       instructions: creationPrompt,
       store: false,
-      input: JSON.stringify({ nicho: input.niche, tarefasAprovadas: input.approvedTasks }),
+      input: JSON.stringify({ nicho: input.niche }),
       tools: [input.webSearch, input.imageGeneration],
       tool_choice: "auto",
       text: responseFormat("landing_page_delivery", creationSchema),
