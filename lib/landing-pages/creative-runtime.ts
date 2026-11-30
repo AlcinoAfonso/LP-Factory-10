@@ -5,7 +5,7 @@ import { closeOpenAiCostOccurrence, landingPageCostContext } from "../openai-cos
 import { requestOpenAiResponses } from "../openai-responses/openAiResponsesAdapter";
 import { resolveOpenAiProductWorkload, resolveOpenAiWorkloadEnvironment } from "../openai-workloads";
 import {
-  approveCreativeTasks, changeCreativeGeneration, claimCreativeTurn, completeCreativeTurn, failCreativeTurn,
+  approveCreativeTasks, changeCreativeGeneration, claimCreativeTurn, claimDirectCreativeGeneration, completeCreativeTurn, failCreativeTurn,
   readCreativeDialogue, type CreativeDialogue, type CreativeGeneration,
 } from "./creative-dialogue-persistence";
 import { prepareCreativeCreation, prepareCreativeDialogue, saveCreativeDelivery } from "./creative-operations";
@@ -76,7 +76,7 @@ export async function sendCreativeMessage(
 }
 
 export async function createApprovedLandingPage(
-  account: string, landingPageId: string, synthesisId: string,
+  account: string, landingPageId: string, synthesisId?: string,
 ): Promise<CreativeActionStatus> {
   const { accountId } = await requireAccess(account, true);
   const conversation = await readCreativeDialogue(account, landingPageId);
@@ -84,7 +84,10 @@ export async function createApprovedLandingPage(
   const runtime = await creativeRuntime(accountId, landingPageId, conversation);
   if (!runtime) return "unavailable";
   const generationId = crypto.randomUUID();
-  if (!await approveCreativeTasks(account, landingPageId, synthesisId, generationId, runtime.environment)) return "stale";
+  const claimed = synthesisId === undefined
+    ? await claimDirectCreativeGeneration(account, landingPageId, generationId, runtime.environment)
+    : await approveCreativeTasks(account, landingPageId, synthesisId, generationId, runtime.environment);
+  if (!claimed) return "stale";
   const approved = await readCreativeDialogue(account, landingPageId);
   const generation = approved?.generation;
   if (!approved?.canEdit || !generation || generation.id !== generationId || generation.state !== "generating") return "stale";
