@@ -676,6 +676,7 @@
 - pending_turn_token: uuid nullable; pending_turn_started_at: timestamptz nullable; CHECK exige ambos nulos ou ambos preenchidos.
 - Pending Setup mantém o mesmo id da conversa e suas mensagens por conversation_id. A conta ativa usa Diálogo próprio account_niche e o vínculo alternativo dialogue_id em account_pending_setup_messages, sem nova tabela de mensagens.
 - A aprovação criativa registra a mensagem, o ator e a data. A FK da aprovação exige que a mensagem pertença à LP. A reserva de turno, a gravação da resposta e a aprovação usam o mesmo lock do diálogo; a aprovação aceita somente a síntese mais recente e registra uma única transição.
+- A origem criativa fixa o ambiente no primeiro turno. A resolução de falha exige o token vigente, libera a reserva e preserva o ID da mensagem não respondida. Uma geração reserva UUID próprio, estado e instante de início. O manifesto temporário conserva metadados e digests da entrega até a versão ser confirmada. As transições comparam UUID, estado e reserva, e a confirmação de encerramento financeiro é restrita a desfecho definitivo.
 - Índice account_dialogues_account_user_started_idx em (account_id, user_id, started_at).
 
 1.19C.2 Segurança

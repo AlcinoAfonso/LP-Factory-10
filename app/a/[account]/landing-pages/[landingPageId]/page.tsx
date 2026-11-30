@@ -5,9 +5,13 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
 import { readCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
+import { creativeRecoveryAt, creativeRequestsEnabled } from "../../../../../lib/landing-pages/creative-runtime";
+import { resolveOpenAiWorkloadEnvironment } from "../../../../../lib/openai-workloads";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
 import { CreativeConversation } from "./CreativeConversation";
 import { LandingPagePreview } from "./LandingPagePreview";
+
+export const maxDuration = 300;
 
 const taskLabels = new Map([
   ["briefing", "Briefing"], ["objective", "Objetivo"], ["objetivo", "Objetivo"],
@@ -49,8 +53,24 @@ export default async function LandingPageDetail({ params, searchParams }: {
 
   const { identity, version, versions } = result;
   const conversation = await readAuthorized(readCreativeDialogue(account, identity.id));
+  const environment = resolveOpenAiWorkloadEnvironment();
   const listHref = `/a/${encodeURIComponent(account)}/landing-pages`;
   const notes = conversation && version && typeof version.context_snapshot.notes === "string" ? version.context_snapshot.notes : null;
+  const conversationProps = conversation && {
+    account, landingPageId: identity.id,
+    canEdit: conversation.canEdit && (!conversation.environment || conversation.environment === environment),
+    canSend: conversation.canEdit && creativeRequestsEnabled() && environment !== "unknown" &&
+      (!conversation.environment || conversation.environment === environment),
+    conversation: {
+      niche: conversation.niche, messages: conversation.messages, approval: conversation.approval,
+      pending: conversation.pending && { retryAt: creativeRecoveryAt(conversation.pending.startedAt) },
+      failedTurnIds: conversation.failedTurnIds,
+      generation: conversation.generation && {
+        state: conversation.generation.state, retryAt: creativeRecoveryAt(conversation.generation.startedAt),
+        hasDelivery: conversation.generation.delivery !== null, occurrenceClosed: conversation.generation.occurrenceClosed,
+      },
+    },
+  };
   const details = version ? Object.entries(version.tasks)
     .map(([key, value]) => ({ key, label: taskLabel(key), value: taskText(value) })).filter((task) => task.value) : [];
 
@@ -101,12 +121,12 @@ export default async function LandingPageDetail({ params, searchParams }: {
             </dl>
             {details.length === 0 && <p className="px-3 pb-3 text-sm text-muted-foreground sm:px-4">Nenhuma tarefa registrada para esta versão.</p>}
           </details>
-          {conversation && <details className="space-y-2">
+          {conversationProps && <details className="space-y-2">
             <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">Histórico da conversa</summary>
-            <CreativeConversation conversation={conversation} saved />
+            <CreativeConversation {...conversationProps} saved />
           </details>}
         </>
-      ) : conversation ? <CreativeConversation conversation={conversation} saved={false} /> : <EmptyState title="Nenhuma versão salva" />}
+      ) : conversationProps ? <CreativeConversation {...conversationProps} saved={false} /> : <EmptyState title="Nenhuma versão salva" />}
     </ManagementSection>
   );
 }

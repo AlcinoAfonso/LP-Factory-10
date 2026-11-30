@@ -6,6 +6,13 @@ alter table public.account_dialogues
   add column creative_approved_message_id uuid,
   add column creative_approved_by uuid references auth.users(id) on delete restrict,
   add column creative_approved_at timestamptz,
+  add column creative_environment text check (creative_environment in ('development', 'preview', 'production')),
+  add column creative_failed_turn_ids uuid[] not null default '{}',
+  add column creative_generation_id uuid,
+  add column creative_generation_state text,
+  add column creative_generation_started_at timestamptz,
+  add column creative_delivery jsonb,
+  add column creative_occurrence_closed boolean not null default false,
   drop constraint account_dialogues_origin_check,
   add constraint account_dialogues_origin_check
     check (origin in ('pending_setup', 'account_niche', 'landing_page_creative')),
@@ -17,9 +24,24 @@ alter table public.account_dialogues
       landing_page_identity_id is not null and id = landing_page_identity_id
       and creative_niche_description is not null and btrim(creative_niche_description) <> ''
       and num_nonnulls(creative_approved_message_id, creative_approved_by, creative_approved_at) in (0, 3)
+      and (creative_generation_state is null and
+           num_nonnulls(creative_generation_id, creative_generation_started_at, creative_delivery) = 0
+        or creative_generation_id is not null and creative_approved_message_id is not null
+           and creative_environment is not null
+           and (case creative_generation_state
+             when 'generating' then creative_generation_started_at is not null and creative_delivery is null
+             when 'saving' then jsonb_typeof(creative_delivery) = 'object'
+             when 'saved' then creative_generation_started_at is null and creative_delivery is null
+             when 'failed' then creative_generation_started_at is null
+             when 'uncertain' then creative_generation_started_at is null
+             else false end))
+      and (not creative_occurrence_closed or coalesce(creative_generation_state in ('saved', 'failed'), false))
     else
       num_nonnulls(landing_page_identity_id, creative_niche_description,
-                   creative_approved_message_id, creative_approved_by, creative_approved_at) = 0
+                   creative_approved_message_id, creative_approved_by, creative_approved_at,
+                   creative_environment, creative_generation_id, creative_generation_state,
+                   creative_generation_started_at, creative_delivery) = 0
+      and cardinality(creative_failed_turn_ids) = 0 and not creative_occurrence_closed
     end) is true
   );
 
@@ -66,7 +88,7 @@ end;
 $$;
 
 create function public.claim_landing_page_creative_turn_v1(
-  p_account_id uuid, p_landing_page_id uuid, p_actor_id uuid, p_message_id uuid, p_message text
+  p_account_id uuid, p_landing_page_id uuid, p_actor_id uuid, p_message_id uuid, p_message text, p_environment text
 ) returns boolean
 language plpgsql security invoker set search_path = ''
 as $$
@@ -77,10 +99,12 @@ begin
    where d.account_id = p_account_id and d.landing_page_identity_id = p_landing_page_id
      and d.origin = 'landing_page_creative' and d.ended_at is null
      and d.pending_turn_token is null and d.creative_approved_message_id is null
+     and (d.creative_environment is null or d.creative_environment = p_environment)
      and a.status = 'active' and m.user_id = p_actor_id and m.status = 'active'
      and m.role in ('owner', 'admin', 'editor')
    for update of d;
-  if not found or p_message_id is null or nullif(btrim(p_message), '') is null then
+  if not found or p_message_id is null or nullif(btrim(p_message), '') is null
+    or (p_environment in ('development', 'preview', 'production')) is not true then
     return false;
   end if;
 
@@ -91,7 +115,7 @@ begin
   if not found then return false; end if;
 
   update public.account_dialogues set pending_turn_token = p_message_id,
-    pending_turn_started_at = clock_timestamp()
+    pending_turn_started_at = clock_timestamp(), creative_environment = p_environment
    where id = p_landing_page_id;
   return true;
 end;
@@ -127,9 +151,30 @@ begin
 end;
 $$;
 
+create function public.fail_landing_page_creative_turn_v1(
+  p_account_id uuid, p_landing_page_id uuid, p_actor_id uuid, p_message_id uuid, p_expired_only boolean
+) returns boolean
+language plpgsql security invoker set search_path = ''
+as $$
+begin
+  update public.account_dialogues d set
+    creative_failed_turn_ids = array_append(d.creative_failed_turn_ids, p_message_id),
+    pending_turn_token = null, pending_turn_started_at = null
+  from public.accounts a join public.account_users m on m.account_id = a.id
+  where d.account_id = p_account_id and d.landing_page_identity_id = p_landing_page_id
+    and d.origin = 'landing_page_creative' and d.ended_at is null
+    and d.pending_turn_token = p_message_id
+    and (p_expired_only is false or d.pending_turn_started_at <= clock_timestamp() - interval '5 minutes')
+    and a.id = d.account_id and a.status = 'active' and m.user_id = p_actor_id and m.status = 'active'
+    and m.role in ('owner', 'admin', 'editor');
+  return found;
+end;
+$$;
+
 -- Compare under lock to the last message the user could have approved.
 create function public.approve_landing_page_creative_tasks_v1(
-  p_account_id uuid, p_landing_page_id uuid, p_actor_id uuid, p_message_id uuid
+  p_account_id uuid, p_landing_page_id uuid, p_actor_id uuid, p_message_id uuid,
+  p_generation_id uuid, p_environment text
 ) returns boolean
 language plpgsql security invoker set search_path = ''
 as $$
@@ -148,8 +193,13 @@ begin
   select * into dialogue from public.account_dialogues
    where account_id = p_account_id and landing_page_identity_id = p_landing_page_id
      and origin = 'landing_page_creative' and ended_at is null for update;
-  if not found or dialogue.pending_turn_token is not null
-    or dialogue.creative_approved_message_id is not null or p_message_id is null then
+  if not found or dialogue.pending_turn_token is not null or dialogue.creative_generation_state is not null
+    or p_message_id is null or p_generation_id is null or p_generation_id = p_landing_page_id
+    or p_environment is distinct from dialogue.creative_environment
+    or dialogue.creative_environment is null
+    or (dialogue.creative_approved_message_id is not null and dialogue.creative_approved_message_id <> p_message_id)
+    or exists (select 1 from public.account_landing_page_records v
+      where v.account_id = p_account_id and v.landing_page_id = p_landing_page_id and v.version_number is not null) then
     return false;
   end if;
 
@@ -159,31 +209,37 @@ begin
     return false;
   end if;
   update public.account_dialogues set
-    creative_approved_message_id = latest.id, creative_approved_at = clock_timestamp(),
-    creative_approved_by = p_actor_id
+    creative_approved_message_id = latest.id, creative_approved_at = coalesce(dialogue.creative_approved_at, clock_timestamp()),
+    creative_approved_by = coalesce(dialogue.creative_approved_by, p_actor_id),
+    creative_generation_id = p_generation_id, creative_generation_state = 'generating',
+    creative_generation_started_at = clock_timestamp()
    where id = dialogue.id;
   return true;
 end;
 $$;
 
 revoke all on function public.open_landing_page_creative_dialogue_v1(uuid,uuid,uuid,text),
-  public.claim_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,text),
+  public.claim_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,text,text),
   public.complete_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,uuid,text,boolean),
-  public.approve_landing_page_creative_tasks_v1(uuid,uuid,uuid,uuid) from public, anon, authenticated, service_role;
+  public.fail_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,boolean),
+  public.approve_landing_page_creative_tasks_v1(uuid,uuid,uuid,uuid,uuid,text) from public, anon, authenticated, service_role;
 do $$
 declare
   role_name text;
 begin
   foreach role_name in array array['ai_readonly', 'readonly'] loop
     if to_regrole(role_name) is not null then
-      execute format('revoke all on function public.open_landing_page_creative_dialogue_v1(uuid,uuid,uuid,text), public.claim_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,text), public.complete_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,uuid,text,boolean), public.approve_landing_page_creative_tasks_v1(uuid,uuid,uuid,uuid) from %I', role_name);
+      execute format('revoke all on function public.open_landing_page_creative_dialogue_v1(uuid,uuid,uuid,text), public.claim_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,text,text), public.complete_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,uuid,text,boolean), public.fail_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,boolean), public.approve_landing_page_creative_tasks_v1(uuid,uuid,uuid,uuid,uuid,text) from %I', role_name);
     end if;
   end loop;
 end;
 $$;
 grant execute on function public.open_landing_page_creative_dialogue_v1(uuid,uuid,uuid,text),
-  public.claim_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,text),
+  public.claim_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,text,text),
   public.complete_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,uuid,text,boolean),
-  public.approve_landing_page_creative_tasks_v1(uuid,uuid,uuid,uuid) to service_role;
+  public.fail_landing_page_creative_turn_v1(uuid,uuid,uuid,uuid,boolean),
+  public.approve_landing_page_creative_tasks_v1(uuid,uuid,uuid,uuid,uuid,text) to service_role;
+
+notify pgrst, 'reload schema';
 
 commit;

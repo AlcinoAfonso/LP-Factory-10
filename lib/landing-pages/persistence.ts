@@ -219,6 +219,28 @@ export async function readLandingPageVersion(accountSubdomain: string, landingPa
   return loadVersion(client, accountId, normalizeId(landingPageId), normalizeId(versionId));
 }
 
+// Only recovery of a server-recorded delivery can request originals before a version is visible.
+export async function readLandingPageDeliveryFiles(
+  accountSubdomain: string, landingPageId: string, versionId: string,
+  manifest: readonly Pick<LandingPageFile, "path" | "contentType">[],
+): Promise<readonly LandingPageFile[] | null> {
+  const id = normalizeId(landingPageId);
+  const version = normalizeId(versionId);
+  const { accountId, client } = await requireAccess(accountSubdomain, true);
+  const storage = client.storage.from(BUCKET);
+  const files: LandingPageFile[] = [];
+  for (const { path, contentType } of manifest) {
+    if (!path || UNSAFE_FILE_PATH.test(path) || Buffer.byteLength(path) > 913) {
+      throw new Error("landing_page_invalid_delivery");
+    }
+    const { data, error } = await storage.download(versionFileKey(accountId, id, version, path));
+    if (error && (("status" in error && error.status === 404) || ("statusCode" in error && error.statusCode === "404"))) return null;
+    if (error || !data || data.type !== contentType.trim().toLowerCase()) throw new Error("landing_page_file_read_failed");
+    files.push({ path, contentType, data: new Uint8Array(await data.arrayBuffer()) });
+  }
+  return files;
+}
+
 export async function readLandingPageFile(
   accountSubdomain: string, landingPageId: string, versionId: string, request: PreviewRequest,
 ) {

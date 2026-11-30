@@ -197,8 +197,8 @@ try {
     grant select, insert, update on public.account_dialogues to service_role;
     grant select, insert on public.account_pending_setup_messages to service_role;
   `);
-  const [pendingId, nicheId, creativeId, rejectedId, user1, reply1, user2, reply2, later] =
-    Array.from({ length: 9 }, (_, index) => id(index + 40));
+  const [pendingId, nicheId, creativeId, rejectedId, user1, reply1, user2, reply2, later, abandoned, generation, duplicate] =
+    Array.from({ length: 12 }, (_, index) => id(index + 40));
   await db.query("insert into public.account_pending_setup_conversations values ($1)", [pendingId]);
   await db.query("insert into public.account_dialogues(id,account_id,user_id,origin) values ($1,$3,$4,'pending_setup'),($2,$3,$4,'account_niche')",
     [pendingId,nicheId,account,owner]);
@@ -211,19 +211,24 @@ try {
   assert.deepEqual(await legacyMessages(), before);
   const openCreative = (tenant, lp, actor, niche = "Paisagismo") => scalar(
     "select public.open_landing_page_creative_dialogue_v1($1,$2,$3,$4)", [tenant, lp, actor, niche]);
-  const claim = (tenant, lp, actor, message) => scalar(
-    "select public.claim_landing_page_creative_turn_v1($1,$2,$3,$4,'Semana de lançamento')", [tenant, lp, actor, message]);
+  const claim = (tenant, lp, actor, message, environment = "preview") => scalar(
+    "select public.claim_landing_page_creative_turn_v1($1,$2,$3,$4,'Semana de lançamento',$5)",
+    [tenant, lp, actor, message, environment]);
   const complete = (message, reply, text) => scalar(
     "select public.complete_landing_page_creative_turn_v1($1,$2,$3,$4,$5,$6,true)",
     [account, creativeId, editor, message, reply, text]);
-  const approve = (message, actor = editor, tenant = account) => scalar(
-    "select public.approve_landing_page_creative_tasks_v1($1,$2,$3,$4)", [tenant, creativeId, actor, message]);
+  const approve = (message, actor = editor, tenant = account, attempt = generation, environment = "preview") => scalar(
+    "select public.approve_landing_page_creative_tasks_v1($1,$2,$3,$4,$5,$6)",
+    [tenant, creativeId, actor, message, attempt, environment]);
+  const failTurn = (message, onlyExpired, actor = editor) => scalar(
+    "select public.fail_landing_page_creative_turn_v1($1,$2,$3,$4,$5)", [account, creativeId, actor, message, onlyExpired]);
 
   for (const role of ["anon", "authenticated", "ai_readonly", "readonly"]) {
     await db.exec(`set role ${role}`);
     await assert.rejects(openCreative(account, rejectedId, owner), /permission denied/);
     await assert.rejects(claim(account, creativeId, editor, user1), /permission denied/);
     await assert.rejects(approve(reply1), /permission denied/);
+    await assert.rejects(failTurn(user1, true), /permission denied/);
     await db.exec("reset role");
   }
   await db.exec("set role service_role");
@@ -247,10 +252,20 @@ try {
   assert.equal(await claim(otherAccount, creativeId, outsider, user1), false);
   assert.equal(await claim(account, creativeId, editor, user1), true);
   assert.equal(await claim(account, creativeId, editor, user1), false);
+  assert.equal(await failTurn(user1, true), false);
+  assert.equal(await failTurn(user1, false, viewer), false);
   assert.equal(await approve(user1), false);
   assert.equal(await complete(user2, reply2, "Resposta sem turno"), false);
   assert.equal(await complete(user1, reply1, "Primeira síntese"), true);
   assert.equal(await claim(account, creativeId, editor, user1), false);
+  assert.equal(await claim(account, creativeId, editor, abandoned, "production"), false);
+  assert.equal(await claim(account, creativeId, editor, abandoned), true);
+  await db.query("update public.account_dialogues set pending_turn_started_at=now()-interval '5 minutes 1 second' where id=$1", [creativeId]);
+  assert.equal(await failTurn(abandoned, true), true);
+  assert.equal(await failTurn(abandoned, true), false);
+  assert.equal(await claim(account, creativeId, editor, abandoned), false);
+  assert.equal(await complete(abandoned, reply2, "Resposta tardia"), false);
+  assert.equal(await scalar("select creative_failed_turn_ids from public.account_dialogues where id=$1",[creativeId]).then(String), abandoned);
   assert.equal(await claim(account, creativeId, editor, user2), true);
   assert.equal(await approve(reply1), false);
   const longSynthesis = "Síntese integral. ".repeat(300);
@@ -258,15 +273,23 @@ try {
   assert.equal(await approve(reply1), false);
   await assert.rejects(approve(reply2, viewer), /landing_page_access_denied/);
   assert.equal(await approve(reply2, outsider, otherAccount), false);
-  assert.equal(await approve(reply2), true);
-  assert.equal(await approve(reply2), false);
+  assert.equal(await approve(reply2, editor, account, generation, "production"), false);
+  assert.deepEqual(await Promise.all([approve(reply2), approve(reply2, editor, account, duplicate)]), [true, false]);
   assert.equal(await claim(account, creativeId, editor, later), false);
   assert.equal(await scalar("select count(*) from public.account_landing_page_records where landing_page_id=$1", [creativeId]), 1);
-  assert.deepEqual(await rows(`select creative_approved_message_id,creative_approved_by from public.account_dialogues
-    where landing_page_identity_id=$1`, [creativeId]), [{ creative_approved_message_id: reply2, creative_approved_by: editor }]);
+  assert.deepEqual(await rows(`select creative_approved_message_id,creative_approved_by,creative_generation_id,creative_generation_state
+    from public.account_dialogues where landing_page_identity_id=$1`, [creativeId]), [{
+    creative_approved_message_id: reply2, creative_approved_by: editor, creative_generation_id: generation, creative_generation_state: "generating",
+  }]);
+  await assert.rejects(db.query("update public.account_dialogues set creative_generation_state='saving' where id=$1", [creativeId]),
+    /account_dialogues_creative_shape/);
+  await db.query("update public.account_dialogues set creative_generation_state='uncertain',creative_generation_started_at=null where id=$1", [creativeId]);
+  assert.equal(await approve(reply2, editor, account, duplicate), false);
+  await assert.rejects(db.query("update public.account_dialogues set creative_occurrence_closed=true where id=$1", [creativeId]),
+    /account_dialogues_creative_shape/);
   assert.equal(await scalar("select content from public.account_pending_setup_messages where id=$1", [reply2]), longSynthesis);
   assert.deepEqual(await legacyMessages(), before);
-  console.log("D23 Etapa 4: PostgreSQL 17 verified atomic identity opening, legacy dialogue isolation, append-only turns, long synthesis and single exact approval.");
+  console.log("D23 Etapa 4: PostgreSQL 17 verified scoped dispatch, expiry without replay, exact concurrent approval and uncertain occurrence protection.");
 } finally {
   await db.close();
 }
