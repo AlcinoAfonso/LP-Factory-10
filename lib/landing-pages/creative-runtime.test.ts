@@ -171,7 +171,7 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
     for (const status of [400, 401, 503]) {
       state = { ...state, approval: null, generation: null };
       httpFailure = status;
-      const closureCount = closed.length;
+      const closureCount: number = closed.length;
       const definitive = status !== 503;
       const outcome = definitive ? "generation_failed" : "uncertain";
       assert.equal(await runtime.createApprovedLandingPage(account, landingPageId, "synthesis"), outcome);
