@@ -23,6 +23,7 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
   let lostGeneration = false;
   let incompleteDelivery = false;
   let invalidCss = false;
+  let httpFailure = 0;
   let savedFiles: CreativePage["files"] | null = null;
   const loader = Module as unknown as { _load: (name: string, parent: unknown, isMain: boolean) => unknown };
   const realLoad = loader._load;
@@ -69,6 +70,7 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
           ? { ok: false, kind: "timeout", reason: "openai_timeout" }
           : { ok: true, value: { text: "Tarefas aceitas", readyForApproval: true } };
         assert.equal(input.request.tools && (input.request.tools as Record<string, unknown>[])[1].model, "imagem-governada");
+        if (httpFailure) return { ok: false, kind: "http_error", reason: `openai_http_${httpFailure}` };
         if (invalidCss) return { ok: true, value: { ...page, files: [{
           ...page.files[0], data: new TextEncoder().encode("<style>body { color: red;</style><h1>Original</h1>"),
         }] } };
@@ -82,7 +84,7 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
     if (name === "../openai-costs") return {
       landingPageCostContext: (account: string, lp: string) => ({ account, lp }),
       closeOpenAiCostOccurrence: async ({ occurrenceId }: { occurrenceId: string }) => {
-        assert.equal(state.generation?.state, invalidCss ? "failed" : "saved");
+        assert.equal(state.generation?.state, invalidCss || httpFailure !== 0 ? "failed" : "saved");
         closed.push(occurrenceId);
         return true;
       },
@@ -164,6 +166,20 @@ test("guards dispatch, expires lost turns and resumes the same first version wit
     assert.equal(closed.length, 2);
     assert.equal(await runtime.recoverCreativeOperation(account, landingPageId), "generation_failed");
     assert.equal(calls.length, 2);
+
+    invalidCss = false;
+    for (const status of [400, 401, 503]) {
+      state = { ...state, approval: null, generation: null };
+      httpFailure = status;
+      const closureCount = closed.length;
+      const definitive = status !== 503;
+      const outcome = definitive ? "generation_failed" : "uncertain";
+      assert.equal(await runtime.createApprovedLandingPage(account, landingPageId, "synthesis"), outcome);
+      assert.equal(await runtime.recoverCreativeOperation(account, landingPageId), outcome);
+      assert.equal(closed.length, closureCount + Number(definitive));
+      assert.equal(originalSavers.length, writeAttempts);
+    }
+    assert.equal(calls.length, 5);
   } finally {
     if (oldKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldKey;
     if (oldFlag === undefined) delete process.env.D23_CREATIVE_ENABLED; else process.env.D23_CREATIVE_ENABLED = oldFlag;

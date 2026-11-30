@@ -100,8 +100,10 @@ export async function createApprovedLandingPage(
   if (!result.ok) {
     if (result.kind === "configuration_invalid" &&
       await changeCreativeGeneration(account, landingPageId, generation, null)) return "unavailable";
+    const rejected = result.kind === "http_error" &&
+      /^openai_http_(400|401|403|404|413|422|429)$/.test(result.reason);
     const definitive = result.kind === "refusal" || result.kind === "provider_error" ||
-      (result.kind === "invalid_response" && result.reason === "creative_response_invalid");
+      rejected || (result.kind === "invalid_response" && result.reason === "creative_response_invalid");
     const state = definitive ? "failed" : "uncertain";
     await finishCreativeGeneration(account, accountId, landingPageId, approved, generation, state);
     return definitive ? "generation_failed" : "uncertain";
