@@ -104,11 +104,11 @@ export function CreativeConversation({ conversation, saved, account, landingPage
       {!saved && retrySave && !showSaving && <FeedbackMessage tone="warning">A criação foi concluída. O salvamento ainda não foi confirmado.</FeedbackMessage>}
       {!saved && generation?.state === "uncertain" && (
         <FeedbackMessage tone="warning">{generation.hasDelivery
-          ? "Não foi possível recuperar todos os arquivos da entrega. A conversa e as tarefas foram preservadas."
-          : "Não foi possível confirmar o resultado da criação. A conversa e as tarefas foram preservadas."}</FeedbackMessage>
+          ? "Não foi possível recuperar todos os arquivos da entrega. O registro da Landing Page e o histórico existente foram preservados."
+          : "Não foi possível confirmar o resultado da criação. O registro da Landing Page e o histórico existente foram preservados."}</FeedbackMessage>
       )}
       {!saved && generation?.state === "failed" && (
-        <FeedbackMessage tone="error">A criação terminou sem uma entrega válida. A conversa e as tarefas foram preservadas.</FeedbackMessage>
+        <FeedbackMessage tone="error">A criação terminou sem uma entrega válida. O registro da Landing Page e o histórico existente foram preservados.</FeedbackMessage>
       )}
       {!saved && generation?.state === "generating" && !creating && (
         <FeedbackMessage tone="warning">A criação está sem confirmação. Atualize o status para conferir o resultado.</FeedbackMessage>
