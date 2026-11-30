@@ -3,13 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
-  createApprovedLandingPage, recoverCreativeOperation, sendCreativeMessage,
+  createApprovedLandingPage, recoverCreativeOperation,
   type CreativeActionStatus,
 } from "../../../../../lib/landing-pages/creative-runtime";
 
 const requestSchema = z.discriminatedUnion("intent", [
-  z.object({ intent: z.literal("send"), messageId: z.uuid(), message: z.string().trim().min(1) }),
-  z.object({ intent: z.literal("create"), synthesisId: z.uuid() }),
+  z.object({ intent: z.literal("create") }),
   z.object({ intent: z.literal("recover") }),
 ]);
 
@@ -23,11 +22,8 @@ export async function creativeConversationAction(
   let status: CreativeActionStatus;
   try {
     switch (request.intent) {
-      case "send":
-        status = await sendCreativeMessage(account, target, request.messageId.toLowerCase(), request.message);
-        break;
       case "create":
-        status = await createApprovedLandingPage(account, target, request.synthesisId.toLowerCase());
+        status = await createApprovedLandingPage(account, target);
         break;
       case "recover":
         status = await recoverCreativeOperation(account, target);
