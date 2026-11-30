@@ -28,8 +28,8 @@ function approvedSynthesis(conversation: CreativeConversation) {
 }
 
 export function prepareCreativeCreation(conversation: CreativeConversation, tools: CreativeTools) {
-  const { text } = approvedSynthesis(conversation);
-  return creativeCreationRequest({ niche: conversation.niche, approvedTasks: text, ...tools });
+  approvedSynthesis(conversation);
+  return creativeCreationRequest({ ...tools, niche: conversation.niche });
 }
 
 // The transport and financial occurrence are supplied only by the validated E21/D10D integration.

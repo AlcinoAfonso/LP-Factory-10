@@ -40,10 +40,8 @@ test("uses only approved creative context and sends the original delivery to Sta
   }, tools), /approval_required/);
 
   const creation = operations.prepareCreativeCreation(conversation, tools);
-  assert.deepEqual(JSON.parse(String(creation.request.input)), {
-    nicho: "Paisagismo", tarefasAprovadas: "Objetivo: gerar contatos.",
-  });
-  assert.equal(creation.promptVersion, "d23a-creation-v1");
+  assert.deepEqual(JSON.parse(String(creation.request.input)), { nicho: "Paisagismo" });
+  assert.equal(creation.promptVersion, "d23a-creation-v2");
   const page = {
     suggestedName: "Lançamento", entryFile: "index.html",
     files: [{ path: "index.html", contentType: "text/html", data: new TextEncoder().encode("<h1>Original</h1>") }],
