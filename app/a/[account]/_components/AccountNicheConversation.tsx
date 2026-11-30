@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { NicheConversation } from "./NicheConversation";
+import { NicheConversation, nicheConversationHeaderClass } from "./NicheConversation";
 import { converseBaseNicheAction, converseHomeNicheAction, type loadBaseNicheConversationAction } from "../niche-resolution-actions";
 
 const blockedMessage = "A redefinição está indisponível porque a conta tem um produto cadastrado.";
@@ -45,11 +45,11 @@ export function AccountNicheConversation({ account, state, home }: {
   }
 
   const conversation = (
-    <section aria-label="Conversa sobre o nicho" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+    <section aria-label="Conversa sobre o nicho" className={home ? "space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6" : "space-y-3"}>
       <NicheConversation key={dialogue?.ended ? "ended" : "open"} account={account} dialogueId={dialogue?.id ?? null}
         version={dialogue?.version ?? 0} messages={dialogue?.messages ?? []} retry={dialogue?.retry}
         ended={state.blocked || dialogue?.ended} introductoryMessage={introduction} focusOnOpen={focus}
-        label="Sua mensagem" submit={home ? converseHomeNicheAction : converseBaseNicheAction} />
+        label="Sua mensagem" branded={!home} submit={home ? converseHomeNicheAction : converseBaseNicheAction} />
       {state.blocked ? <p className="text-sm text-muted-foreground">{blockedMessage}</p> : dialogue?.ended ? (
         <Button variant="secondary" className="min-h-11" type="button" onClick={() => {
           setFocus(true);
@@ -77,13 +77,14 @@ export function AccountNicheConversation({ account, state, home }: {
         closeConversation();
       }} onClick={event => { if (event.target === event.currentTarget) closeConversation(); }}
         className="fixed inset-0 m-auto max-h-[calc(100dvh-1rem)] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40 open:flex open:flex-col">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
+        <header className={`flex shrink-0 items-center justify-between gap-3 ${nicheConversationHeaderClass}`}>
           <h2 id="niche-dialog-title" className="text-base font-semibold">{label}</h2>
-          <Button variant="secondary" className="min-h-11 shrink-0" type="button" onClick={closeConversation}>
-            Fechar
+          <Button variant="secondary" className="h-11 w-11 shrink-0 !rounded-full border border-white/40 !p-0 !text-white hover:!bg-white/10 focus-visible:!ring-white focus-visible:!ring-offset-brand-dark-900"
+            type="button" aria-label="Fechar" title="Fechar" onClick={closeConversation}>
+            <span aria-hidden="true" className="text-2xl leading-none">×</span>
           </Button>
         </header>
-        <div className="min-h-0 overflow-y-auto p-3 sm:p-6">{opened ? conversation : null}</div>
+        <div className="min-h-0 overflow-y-auto p-3 sm:p-4">{opened ? conversation : null}</div>
       </dialog>
     </div>
   );
