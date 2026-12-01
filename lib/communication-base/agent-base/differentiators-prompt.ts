@@ -1,6 +1,6 @@
 // D14F — Prompt e Structured Outputs especializados da seção 3.6 (Diferenciais).
 import { COMMUNICATION_ITEMS_MAX } from "../policy";
-export const AGENT_BASE_DIFFERENTIATORS_PROMPT_VERSION = "d14f_agent_base_differentiators_36_v2" as const;
+export const AGENT_BASE_DIFFERENTIATORS_PROMPT_VERSION = "d14f_agent_base_differentiators_36_v3" as const;
 
 export const AGENT_BASE_DIFFERENTIATORS_PROMPT = `# Prompt especializado — 3.6 Diferenciais
 
@@ -10,7 +10,7 @@ export const AGENT_BASE_DIFFERENTIATORS_PROMPT = `# Prompt especializado — 3.6
 
 ## 2. Fontes e pesquisa
 
-- Siga o Prompt Base. Aproveite as conclusões pertinentes das seções 3.2 a 3.5 e compare alternativas de mercado quando necessário.
+- Aproveite as conclusões pertinentes das seções 3.2 a 3.5 e compare alternativas de mercado quando necessário.
 
 ## 3. Elaboração
 
