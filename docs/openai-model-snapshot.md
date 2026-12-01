@@ -2,7 +2,7 @@
 
 ## 1. Autoridade, validade e fontes
 
-- Data da fotografia técnica: 24/11/2026; baseline anterior de 14/09/2026, reorganizado em 22/09/2026.
+- Data da fotografia técnica: 01/12/2026; baseline anterior de 14/09/2026, reorganizado em 22/09/2026.
 - Objetivo: manter uma fotografia técnica itemizada e rastreável das capacidades OpenAI relevantes ao LP Factory 10.
 - Este documento não define sozinho modelo, `reasoning.effort`, tool, arquitetura ou configuração de produção e não autoriza adoção.
 - A configuração efetiva permanece em `docs/platform-config.md`; a governança das decisões por workload permanece em `docs/gestor-automations.md` e no caso competente do roadmap.
@@ -61,6 +61,7 @@
 | `OAI-W06` | `communication_base_stage1_assistance` | `gpt-5.4-mini + none` operacional em Preview e Production sob E21/E25.1 | operacional | `lib/openai-workloads/registry.ts`, `docs/platform-config.md`, `docs/roadmap.md` 25.1.4 e `docs/schema.md` 1.28.4 |
 | `OAI-W07` | `communication_base_stage2_intelligence` | `gpt-6-luna + max`, Web Search até duas chamadas, operacional em Preview e Production após E21/E25.1 | operacional | `lib/openai-workloads/registry.ts`, `docs/platform-config.md`, `docs/roadmap.md` 25.1.5 e `docs/schema.md` 1.28.4 |
 | `OAI-W08` | `pending_setup_conversation` | `gpt-6-luna + xhigh`, sem Web Search; prompt `e10_12_sales_context_v14`, contrato 5; provas E21 aprovadas nas revisões 14 de Preview e 5 de Production, com configuração ativa por ambiente na fonte operacional | operacional | `lib/openai-workloads/registry.ts`, `docs/platform-config.md`, E10.12 e PR #1069 |
+| `OAI-W09` | `landing_page_creative` | bootstrap `gpt-6.2-sol + high`, imagem `gpt-image-2.6-sunburst`. A geração usa Responses em background e webhook assinado. | implementado na `main`; prova real em Production pendente | `lib/openai-workloads/registry.ts`, `docs/platform-config.md`, [PR #1215](https://github.com/AlcinoAfonso/LP-Factory-10/pull/1215) |
 
 - O registry usa fonte `repo_catalog` revisão `v2` no baseline local; Preview e Production usam exclusivamente `supabase_operational` com revisão decimal ativa e revisão própria por workload, conforme a governança da E21.1.
 - `supabase_inspect` mantém a referência `github_actions_default_reference` no catálogo de código. O Admin exibe o workload apenas na consulta de custos históricos.
@@ -190,8 +191,7 @@
 ### `OAI-C11` — Geração de imagem
 
 - Natureza: capacidade de imagem preservada no catálogo de modelos do projeto.
-- Aplicabilidade: workload de imagem futuro autorizado por recorte próprio.
-- Maturidade: documentada; não existe workload de imagem vigente.
+- Aplicabilidade: o D23 registra `gpt-image-2.6-sunburst` como bootstrap de `OAI-W09`. O primeiro uso hospedado com uma geração real segue pendente no recorte do D23.
 - Evolução de 04/11/2026: `gpt-image-2.6-sunburst` prioriza trabalhos detalhados; `gpt-image-2.6-flare`, iteração rápida. A Image API documenta complexidade separada de qualidade, edição guiada por marcações, geração SVG e GIF animado. SVG é estático; GIF possui restrições próprias de quadros e streaming.
 - Limite: capacidade documentada não altera o modelo do catálogo interno nem comprova suporte de cada formato na tool da Responses API. Comparar qualidade, latência, segurança dos arquivos e parâmetros no caso aprovado; sem ativação.
 - Fontes: catálogo Models, guia oficial Image generation, `lib/openai-workloads/adapters/modelCatalogAdapter.ts` e `supabase/migrations/20260823144334_e21_2_5_openai_model_catalog.sql`.
@@ -276,6 +276,13 @@
 - Limites: omitir `review` equivale a `"none"`, que não encaminha automaticamente as ações para aprovação humana. Alterar o modo exige tarefa ociosa e submissão estabilizada. A revisão do provedor não substitui autorização humana, revisão independente, gates de merge ou preservação funcional do LP Factory.
 - Estado e encerramento: sem adoção ou implementação recomendada agora; avaliar apenas diante de caso real, comprovar benefício e condições de uso, reconciliar os documentos canônicos afetados ou registrar rejeição. Não alterar as automações deste chat.
 - Fonte: guia oficial Automatic review.
+
+### `OAI-C21` — Responses em background e webhooks
+
+- Aplicabilidade: o PR #1215 usa a janela padrão de conclusão com `background: true` e `store: false` para o Especialista Criativo. A OpenAI retém dados da resposta temporariamente para permitir processamento e recuperação. O webhook assinado conclui a geração mesmo sem sessão do usuário aberta.
+- Maturidade: código, migration e webhook publicados em Production, conforme o recibo do PR. A prova de conclusão com resposta real, versão privada salva e contabilização pertence ao D23.
+- Limite: preservar a janela aprovada para esse workload. A adoção em outro fluxo depende de necessidade, compatibilidade de retenção, idempotência e recuperação validadas no caso competente.
+- Fontes: [Background mode](https://developers.openai.com/api/docs/guides/background), [Webhooks](https://developers.openai.com/api/docs/guides/webhooks) e [PR #1215](https://github.com/AlcinoAfonso/LP-Factory-10/pull/1215).
 
 ## 5. Aplicabilidade e registro de decisões
 
