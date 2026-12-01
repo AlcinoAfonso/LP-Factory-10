@@ -67,7 +67,7 @@ export const audienceDetails = {
 export const managementNameSchema = z.string().trim().min(1).refine((name) => !name.includes("\0"));
 const optionalText = z.string().trim().refine((value) => !value.includes("\0")).optional();
 const requiredDetail = z.object({ detail: managementNameSchema });
-const tasksSchema = z.object({
+export const landingPageTasksSchema = z.object({
   funnelStage: z.enum(Object.keys(funnelStages) as (keyof typeof funnelStages)[]),
   promotion: z.discriminatedUnion("choice", [
     z.object({ choice: z.enum(["business", "delegate"]) }),
@@ -84,14 +84,14 @@ const tasksSchema = z.object({
   additionalInstructions: optionalText,
 });
 
-export type LandingPageTasks = z.infer<typeof tasksSchema>;
+export type LandingPageTasks = z.infer<typeof landingPageTasksSchema>;
 export const creationBriefSchema = z.object({
-  tasks: tasksSchema,
+  tasks: landingPageTasksSchema,
   officialNiche: z.object({ description: z.string().min(1), revision: z.string().min(1) }),
 });
 
 export function parseTaskDefinition(form: FormData) {
-  return z.object({ id: z.uuid(), name: managementNameSchema, tasks: tasksSchema }).safeParse({
+  return z.object({ id: z.uuid(), name: managementNameSchema, tasks: landingPageTasksSchema }).safeParse({
     id: form.get("landingPageId"),
     name: form.get("name"),
     tasks: {

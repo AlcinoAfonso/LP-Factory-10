@@ -5,6 +5,8 @@ import type { createServiceClient } from "../supabase/service";
 import { openAiReasoningEfforts, openAiWorkloadFailureCategories } from "../openai-workloads/contracts";
 import type { CreativeBackgroundTerminal } from "./creative-background-finance";
 import { creativeDeliverySchema } from "./creative-dialogue-persistence";
+import { creativeInputSnapshot, type CreativeInputSnapshot } from "./creative-input";
+import { creativeCreationPromptVersion } from "./creative-responses";
 import { creativeResponseId } from "./creative-webhook";
 
 type Client = ReturnType<typeof createServiceClient>;
@@ -36,25 +38,32 @@ const runSchema = z.object({
   creative_delivery: creativeDeliverySchema.nullable(),
   creative_response_id: creativeResponseId.nullable(), creative_background_configuration: creativeBackgroundConfiguration,
   creative_background_terminal: terminalSchema.nullable(),
+  creative_input_snapshot: z.unknown().optional(),
 });
 
 export async function readCreativeBackground(
   client: Client, environment: CreativeBackgroundEnvironment, key: CreativeBackgroundKey,
 ) {
-  let query = client.from("account_dialogues").select(
-    "account_id,landing_page_identity_id,creative_generation_id,creative_environment,creative_approved_message_id,creative_approved_by,creative_approved_at,creative_niche_description,creative_generation_state,creative_generation_started_at,creative_occurrence_closed,creative_delivery,creative_response_id,creative_background_configuration,creative_background_terminal",
-  ).eq("origin", "landing_page_creative").eq("creative_environment", environment).not("creative_background_configuration", "is", null);
-  if ("responseId" in key) {
-    query = query.eq("creative_response_id", key.responseId);
-  } else {
-    query = query.eq("creative_generation_id", key.id);
-    if (key.accountId) query = query.eq("account_id", key.accountId);
-    if (key.landingPageId) query = query.eq("landing_page_identity_id", key.landingPageId);
+  const columns = "account_id,landing_page_identity_id,creative_generation_id,creative_environment,creative_approved_message_id,creative_approved_by,creative_approved_at,creative_niche_description,creative_generation_state,creative_generation_started_at,creative_occurrence_closed,creative_delivery,creative_response_id,creative_background_configuration,creative_background_terminal";
+  function read(includeInput: boolean) {
+    let query = client.from("account_dialogues").select(includeInput ? `${columns},creative_input_snapshot` : columns)
+      .eq("origin", "landing_page_creative").eq("creative_environment", environment).not("creative_background_configuration", "is", null);
+    if ("responseId" in key) {
+      query = query.eq("creative_response_id", key.responseId);
+    } else {
+      query = query.eq("creative_generation_id", key.id);
+      if (key.accountId) query = query.eq("account_id", key.accountId);
+      if (key.landingPageId) query = query.eq("landing_page_identity_id", key.landingPageId);
+    }
+    return query.maybeSingle();
   }
-  const { data, error } = await query.maybeSingle();
+  let { data, error } = await read(true);
+  if (error?.code === "42703" || error?.code === "PGRST204") ({ data, error } = await read(false));
   if (error) throw new Error("landing_page_background_read_failed");
   if (!data) return null;
   const row = runSchema.parse(data);
+  const snapshot = row.creative_background_configuration.promptVersion === creativeCreationPromptVersion
+    ? creativeInputSnapshot.parse(row.creative_input_snapshot) : null;
   return {
     id: row.creative_generation_id, accountId: row.account_id, landingPageId: row.landing_page_identity_id,
     environment: row.creative_environment, niche: row.creative_niche_description,
@@ -65,10 +74,23 @@ export async function readCreativeBackground(
     delivery: row.creative_delivery, occurrenceClosed: row.creative_occurrence_closed,
     responseId: row.creative_response_id, configuration: row.creative_background_configuration,
     terminal: row.creative_background_terminal as CreativeBackgroundTerminal | null,
+    snapshot,
   };
 }
 
 export type CreativeBackgroundRun = NonNullable<Awaited<ReturnType<typeof readCreativeBackground>>>;
+
+export async function claimCreativeBrief(
+  client: Client, accountId: string, landingPageId: string, actorId: string, generationId: string,
+  environment: CreativeBackgroundEnvironment, configuration: CreativeBackgroundConfiguration, snapshot: CreativeInputSnapshot,
+) {
+  const { data, error } = await client.rpc("claim_landing_page_creative_brief_v1", {
+    p_account_id: accountId, p_landing_page_id: landingPageId, p_actor_id: actorId,
+    p_generation_id: generationId, p_environment: environment, p_configuration: configuration, p_snapshot: snapshot,
+  });
+  if (error || typeof data !== "boolean") throw new Error("landing_page_background_claim_failed");
+  return data;
+}
 
 type RunPatch = Partial<{
   creative_response_id: string;

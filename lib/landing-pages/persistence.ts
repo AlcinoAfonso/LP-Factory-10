@@ -192,6 +192,17 @@ async function loadIdentity(client: ReturnType<typeof createServiceClient>, acco
     created_by: identity.created_by, created_at: identity.created_at, latestVersion };
 }
 
+export async function readLandingPageCreationBrief(
+  client: ReturnType<typeof createServiceClient>, accountId: string, landingPageId: string, authorId: string,
+) {
+  const { data, error } = await client.from(TABLE).select("creation_brief")
+    .eq("account_id", accountId).eq("identity_id", normalizeId(landingPageId)).eq("created_by", authorId)
+    .maybeSingle();
+  if (briefColumnUnavailable(error)) return null;
+  if (error) throw new Error("landing_page_read_failed");
+  return data?.creation_brief ? creationBriefSchema.parse(data.creation_brief) : null;
+}
+
 type ManagementListRow = Pick<Identity, "id" | "name" | "status" | "created_at"> & {
   landing_page_id: string;
   version_number: number | null;
@@ -240,7 +251,7 @@ export async function readLandingPageManagementList(accountSubdomain: string) {
 export async function readLandingPageManagementDetail(accountSubdomain: string, landingPageId: string, selected?: string) {
   if (!UUID.test(landingPageId) || (selected !== undefined && !UUID.test(selected))) return null;
   const id = normalizeId(landingPageId);
-  const { accountId, role, client } = await requireAccess(accountSubdomain, false);
+  const { accountId, actorId, role, client } = await requireAccess(accountSubdomain, false);
   const [identity, brief] = await Promise.all([
     loadIdentity(client, accountId, id),
     client.from(TABLE).select("creation_brief").eq("account_id", accountId).eq("identity_id", id).maybeSingle(),
@@ -250,7 +261,8 @@ export async function readLandingPageManagementDetail(accountSubdomain: string, 
   const briefAvailable = !briefColumnUnavailable(brief.error);
   if (briefAvailable && brief.error) throw new Error("landing_page_read_failed");
   const creationBrief = brief.data?.creation_brief ? creationBriefSchema.parse(brief.data.creation_brief) : null;
-  const management = { identity, creationBrief, canRename: briefAvailable && role !== "viewer" };
+  const canRename = briefAvailable && role !== "viewer";
+  const management = { identity, creationBrief, canRename, accountId, canStartBrief: canRename && actorId === identity.created_by };
   const versionId = selected ? normalizeId(selected) : identity.latestVersion?.id;
   if (!versionId) return { ...management, versions: [], version: null };
 

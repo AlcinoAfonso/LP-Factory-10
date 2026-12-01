@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
+import { startCreativeBriefGeneration } from "../../../../../lib/landing-pages/creative-runtime";
 import { createLandingPageBrief, renameLandingPage } from "../../../../../lib/landing-pages/persistence";
 import { managementNameSchema, parseTaskDefinition } from "../../../../../lib/landing-pages/task-definition";
 
@@ -22,7 +23,13 @@ export async function createLandingPageAction(
     return "Não foi possível salvar a Landing Page. Tente novamente.";
   }
   const list = `/a/${encodeURIComponent(account)}/landing-pages`;
+  try {
+    await startCreativeBriefGeneration(account, landingPageId);
+  } catch {
+    // The confirmed identity remains accessible even if the status read or dispatch fails.
+  }
   revalidatePath(list);
+  revalidatePath(`${list}/${landingPageId}`);
   redirect(`${list}/${landingPageId}`, RedirectType.replace);
 }
 

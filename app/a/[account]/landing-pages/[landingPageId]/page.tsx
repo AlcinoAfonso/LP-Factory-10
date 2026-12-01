@@ -6,7 +6,8 @@ import { Select } from "@/components/ui/select";
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
 import { readCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
 import { creativeRecoveryAt, creativeRequestsEnabled } from "../../../../../lib/landing-pages/creative-runtime";
-import { audiences, funnelStages, promotions, visitorActions, type LandingPageTasks } from "../../../../../lib/landing-pages/task-definition";
+import { creativeBaseSharingAllowed } from "../../../../../lib/landing-pages/creative-input";
+import { audiences, funnelStages, landingPageTasksSchema, promotions, visitorActions, type LandingPageTasks } from "../../../../../lib/landing-pages/task-definition";
 import { resolveOpenAiWorkloadEnvironment } from "../../../../../lib/openai-workloads";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
 import { CreativeConversation } from "./CreativeConversation";
@@ -63,16 +64,19 @@ export default async function LandingPageDetail({ params, searchParams }: {
   const result = await readAuthorized(readLandingPageManagementDetail(account, landingPageId, query.versao));
   if (!result) notFound();
 
-  const { identity, version, versions, creationBrief, canRename } = result;
-  const conversation = creationBrief ? null : await readAuthorized(readCreativeDialogue(account, identity.id));
+  const { identity, version, versions, creationBrief, canRename, accountId, canStartBrief } = result;
+  const conversation = await readAuthorized(readCreativeDialogue(account, identity.id));
   const environment = resolveOpenAiWorkloadEnvironment();
   const listHref = `/a/${encodeURIComponent(account)}/landing-pages`;
-  const notes = conversation && version && typeof version.context_snapshot.notes === "string" ? version.context_snapshot.notes : null;
+  const notes = version && typeof version.context_snapshot.notes === "string" ? version.context_snapshot.notes : null;
+  const canStartPersonalized = Boolean(creationBrief && canStartBrief && creativeRequestsEnabled()
+    && environment !== "unknown" && creativeBaseSharingAllowed(accountId));
   const conversationProps = conversation && {
     account, landingPageId: identity.id,
+    brief: Boolean(creationBrief),
     canEdit: conversation.canEdit && (!conversation.environment || conversation.environment === environment),
-    canSend: conversation.canEdit && creativeRequestsEnabled() && environment !== "unknown" &&
-      (!conversation.environment || conversation.environment === environment),
+    canSend: creationBrief ? canStartPersonalized : conversation.canEdit && creativeRequestsEnabled() &&
+      environment !== "unknown" && (!conversation.environment || conversation.environment === environment),
     conversation: {
       niche: conversation.niche, messages: conversation.messages, approval: conversation.approval,
       pending: conversation.pending && { retryAt: creativeRecoveryAt(conversation.pending.startedAt) },
@@ -85,8 +89,11 @@ export default async function LandingPageDetail({ params, searchParams }: {
       },
     },
   };
-  const details = version ? Object.entries(version.tasks)
-    .map(([key, value]) => ({ key, label: taskLabel(key), value: taskText(value) })).filter((task) => task.value) : [];
+  const historicalTasks = version && landingPageTasksSchema.safeParse(version.tasks);
+  const details = historicalTasks && historicalTasks.success
+    ? definedTasks(historicalTasks.data).map(([label, value]) => ({ key: label, label, value }))
+    : version ? Object.entries(version.tasks)
+      .map(([key, value]) => ({ key, label: taskLabel(key), value: taskText(value) })).filter((task) => task.value) : [];
 
   return (
     <ManagementSection>
@@ -144,9 +151,14 @@ export default async function LandingPageDetail({ params, searchParams }: {
             </details>
           )}
         </>
-      ) : conversationProps ? <CreativeConversation {...conversationProps} saved={false} /> : creationBrief ? (
+      ) : creationBrief ? (
         <>
-          <EmptyState title="Nenhuma versão salva" description="As tarefas foram salvas. A criação da página ainda não foi iniciada." />
+          {conversationProps ? <CreativeConversation {...conversationProps} saved={false} /> :
+            canStartPersonalized ? (
+              <CreativeConversation account={account} landingPageId={identity.id} saved={false} canEdit canSend brief
+                conversation={{ niche: creationBrief.officialNiche.description, messages: [], approval: null,
+                  pending: null, failedTurnIds: [], generation: null }} />
+            ) : <EmptyState title="Nenhuma versão salva" description="As tarefas foram salvas. A criação da página ainda não foi iniciada." />}
           <details className="rounded-md border border-border">
             <summary className="min-h-11 cursor-pointer px-3 py-2.5 font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:px-4">
               Tarefas definidas
@@ -161,7 +173,7 @@ export default async function LandingPageDetail({ params, searchParams }: {
             </dl>
           </details>
         </>
-      ) : <EmptyState title="Nenhuma versão salva" />}
+      ) : conversationProps ? <CreativeConversation {...conversationProps} saved={false} /> : <EmptyState title="Nenhuma versão salva" />}
     </ManagementSection>
   );
 }

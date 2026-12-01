@@ -431,6 +431,37 @@ try {
   ]);
   assert.equal(await scalar("select count(*) from public.audit_logs where record_id = $1 and event = 'landing_page_renamed'", [identity]), 1);
   console.log("D23 Alternativa C: PostgreSQL 17 verified durable tasks, audit, permissions, tenant scope and preservation of names and versions.");
+
+  await db.exec(readMigration("20261201194147_d23_creative_input_snapshot.sql"));
+  const [personalizedId, personalizedRun, competingRun] = [110, 111, 112].map(id);
+  const frozen = { brief, base: { version: 3, sections: [{ key: "offers", value: "Oferta vigente" }] }, images: [] };
+  const claimBrief = (actor, run, snapshot = frozen, tenant = account) => scalar(
+    "select public.claim_landing_page_creative_brief_v1($1,$2,$3,$4,'preview',$5,$6)",
+    [tenant, personalizedId, actor, run, { ...config, promptVersion: "d23a-creation-v3" }, snapshot],
+  );
+  await db.exec("set role service_role");
+  assert.equal(await scalar("select public.create_account_landing_page_brief_v1($1,$2,$3,$4,$5)",
+    [account, personalizedId, editor, "Identidade C", brief]), personalizedId);
+  assert.equal(await claimBrief(viewer, personalizedRun), false);
+  assert.equal(await claimBrief(outsider, personalizedRun, frozen, otherAccount), false);
+  await assert.rejects(claimBrief(editor, personalizedRun, { ...frozen, brief: {} }), /landing_page_creative_snapshot_invalid/);
+  assert.equal(await scalar("select count(*) from public.account_dialogues where id = $1", [personalizedId]), 0);
+  assert.equal(await claimBrief(editor, personalizedRun), true);
+  assert.equal(await claimBrief(editor, competingRun, { ...frozen, base: null }), false);
+  assert.equal(await scalar("select count(*) from public.account_landing_page_records where id = $1", [personalizedId]), 1);
+  assert.deepEqual(await rows(`select creative_generation_id, creative_input_snapshot, creative_niche_description,
+    creative_approved_by, creative_approved_message_id from public.account_dialogues where id = $1`, [personalizedId]), [{
+    creative_generation_id: personalizedRun, creative_input_snapshot: frozen, creative_niche_description: "Arquitetura de jardins",
+    creative_approved_by: editor, creative_approved_message_id: null,
+  }]);
+  assert.equal(await scalar("select creative_input_snapshot from public.account_dialogues where id = $1", [backgroundId]), null);
+  await db.exec("reset role");
+  for (const role of ["anon", "authenticated", "readonly", "ai_readonly"]) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(claimBrief(editor, personalizedRun), /permission denied/);
+    await db.exec("reset role");
+  }
+  console.log("D23 personalized claim: PostgreSQL 17 verified the atomic snapshot, replay rejection and legacy compatibility.");
 } finally {
   await db.close();
 }

@@ -11,6 +11,14 @@ test("creative click reserves and dispatches once; historical turns and uncertai
     reasoningEffort: "high", serviceTier: "default", source: "supabase_operational", revision: "1",
   };
   const notices: string[] = [];
+  const brief = {
+    officialNiche: { description: "Paisagismo", revision: "text:1" },
+    tasks: { funnelStage: "bottom", promotion: { choice: "business" }, audience: { choice: "existing" },
+      visitorAction: { choice: "request_quote" } },
+  };
+  const snapshot = { brief, base: null, images: [] };
+  const input = [{ type: "input_text", text: JSON.stringify({ nicho: "Paisagismo", tarefas: brief.tasks, baseDeComunicacao: null }) }];
+  let reserved: typeof snapshot | null = null;
   let state: CreativeDialogue = {
     niche: "Paisagismo", messages: [], approval: null, pending: null, generation: null,
     environment: null, canEdit: true, failedTurnIds: [],
@@ -42,13 +50,29 @@ test("creative click reserves and dispatches once; historical turns and uncertai
     };
     if (name === "./creative-background-persistence") return {
       creativeBackgroundConfiguration: { safeParse: () => ({ success: true, data: configuration }) },
-      readCreativeBackground: async () => state.generation,
+      claimCreativeBrief: async (_db: unknown, scope: string, lp: string, actor: string, id: string,
+        environment: "preview", _config: unknown, candidate: typeof snapshot) => {
+        assert.deepEqual([scope, lp, actor], [accountId, landingPageId, accountId]);
+        if (state.generation) return false;
+        reserved = structuredClone(candidate);
+        state = { ...state, environment, generation: { id, state: "generating", startedAt: new Date().toISOString(),
+          delivery: null, occurrenceClosed: false, background: true } };
+        return true;
+      },
+      readCreativeBackground: async () => state.generation && { ...state.generation, snapshot: reserved },
+    };
+    if (name === "./creative-input") return {
+      creativeBaseSharingAllowed: (scope: string) => process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS === scope,
+      prepareCreativeInput: async () => ({ snapshot, input }),
     };
     if (name === "./creative-background") return {
       creativeTools: (imageModel: string) => ({ webSearch: { type: "web_search" }, imageGeneration: { type: "image_generation", model: imageModel } }),
       dispatchCreativeBackground: async (_client: unknown, _key: string, run: { id: string }, request: Record<string, unknown>) => {
         assert.equal(run.id, state.generation?.id);
-        assert.deepEqual(JSON.parse(String(request.input)), { nicho: "Paisagismo" });
+        if (reserved) {
+          assert.deepEqual(reserved, snapshot);
+          assert.deepEqual(request.input, [{ role: "user", content: input }]);
+        } else assert.deepEqual(JSON.parse(String(request.input)), { nicho: "Paisagismo" });
         notices.push("dispatch");
         return "received";
       },
@@ -67,13 +91,16 @@ test("creative click reserves and dispatches once; historical turns and uncertai
     };
     if (name === "./creative-background-finance") return { creativeOccurrence: () => ({ environment: "preview" }) };
     if (name === "../openai-costs") return {};
-    if (name === "./persistence") return { requireAccess: async () => ({ accountId, client: {} }) };
+    if (name === "./persistence") return {
+      requireAccess: async () => ({ accountId, actorId: accountId, client: {} }),
+      readLandingPageCreationBrief: async () => brief,
+    };
     return realLoad.call(this, name, parent, isMain);
   };
   const runtime = await import("./creative-runtime").finally(() => { loader._load = realLoad; });
   const original = { ...process.env };
   t.after(() => {
-    for (const name of ["OPENAI_API_KEY", "OPENAI_D23_WEBHOOK_SECRET", "D23_CREATIVE_ENABLED"]) {
+    for (const name of ["OPENAI_API_KEY", "OPENAI_D23_WEBHOOK_SECRET", "D23_CREATIVE_ENABLED", "D23_CREATIVE_BASE_SHARING_ACCOUNTS"]) {
       if (original[name] === undefined) delete process.env[name]; else process.env[name] = original[name];
     }
   });
@@ -103,4 +130,15 @@ test("creative click reserves and dispatches once; historical turns and uncertai
   assert.equal(await runtime.recoverCreativeOperation("qa", landingPageId), "uncertain");
   assert.equal(await runtime.createApprovedLandingPage("qa", landingPageId), "stale");
   assert.deepEqual(notices, ["dialogue", "dispatch", "recover"]);
+
+  state = { ...state, generation: null };
+  delete process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
+  assert.equal(await runtime.startCreativeBriefGeneration("qa", landingPageId), "unavailable");
+  assert.equal(reserved, null);
+  process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS = accountId;
+  assert.deepEqual((await Promise.all([
+    runtime.startCreativeBriefGeneration("qa", landingPageId),
+    runtime.startCreativeBriefGeneration("qa", landingPageId),
+  ])).sort(), ["received", "stale"]);
+  assert.deepEqual(notices, ["dialogue", "dispatch", "recover", "dispatch"]);
 });

@@ -25,8 +25,8 @@ const feedback = {
   invalid: "Não foi possível iniciar esta ação.",
 };
 
-export function CreativeConversation({ conversation, saved, account, landingPageId, canEdit, canSend }: {
-  conversation: CreativeView; saved: boolean; account: string; landingPageId: string; canEdit: boolean; canSend: boolean;
+export function CreativeConversation({ conversation, saved, account, landingPageId, canEdit, canSend, brief = false }: {
+  conversation: CreativeView; saved: boolean; account: string; landingPageId: string; canEdit: boolean; canSend: boolean; brief?: boolean;
 }) {
   const router = useRouter();
   const [activeIntent, setActiveIntent] = useState<FormDataEntryValue | null>(null);
@@ -100,10 +100,12 @@ export function CreativeConversation({ conversation, saved, account, landingPage
         </ol>
       )}
       {turning && <LoadingState label="Concluindo operação anterior…" />}
-      {!saved && !showSaving && !acceptanceUnconfirmed && (creating || (pending && activeIntent === "create")) && (
+      {!saved && !showSaving && !acceptanceUnconfirmed && (creating || (pending && activeIntent !== "recover")) && (
         <div className="space-y-2" role="status">
           <LoadingState label={awaitingAcceptance ? "Aguardando confirmação do envio…" : "Criando sua Landing Page…"} />
-          {!awaitingAcceptance && <p className="text-sm text-muted-foreground">O Especialista Criativo está desenvolvendo a página com base no seu nicho.</p>}
+          {!awaitingAcceptance && <p className="text-sm text-muted-foreground">{brief
+            ? "O Especialista Criativo está desenvolvendo a página com as tarefas e o contexto da sua conta."
+            : "O Especialista Criativo está desenvolvendo a página com base no seu nicho."}</p>}
           {generation?.background && <p className="text-sm text-muted-foreground">Você pode sair e voltar depois para acompanhar o resultado.</p>}
         </div>
       )}
@@ -130,12 +132,12 @@ export function CreativeConversation({ conversation, saved, account, landingPage
           <Button type="submit" variant="secondary" disabled={pending} className="min-h-11">{recovery}</Button>
         </form>
       )}
-      {!saved && !turn && !generation && canEdit && (
+      {!saved && !turn && !generation && canEdit && (!brief || canSend) && (
         <form action={dispatch} className="space-y-2">
-          <input type="hidden" name="intent" value="create" />
+          <input type="hidden" name="intent" value={brief ? "start_brief" : "create"} />
           {!canSend && <p className="text-sm text-muted-foreground">O Especialista Criativo está indisponível no momento.</p>}
           <Button type="submit" disabled={!canStart || pending} className="min-h-11">
-            {pending ? "Criando Landing Page…" : "Criar Landing Page"}
+            {pending ? "Criando Landing Page…" : brief ? "Tentar iniciar a geração" : "Criar Landing Page"}
           </Button>
         </form>
       )}

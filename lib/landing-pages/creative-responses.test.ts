@@ -1,20 +1,25 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { creativeCreationRequest, creativeDialogueRequest } from "./creative-responses";
+import { creativeCreationRequest, creativeDialogueRequest, legacyCreativeCreationRequest } from "./creative-responses";
 import { validatePreviewReferences } from "./preview-document";
 
 const niche = "Paisagismo";
 const tasks = "A página apresenta projetos residenciais e convida a pedir um orçamento.";
 const webSearch = { type: "web_search" } as const;
 const imageGeneration = { type: "image_generation", model: "fixture-image", output_format: "png" } as const;
-const creation = creativeCreationRequest({ niche, webSearch, imageGeneration });
+const frozenInput = [{ type: "input_text" as const, text: JSON.stringify({
+  nicho: niche, tarefas: { funnelStage: "top" }, baseDeComunicacao: null,
+}) }];
+const creation = creativeCreationRequest({ webSearch, imageGeneration }, frozenInput);
+const legacy = legacyCreativeCreationRequest({ niche, webSearch, imageGeneration });
 
 const page = {
   name: "Jardins residenciais",
   html: "<!doctype html><html lang='pt-BR'><title>Jardins</title><h1>Jardins</h1></html>",
   files: [],
   images: [],
+  baseImages: [],
   notes: null,
 };
 
@@ -30,14 +35,16 @@ test("preserves the approved prompt texts and supplies only the authorized conte
   const dialogue = creativeDialogueRequest(niche, history);
   const hash = (value: unknown) => createHash("sha256").update(String(value), "utf8").digest("hex");
   assert.equal(hash(dialogue.request.instructions), "6fe4e630fe3720ad58f3b3ed457d9f6152cf7ababf6a506c11e1a0957c82c387");
-  assert.equal(hash(creation.request.instructions), "41838fc05172f42606e5edb6e13fdbb84798daa88ec3b911703953c9b6026369");
+  assert.equal(hash(creation.request.instructions), "1202026a22bf92275d31b467690a9ceaf9adeb11ee0f896f357876a68f572ad8");
+  assert.equal(hash(legacy.request.instructions), "41838fc05172f42606e5edb6e13fdbb84798daa88ec3b911703953c9b6026369");
   assert.equal(dialogue.promptVersion, "d23a-dialogue-v1");
-  assert.equal(creation.promptVersion, "d23a-creation-v2");
+  assert.equal(creation.promptVersion, "d23a-creation-v3");
   assert.deepEqual(dialogue.request.input, [
     { role: "user", content: JSON.stringify({ nicho: niche }) },
     { role: "user", content: tasks },
   ]);
-  assert.deepEqual(JSON.parse(String(creation.request.input)), { nicho: niche });
+  assert.deepEqual(creation.request.input, [{ role: "user", content: frozenInput }]);
+  assert.deepEqual(JSON.parse(String(legacy.request.input)), { nicho: niche });
   assert.equal(dialogue.request.store, false);
   assert.equal(creation.request.store, false);
   assert.deepEqual(creation.request.tools, [webSearch, imageGeneration]);

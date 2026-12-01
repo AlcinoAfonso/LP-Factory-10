@@ -12,11 +12,12 @@ import {
 } from "./creative-dialogue-persistence";
 import { creativeTools, dispatchCreativeBackground, recoverCreativeBackground } from "./creative-background";
 import { creativeOccurrence } from "./creative-background-finance";
-import { creativeBackgroundConfiguration, readCreativeBackground } from "./creative-background-persistence";
+import { claimCreativeBrief, creativeBackgroundConfiguration, readCreativeBackground } from "./creative-background-persistence";
+import { creativeBaseSharingAllowed, prepareCreativeInput } from "./creative-input";
 import { prepareCreativeCreation, prepareCreativeDialogue, saveCreativeDelivery } from "./creative-operations";
-import { creativeCreationPromptVersion, type CreativePage } from "./creative-responses";
+import { creativeCreationPromptVersion, creativeCreationRequest, legacyCreativeCreationPromptVersion, type CreativePage } from "./creative-responses";
 import { creativeWebhookKey } from "./creative-webhook";
-import { readLandingPageDeliveryFiles, readLandingPageVersion, requireAccess } from "./persistence";
+import { readLandingPageCreationBrief, readLandingPageDeliveryFiles, readLandingPageVersion, requireAccess } from "./persistence";
 
 const workload = "landing_page_creative";
 // Matches the maximum invocation duration and the SQL turn expiry.
@@ -34,11 +35,11 @@ export function creativeRecoveryAt(startedAt: string | null) {
   return startedAt === null ? 0 : Date.parse(startedAt) + operationLeaseMs;
 }
 
-async function creativeRuntime(accountId: string, landingPageId: string, conversation: CreativeDialogue) {
+async function creativeRuntime(accountId: string, landingPageId: string, conversation?: Pick<CreativeDialogue, "environment">) {
   const environment = resolveOpenAiWorkloadEnvironment();
   const apiKey = process.env.OPENAI_API_KEY;
   if (process.env.D23_CREATIVE_ENABLED !== "true" || !apiKey?.trim() || environment === "unknown" ||
-    (conversation.environment && conversation.environment !== environment)) return null;
+    (conversation?.environment && conversation.environment !== environment)) return null;
   const resolved = await resolveOpenAiProductWorkload(workload, environment);
   if (!resolved.ok || !resolved.value.imageModel || !isValidResolvedOpenAiProductWorkload(resolved.value)) return null;
   const { economicContext: financialContext, ...occurrence } = creativeOccurrence(accountId, landingPageId, environment);
@@ -48,6 +49,32 @@ async function creativeRuntime(accountId: string, landingPageId: string, convers
 
 export type CreativeActionStatus = "received" | "busy" | "unavailable" | "stale" | "turn_failed" | "generation_failed" |
   "uncertain" | "save_pending" | "saved";
+
+export async function startCreativeBriefGeneration(account: string, landingPageId: string): Promise<CreativeActionStatus> {
+  const { accountId, actorId, client } = await requireAccess(account, true);
+  if (!creativeRequestsEnabled() || !creativeBaseSharingAllowed(accountId)) return "unavailable";
+  const brief = await readLandingPageCreationBrief(client, accountId, landingPageId, actorId);
+  if (!brief) return "unavailable";
+  const runtime = await creativeRuntime(accountId, landingPageId);
+  if (!runtime) return "unavailable";
+  const configuration = creativeBackgroundConfiguration.safeParse({
+    ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
+  });
+  if (!configuration.success) return "unavailable";
+  try {
+    const { snapshot, input } = await prepareCreativeInput(client, accountId, brief);
+    const generationId = crypto.randomUUID();
+    if (!await claimCreativeBrief(client, accountId, landingPageId, actorId, generationId,
+      runtime.environment, configuration.data, snapshot)) return "stale";
+    const run = await readCreativeBackground(client, runtime.environment, { id: generationId, accountId, landingPageId });
+    if (!run?.snapshot || run.state !== "generating") return "stale";
+    const { request } = creativeCreationRequest(creativeTools(configuration.data.imageModel), input);
+    return await dispatchCreativeBackground(client, runtime.apiKey, run, request);
+  } catch {
+    logFailure(landingPageId, "brief_generation_start_failed");
+    return "unavailable";
+  }
+}
 
 export async function sendCreativeMessage(
   account: string, landingPageId: string, messageId: string, message: string,
@@ -84,7 +111,7 @@ export async function createApprovedLandingPage(
   const runtime = await creativeRuntime(accountId, landingPageId, conversation);
   if (!runtime) return "unavailable";
   const configuration = creativeBackgroundConfiguration.safeParse({
-    ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
+    ...runtime.configuration, promptVersion: legacyCreativeCreationPromptVersion,
   });
   if (!configuration.success) return "unavailable";
   const generationId = crypto.randomUUID();

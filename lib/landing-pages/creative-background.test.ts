@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import Module from "node:module";
 import test from "node:test";
+import type { CommunicationBase } from "../communication-base/contracts";
 import type { OpenAiCostExecutionTerminal, OpenAiCostOperationTerminal } from "../openai-costs";
 import type { CreativeBackgroundKey, CreativeBackgroundRun } from "./creative-background-persistence";
 import type { VersionDelivery } from "./persistence";
 import { readCreativeWebhook } from "./creative-webhook";
+import { creativeCreationRequest } from "./creative-responses";
+import { validatePreviewReferences } from "./preview-document";
 
 test("webhook signature covers the original bytes and rejects stale timestamps", () => {
   const key = Buffer.alloc(32, 17);
@@ -27,6 +30,22 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const actorId = "00000000-0000-4000-8000-000000000003";
   const startedAt = new Date(Date.now() - 241_000).toISOString();
   const responseId = "resp_d23_test";
+  const itemId = "00000000-0000-4000-8000-000000000005";
+  const assetPath = `${accountId}/${itemId}/00000000-0000-4000-8000-000000000006.png`;
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xn1sAAAAASUVORK5CYII=", "base64");
+  let currentBase: CommunicationBase = {
+    accountId, version: 4, createdAt: startedAt, updatedAt: startedAt,
+    sections: {
+      offers: { format: "text", origin: "user_confirmed", value: "Oferta original" },
+      audience: { format: "text", origin: "agent_generated", value: "Público original" },
+      visual_identity: { format: "material_items", origin: "user_confirmed", value: [{
+        id: itemId, kind: "image", name: "Logo QA", author: "", context: "Identidade", authorization: "Uso na LP de teste",
+        source: { type: "private", bucket: "communication-base-assets", path: assetPath, mime: "image/png" },
+      }] },
+    },
+  };
+  let baseReads = 0;
+  let imageReads = 0;
   const store = new Map<string, VersionDelivery>();
   const operations = new Map<string, OpenAiCostOperationTerminal>();
   const executions = new Map<string, OpenAiCostExecutionTerminal>();
@@ -44,6 +63,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   let run: CreativeBackgroundRun = {
     id, accountId, landingPageId, environment: "preview", niche: "Paisagismo",
     state: "generating", startedAt, responseId: null, terminal: null, delivery: null, occurrenceClosed: false,
+    snapshot: null,
     approval: { messageId: null, actorId, at: startedAt },
     configuration: {
       model: "gpt-6.2-sol", imageModel: "gpt-image-2.6-sunburst", reasoningEffort: "high",
@@ -69,6 +89,20 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const realLoad = loader._load;
   loader._load = function (name, parent, isMain) {
     if (name === "server-only") return {};
+    if (name === "../communication-base/adapters/communicationBaseAdapter") return {
+      readCommunicationBase: async (scope: string) => {
+        assert.equal(scope, accountId);
+        baseReads++;
+        return { ok: true, value: structuredClone(currentBase) };
+      },
+    };
+    if (name === "../communication-base/adapters/communicationCatalogAdapter") return {
+      readCommunicationDefinitions: async () => ({ ok: true, value: [
+        { key: "offers", label: "Ofertas", stage: 1 },
+        { key: "audience", label: "Público", stage: 2 },
+        { key: "visual_identity", label: "Identidade visual", stage: 3 },
+      ] }),
+    };
     if (name === "../openai-costs/adapters/activeCostTrackingAdapter") return { activeCostTrackingAdapter: recorder };
     if (name === "../openai-costs") return {
       ...realLoad.call(this, name, parent, isMain) as object, openAiCostRecorder: recorder,
@@ -116,7 +150,8 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     return realLoad.call(this, name, parent, isMain);
   };
   const { completeCreativeBackground, dispatchCreativeBackground, recoverCreativeBackground } = await import("./creative-background")
-    .finally(() => { loader._load = realLoad; });
+    .catch((error: unknown) => { loader._load = realLoad; throw error; });
+  const { prepareCreativeInput, selectCreativeImages } = await import("./creative-input").finally(() => { loader._load = realLoad; });
   const client = { from: (table: string) => {
     const filters = new Map<string, string>();
     const query = {
@@ -149,9 +184,19 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     };
     return query;
   },
+  storage: { from: (bucket: string) => {
+    assert.equal(bucket, "communication-base-assets");
+    return { download: async (path: string) => {
+      assert.equal(path, assetPath);
+      imageReads++;
+      return { data: new Blob([Uint8Array.from(png)]), error: null };
+    } };
+  } },
   } as unknown as Parameters<typeof completeCreativeBackground>[0];
   const css = "body { color: blue; }";
   const html = '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><h1>Original</h1></body></html>';
+  let outputHtml = html;
+  let baseImages: string[] | undefined;
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
   globalThis.fetch = async (_url, init) => {
@@ -169,7 +214,8 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
       output: [
         { type: "web_search_call", action: { type: "search" } },
         { type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({
-          name: "LP QA", html, notes: null, images: [], files: [{ path: "style.css", contentType: "text/css", text: css }],
+          name: "LP QA", html: outputHtml, notes: null, images: [], baseImages,
+          files: [{ path: "style.css", contentType: "text/css", text: css }],
         }) }] },
       ],
     });
@@ -248,4 +294,62 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(uploads, priorUploads);
   assert.equal(operations.get(id)?.usage?.totalTokens, 34);
   assert.equal(providerPosts, 1);
+
+  // An independent simulated v3 generation reuses the same transport and finance path.
+  const originalSharing = process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
+  t.after(() => {
+    if (originalSharing === undefined) delete process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
+    else process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS = originalSharing;
+  });
+  const brief = {
+    officialNiche: { description: "Nicho confirmado", revision: "text:4" },
+    tasks: { funnelStage: "middle", promotion: { choice: "new_offer", detail: "Oferta de teste" },
+      audience: { choice: "segment", detail: "Síndicos" }, visitorAction: { choice: "other", detail: "Catálogo" },
+      additionalInstructions: "Orientação de teste" },
+  } as const;
+  delete process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
+  await assert.rejects(prepareCreativeInput(client, accountId, brief), /sharing_unavailable/);
+  assert.equal(baseReads, 0);
+  process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS = accountId;
+  const { input, snapshot } = await prepareCreativeInput(client, accountId, brief);
+  assert.deepEqual(JSON.parse(input[0].text!), {
+    nicho: brief.officialNiche.description, tarefas: brief.tasks, baseDeComunicacao: snapshot.base,
+  });
+  assert.deepEqual(snapshot.base?.sections.map(({ category }) => category), ["business", "intelligence", "materials"]);
+  assert.equal(input[2].type, "input_image");
+  assert.equal(input[2].image_url, "data:image/png;base64," + png.toString("base64"));
+  assert.equal(imageReads, 1);
+  const originalPath = snapshot.images[0].path;
+  assert.throws(() => selectCreativeImages({ files: [], entryFile: "index.html", suggestedName: "QA", notes: null,
+    baseImagePaths: ["assets/base/outra-conta.png"] }, snapshot), /invalid_delivery/);
+  baseImages = [originalPath];
+  outputHtml = html.replace("</body>", `<img alt="Logo original" src="${originalPath}"></body>`);
+  admissions.length = 0;
+  operations.clear();
+  executions.clear();
+  writeDenied = false;
+  run = { ...run, state: "generating", startedAt, terminal: null, responseId: null, delivery: null, occurrenceClosed: false,
+    niche: brief.officialNiche.description, snapshot, configuration: { ...run.configuration, promptVersion: "d23a-creation-v3" } };
+  const request = creativeCreationRequest({
+    webSearch: { type: "web_search" }, imageGeneration: { type: "image_generation" },
+  }, input);
+  assert.equal(await dispatchCreativeBackground(client, "synthetic", run, request.request), "uncertain");
+  assert.deepEqual(submitted?.input, request.request.input);
+  currentBase = { ...currentBase, version: 5, sections: {} };
+  assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
+  assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
+  assert.equal(baseReads, 1);
+  assert.equal(imageReads, 2);
+  assert.equal(store.size, 1);
+  const personalized = store.get(id)!;
+  assert.deepEqual(personalized.tasks, brief.tasks);
+  assert.equal(personalized.nicheDescription, brief.officialNiche.description);
+  assert.deepEqual(personalized.contextSnapshot.communicationBase, snapshot.base);
+  assert.deepEqual(Buffer.from(personalized.files.find((file) => file.path === originalPath)!.data), png);
+  await validatePreviewReferences(personalized.entryFile, personalized.files);
+  assert.deepEqual(admissions, [id]);
+  assert.equal(providerPosts, 2);
+  assert.equal(operations.size, 1);
+  assert.equal(executions.size, 1);
+  assert.equal(run.occurrenceClosed, true);
 });

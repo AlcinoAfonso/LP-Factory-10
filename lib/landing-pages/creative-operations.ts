@@ -1,6 +1,7 @@
 import "server-only";
 
-import { creativeCreationRequest, creativeDialogueRequest, type CreativeMessage, type CreativePage } from "./creative-responses";
+import type { CreativeInputSnapshot } from "./creative-input";
+import { legacyCreativeCreationRequest, creativeDialogueRequest, type CreativeMessage, type CreativePage } from "./creative-responses";
 import { receiveLandingPageDelivery } from "./receive-delivery";
 
 type CreativeApproval = Readonly<{ messageId: string | null; actorId: string; at: string }>;
@@ -12,7 +13,7 @@ export type CreativeConversation = Readonly<{
   approval: CreativeApproval | null;
 }>;
 
-type CreativeTools = Pick<Parameters<typeof creativeCreationRequest>[0], "webSearch" | "imageGeneration">;
+type CreativeTools = Parameters<typeof import("./creative-responses").creativeCreationRequest>[0];
 
 export function prepareCreativeDialogue(conversation: CreativeConversation) {
   return creativeDialogueRequest(conversation.niche, conversation.messages);
@@ -31,21 +32,22 @@ function approvedSynthesis(conversation: CreativeConversation) {
 
 export function prepareCreativeCreation(conversation: CreativeConversation, tools: CreativeTools) {
   approvedSynthesis(conversation);
-  return creativeCreationRequest({ ...tools, niche: conversation.niche });
+  return legacyCreativeCreationRequest({ ...tools, niche: conversation.niche });
 }
 
 // The transport and financial occurrence are supplied only by the validated E21/D10D integration.
 export function saveCreativeDelivery(
   writer: Parameters<typeof receiveLandingPageDelivery>[0], landingPageId: string, versionId: string,
-  conversation: CreativeConversation, page: CreativePage,
+  conversation: CreativeConversation, page: CreativePage, snapshot?: CreativeInputSnapshot | null,
 ) {
   const { approval, text } = approvedSynthesis(conversation);
   return receiveLandingPageDelivery(writer, landingPageId, {
     versionId, suggestedName: page.suggestedName, nicheDescription: conversation.niche,
-    tasks: text === null ? {} : { "Síntese aprovada": text },
+    tasks: snapshot?.brief.tasks ?? (text === null ? {} : { "Síntese aprovada": text }),
     contextSnapshot: {
       ...(approval.messageId === null ? { authorization: "create_click" } : { synthesisMessageId: approval.messageId }),
       approvedBy: approval.actorId, approvedAt: approval.at, notes: page.notes,
+      ...(snapshot ? { officialNiche: snapshot.brief.officialNiche, communicationBase: snapshot.base, media: snapshot.images } : {}),
     },
     origin: "ai_generation", entryFile: page.entryFile, files: page.files,
   });
