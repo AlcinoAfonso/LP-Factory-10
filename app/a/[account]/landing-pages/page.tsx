@@ -3,8 +3,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
-import { readLandingPageManagementList } from "../../../../lib/landing-pages/persistence";
-import { readCreativeEntry } from "../../../../lib/landing-pages/creative-dialogue-persistence";
+import { readLandingPageCreationEntry, readLandingPageManagementList } from "../../../../lib/landing-pages/persistence";
 import { CreateLandingPage } from "./_components/CreateLandingPage";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized, statusLabel } from "./_components/presentation";
 
@@ -38,8 +37,8 @@ export default async function LandingPagesPage({ params, searchParams }: {
   searchParams: Promise<Query>;
 }) {
   const [{ account }, query] = await Promise.all([params, searchParams]);
-  const [entries, creativeEntry] = await readAuthorized(Promise.all([
-    readLandingPageManagementList(account), readCreativeEntry(account),
+  const [entries, creationEntry] = await readAuthorized(Promise.all([
+    readLandingPageManagementList(account), readLandingPageCreationEntry(account),
   ]));
   const href = `/a/${encodeURIComponent(account)}/landing-pages`;
   const states = [...new Set(entries.map((entry) => entry.status))];
@@ -56,7 +55,7 @@ export default async function LandingPagesPage({ params, searchParams }: {
     <ManagementSection>
       <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
         <h1 className="text-2xl font-semibold text-foreground">Landing Pages</h1>
-        <CreateLandingPage account={account} landingPageId={randomUUID()} state={creativeEntry} />
+        <CreateLandingPage account={account} landingPageId={randomUUID()} entry={creationEntry} />
       </div>
 
       {entries.length === 0 ? <EmptyState title="Nenhuma Landing Page ainda" /> : (

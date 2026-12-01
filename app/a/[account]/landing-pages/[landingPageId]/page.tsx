@@ -6,9 +6,11 @@ import { Select } from "@/components/ui/select";
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
 import { readCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
 import { creativeRecoveryAt, creativeRequestsEnabled } from "../../../../../lib/landing-pages/creative-runtime";
+import { audiences, funnelStages, promotions, visitorActions, type LandingPageTasks } from "../../../../../lib/landing-pages/task-definition";
 import { resolveOpenAiWorkloadEnvironment } from "../../../../../lib/openai-workloads";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
 import { CreativeConversation } from "./CreativeConversation";
+import { LandingPageName } from "./LandingPageName";
 import { LandingPagePreview } from "./LandingPagePreview";
 
 export const maxDuration = 300;
@@ -42,6 +44,16 @@ function taskText(value: unknown): string {
   return "";
 }
 
+function definedTasks(tasks: LandingPageTasks) {
+  return [
+    ["Etapa do funil", funnelStages[tasks.funnelStage]],
+    ["Oferta", [promotions[tasks.promotion.choice], "detail" in tasks.promotion && tasks.promotion.detail].filter(Boolean).join("\n")],
+    ["Público-alvo", [audiences[tasks.audience.choice], "detail" in tasks.audience && tasks.audience.detail].filter(Boolean).join("\n")],
+    ["Ação do visitante", [visitorActions[tasks.visitorAction.choice], "detail" in tasks.visitorAction && tasks.visitorAction.detail].filter(Boolean).join("\n")],
+    ["Orientações adicionais", tasks.additionalInstructions],
+  ].filter(([, value]) => value);
+}
+
 export default async function LandingPageDetail({ params, searchParams }: {
   params: Promise<{ account: string; landingPageId: string }>;
   searchParams: Promise<{ versao?: string | string[] }>;
@@ -51,8 +63,8 @@ export default async function LandingPageDetail({ params, searchParams }: {
   const result = await readAuthorized(readLandingPageManagementDetail(account, landingPageId, query.versao));
   if (!result) notFound();
 
-  const { identity, version, versions } = result;
-  const conversation = await readAuthorized(readCreativeDialogue(account, identity.id));
+  const { identity, version, versions, creationBrief, canRename } = result;
+  const conversation = creationBrief ? null : await readAuthorized(readCreativeDialogue(account, identity.id));
   const environment = resolveOpenAiWorkloadEnvironment();
   const listHref = `/a/${encodeURIComponent(account)}/landing-pages`;
   const notes = conversation && version && typeof version.context_snapshot.notes === "string" ? version.context_snapshot.notes : null;
@@ -80,7 +92,8 @@ export default async function LandingPageDetail({ params, searchParams }: {
     <ManagementSection>
       <Link href={listHref} className={`${linkClass} -ml-2 text-sm`}>Voltar para Landing Pages</Link>
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold text-foreground [overflow-wrap:anywhere]">{identity.name ?? (conversation ? "Nova Landing Page" : "LP sem nome")}</h1>
+        <LandingPageName account={account} landingPageId={identity.id} name={identity.name}
+          fallback={conversation ? "Nova Landing Page" : "LP sem nome"} canRename={canRename} />
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <LandingPageStatus status={identity.status} />
           {version ? <span>Versão {version.version_number}{conversation ? " salva" : ""}</span> : <span>Criada em <LandingPageDate timestamp={identity.created_at} /></span>}
@@ -131,7 +144,24 @@ export default async function LandingPageDetail({ params, searchParams }: {
             </details>
           )}
         </>
-      ) : conversationProps ? <CreativeConversation {...conversationProps} saved={false} /> : <EmptyState title="Nenhuma versão salva" />}
+      ) : conversationProps ? <CreativeConversation {...conversationProps} saved={false} /> : creationBrief ? (
+        <>
+          <EmptyState title="Nenhuma versão salva" description="As tarefas foram salvas. A criação da página ainda não foi iniciada." />
+          <details className="rounded-md border border-border">
+            <summary className="min-h-11 cursor-pointer px-3 py-2.5 font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:px-4">
+              Tarefas definidas
+            </summary>
+            <dl className="grid gap-x-6 gap-y-3 px-3 pb-3 text-sm sm:grid-cols-2 sm:px-4">
+              {definedTasks(creationBrief.tasks).map(([label, value]) => (
+                <div key={label}>
+                  <dt className="font-medium">{label}</dt>
+                  <dd className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </>
+      ) : <EmptyState title="Nenhuma versão salva" />}
     </ManagementSection>
   );
 }

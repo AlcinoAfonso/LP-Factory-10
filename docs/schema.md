@@ -1211,7 +1211,7 @@
 
 1.40 account_landing_page_records — D23, Etapa 1
 1.40.1 Identidade e versões
-- Uma linha de identidade usa `id = landing_page_id`, `version_number` nulo, estado inicial `draft` e nome operacional preenchido na primeira entrega. Versões têm UUID próprio, número positivo e conteúdo imutável. Autor e data da última edição salva vêm da versão de maior número.
+- Uma linha de identidade usa `id = landing_page_id`, `version_number` nulo e estado inicial `draft`. A primeira entrega preenche o nome gerencial se ainda estiver vazio. Versões têm UUID próprio, número positivo e conteúdo imutável. Autor e data da última edição de conteúdo vêm da versão de maior número.
 - A chave gerada `identity_id` existe somente nas linhas de identidade. A FK para `(account_id, identity_id)` na mesma tabela restringe cada versão à identidade da mesma conta. A unicidade cobre `(account_id, landing_page_id, version_number)`.
 - Cada versão preserva nome sugerido, nicho textual histórico, tarefas e contexto como objetos JSON, origem, entrada HTML, caminhos relativos dos arquivos, autor e data. A guarda vigente de redefinição de nicho continua consultando `account_landing_pages` (1.13.5–1.13.6).
 
@@ -1222,6 +1222,11 @@
 1.40.3 Storage
 - O bucket privado `landing-page-version-files` usa `<conta>/<lp>/<versão>/<caminho relativo>`. O RLS de Storage bloqueia o acesso direto de anon e authenticated na ausência de policy que conceda acesso ao bucket. O adapter grava com upsert desabilitado e só reutiliza um objeto existente com conteúdo e tipo iguais. Leituras conferem a versão da conta e seu manifesto. Arquivos de um salvamento interrompido podem ficar no prefixo privado e são reutilizáveis em retry idêntico.
 - Migration `supabase/migrations/20261129130700_d23_landing_page_persistence.sql`. Aplicação hospedada segue o fluxo pós-merge de Platform Config 2.3.
+
+1.40.4 Alternativa C — definição das tarefas e nome gerencial
+- A coluna `creation_brief` fica na identidade e contém `tasks` e `officialNiche` com descrição e revisão registradas na confirmação. As tarefas guardam as escolhas, complementos aplicáveis e orientações adicionais. A identidade da jornada anterior conserva a coluna nula.
+- `create_account_landing_page_brief_v1` grava nome, briefing e autoria em conjunto, com reenvio idêntico pelo mesmo UUID. `rename_account_landing_page_v1` altera o nome na identidade e registra autoria e data em `audit_logs` no evento `landing_page_renamed`. As duas RPCs seguem os controles de 1.40.2. A renomeação preserva o briefing, as versões e os arquivos.
+- Migration `supabase/migrations/20261201184647_d23_landing_page_task_definition.sql`. As mutações de criação e renomeação dependem da aplicação oficial. A gestão preserva a leitura das LPs anteriores enquanto a migration está pendente.
 
 2. Views
 
