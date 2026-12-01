@@ -121,7 +121,7 @@ assert.deepEqual(valuePropositionPrompt.schema.properties.sections.properties.va
   AGENT_BASE_VALUE_PROPOSITION_SECTION_SCHEMA, "the section has its own Structured Outputs contract");
 assert.equal(Reflect.get(stageTwoSchema(["value_proposition"]).properties.sections.properties.value_proposition.properties.value,
   "description"), undefined, "other flows keep the shared schema unchanged");
-assert.match(AGENT_BASE_PROMPT, /O salvamento e a revisão do conteúdo gerado são controlados pela aplicação/);
+assert.match(AGENT_BASE_PROMPT, /O salvamento e a revisão são controlados pela aplicação conforme o fluxo autorizado/);
 assert.equal(parseAgentBasePilotResponse({ output_text: JSON.stringify({
   sections: { value_proposition: { value: "Valor específico para os compradores.", basis: "strategic_hypothesis" } },
 }) }, "value_proposition").ok, true);
