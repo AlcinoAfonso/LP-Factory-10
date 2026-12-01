@@ -41,7 +41,7 @@ test("uses only approved creative context and sends the original delivery to Sta
 
   const creation = operations.prepareCreativeCreation(conversation, tools);
   assert.deepEqual(JSON.parse(String(creation.request.input)), { nicho: "Paisagismo" });
-  assert.equal(creation.promptVersion, "d23a-creation-v2");
+  assert.equal(creation.promptVersion, "d23a-creation-v3");
   const page = {
     suggestedName: "Lançamento", entryFile: "index.html",
     files: [{ path: "index.html", contentType: "text/html", data: new TextEncoder().encode("<h1>Original</h1>") }],
