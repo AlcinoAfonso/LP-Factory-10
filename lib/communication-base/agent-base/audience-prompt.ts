@@ -1,6 +1,6 @@
 // D14F — Prompt especializado 3.2 (Público e contexto), aprovado para integração futura.
 // Não altera a geração nem os testes experimentais existentes.
-export const AGENT_BASE_AUDIENCE_PROMPT_VERSION = "d14f_agent_base_audience_32_v2" as const;
+export const AGENT_BASE_AUDIENCE_PROMPT_VERSION = "d14f_agent_base_audience_32_v3" as const;
 
 export const AGENT_BASE_AUDIENCE_PROMPT = `# Prompt especializado — 3.2 Público e contexto
 
@@ -10,7 +10,7 @@ export const AGENT_BASE_AUDIENCE_PROMPT = `# Prompt especializado — 3.2 Públi
 
 ## 2. Fontes e pesquisa
 
-- Siga o Prompt Base. Distinga públicos informados pelo negócio de segmentos hipotéticos.
+- Distinga públicos informados pelo negócio de segmentos hipotéticos.
 
 ## 3. Elaboração
 
