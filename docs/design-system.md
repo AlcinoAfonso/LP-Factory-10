@@ -6,7 +6,7 @@ Este documento define o contrato visual vigente do produto, com foco em componen
 ## Residência e fundamentos visuais
 - Este documento é a fonte canônica de identidade visual, tipografia, tokens, componentes, estados e superfícies do produto.
 - A Base Técnica deve apenas referenciar este contrato quando uma regra visual afetar uma implementação; não deve reproduzir inventários ou valores visuais.
-- O cabeçalho da entrada `/a/home` e do Account Dashboard usa o logotipo LP Factory de `public/images/brand/`. Na entrada pública, o fundo e a variante transparente do logotipo acompanham a preferência de tema do dispositivo.
+- O cabeçalho da entrada `/a/home` e do Account Dashboard usa o logotipo LP Factory de `public/images/brand/`. Na entrada pública, o fundo acompanha a preferência de tema do dispositivo. No tema claro, as letras do logotipo se ajustam ao fundo apresentado, inclusive quando o navegador o escurece por conta própria.
 - A tipografia oficial da UI do dashboard é Inter via `next/font/google`, aplicada globalmente em `app/layout.tsx`; a configuração exata permanece canônica no código.
 - Os tokens LP Factory estendem o padrão shadcn sem substituir seus tokens-base; nomes, valores, `content` e sombras permanecem canônicos em `tailwind.config.ts`.
 - O remapeamento semântico de `primary`, `ring`, `border` e `accent` permanece contido em `app/globals.css`, sem redesign amplo das superfícies-base.
