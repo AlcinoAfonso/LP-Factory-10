@@ -1,5 +1,5 @@
 // D14F — Prompt e contrato de saída especializados da seção 3.4 (Proposta de valor).
-export const AGENT_BASE_VALUE_PROPOSITION_PROMPT_VERSION = "d14f_agent_base_value_proposition_34_v2" as const;
+export const AGENT_BASE_VALUE_PROPOSITION_PROMPT_VERSION = "d14f_agent_base_value_proposition_34_v3" as const;
 
 export const AGENT_BASE_VALUE_PROPOSITION_PROMPT = `# Prompt especializado — 3.4 Proposta de valor
 
@@ -9,7 +9,7 @@ export const AGENT_BASE_VALUE_PROPOSITION_PROMPT = `# Prompt especializado — 3
 
 ## 2. Fontes e pesquisa
 
-- Siga o Prompt Base; aproveite as seções 3.2 e 3.3 e as evidências de mercado.
+- Aproveite as seções 3.2 e 3.3 e as evidências de mercado.
 
 ## 3. Elaboração
 
