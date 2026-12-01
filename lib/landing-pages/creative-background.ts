@@ -285,7 +285,13 @@ async function settleCreativeBackground(
   }
   if (current.occurrenceClosed) return true;
   const occurrence = creativeOccurrence(run.accountId, run.landingPageId, run.environment);
-  if (!await closeOpenAiCostOccurrence(occurrence)) return false;
+  if (!await closeOpenAiCostOccurrence(occurrence)) {
+    // The recorder's deadline can expire even when the idempotent RPC commits.
+    const { data, error } = await client.from("openai_cost_occurrence_lifecycle").select("closed_at")
+      .eq("occurrence_id", occurrence.occurrenceId).eq("product_type", "landing_page")
+      .eq("product_instance_id", run.landingPageId).eq("action_kind", "landing_page_create").maybeSingle();
+    if (error || typeof data?.closed_at !== "string" || !Number.isFinite(Date.parse(data.closed_at))) return false;
+  }
   if (await updateCreativeBackground(client, current, { creative_occurrence_closed: true })) return true;
   return (await scopedRun(client, current))?.occurrenceClosed === true;
 }

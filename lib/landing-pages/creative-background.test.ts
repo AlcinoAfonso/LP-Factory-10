@@ -32,6 +32,9 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const executions = new Map<string, OpenAiCostExecutionTerminal>();
   const admissions: string[] = [];
   let closed = 0;
+  let closureReceipt = true;
+  let ledgerClosedAt: string | null = null;
+  let closureOccurrenceId: string | undefined;
   let uploads = 0;
   let providerReads = 0;
   let providerPosts = 0;
@@ -69,7 +72,11 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     if (name === "../openai-costs/adapters/activeCostTrackingAdapter") return { activeCostTrackingAdapter: recorder };
     if (name === "../openai-costs") return {
       ...realLoad.call(this, name, parent, isMain) as object, openAiCostRecorder: recorder,
-      closeOpenAiCostOccurrence: async () => { closed = 1; return true; },
+      closeOpenAiCostOccurrence: async ({ occurrenceId }: { occurrenceId: string }) => {
+        closureOccurrenceId = occurrenceId;
+        if (closureReceipt) closed = 1;
+        return closureReceipt;
+      },
     };
     if (name === "./creative-background-persistence") return {
       readCreativeBackground: async (_client: unknown, environment: string, key: CreativeBackgroundKey) => {
@@ -129,6 +136,13 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
         if (table === "v_account_commercial_entitlement_effective") {
           assert.equal(filters.get("account_id"), accountId);
           return { data: { is_commercially_eligible: true }, error: null };
+        }
+        if (table === "openai_cost_occurrence_lifecycle") {
+          assert.deepEqual(Object.fromEntries(filters), {
+            occurrence_id: closureOccurrenceId, product_type: "landing_page",
+            product_instance_id: landingPageId, action_kind: "landing_page_create",
+          });
+          return { data: { closed_at: ledgerClosedAt }, error: null };
         }
         return { data: admissions.includes(id) ? { id } : null, error: null };
       },
@@ -199,6 +213,21 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const reads = providerReads;
   assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
   assert.equal(providerReads, reads);
+
+  // An unconfirmed RPC alone cannot mark the occurrence closed. A durable
+  // closure for the same identity can confirm it without contacting OpenAI.
+  run = { ...run, occurrenceClosed: false };
+  closureReceipt = false;
+  assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), false);
+  assert.equal(run.occurrenceClosed, false);
+  ledgerClosedAt = new Date().toISOString();
+  assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
+  assert.equal(run.occurrenceClosed, true);
+  assert.equal(providerReads, reads);
+  assert.equal(providerPosts, 1);
+  assert.equal(store.size, 1);
+  assert.equal(operations.size, 1);
+  closureReceipt = true;
 
   // A concurrent callback may discover revocation just after another one saved the version.
   writeDenied = true;
