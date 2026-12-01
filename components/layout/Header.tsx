@@ -1,6 +1,7 @@
 'use client';
 
 import { useAccessContext } from '@/providers/AccessProvider';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import UserMenu from '@/components/layout/UserMenu';
@@ -59,10 +60,15 @@ function BrandWordmark({ account = false }: { account?: boolean }) {
       href="/a/home"
       aria-label="Ir para início"
       className={account
-        ? 'inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+        ? 'inline-flex min-h-11 items-center rounded-md px-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
         : 'inline-flex items-center rounded-md border border-brand-600/20 bg-brand-50 px-2.5 py-1 text-sm font-semibold tracking-wide text-brand-700 transition-colors hover:border-brand-600/35 hover:bg-brand-50/70'}
     >
-      LP Factory
+      {account ? (
+        <>
+          <Image src="/images/brand/lp-factory-light.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="h-auto w-[5.75rem] dark:hidden" />
+          <Image src="/images/brand/lp-factory-dark.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="hidden h-auto w-[5.75rem] dark:block" />
+        </>
+      ) : 'LP Factory'}
     </Link>
   );
 }
