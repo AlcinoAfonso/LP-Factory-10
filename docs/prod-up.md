@@ -174,6 +174,7 @@ Aplicar às experiências generativas do Google os mesmos fundamentos de SEO: es
 1. Priorizar conteúdo original, específico e sustentado pelas pesquisas do taxon.
 2. Não criar `llms.txt`, schema especial ou gating apenas para alegar otimização para IA.
 3. Medir visibilidade generativa somente quando o relatório oficial estiver disponível, conforme `prod#20`.
+4. Em recorte aprovado de publicação, decidir separadamente se a LP deve aparecer na busca, integrar as respostas generativas da busca e ter seu conteúdo usado em outros produtos generativos do Google. A documentação de 24/11 distingue `noindex`, o controle de IA generativa do Search Console e `Google-Extended`. Fonte [controles de uso de conteúdo](https://developers.google.com/search/docs/fundamentals/gen-ai-controls).
 
 ### Fonte Oficial
 
@@ -861,6 +862,7 @@ Catalogado em 2026-10-27
 - O Google recomenda distinguir conteúdo destinado à descoberta pública de páginas criadas apenas para compartilhamento ou utilidade. Pode reduzir spam e indexação indesejada de resultados gerados por usuários.
 - Horizonte indefinido. No próximo recorte aprovado de publicação, decidir a intenção de cada tipo de página e comparar controles existentes, com custo incremental zero.
 - Preservar LPs destinadas a SEO; não aplicar `noindex` indiscriminadamente, criar moderação/monitor ou mudar rotas nesta rodada. Controle de indexação não substitui autorização para conteúdo privado.
+- Quando uma LP pública for retirada definitivamente, retornar `404` ou `410` se não houver substituta equivalente e retirar a URL do sitemap, quando listada. A orientação de 25/11 explica o tratamento de URLs removidas. Fonte [Google Search — erros de rastreamento](https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors).
 - Fonte: [Google Search — prevenção de abuso, atualizado em 26/10/2026](https://developers.google.com/search/docs/monitor-debug/prevent-abuse).
 
 ---
