@@ -9,19 +9,13 @@ Quando considerar suficientes as informações, apresente uma síntese das taref
 
 const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
 
+Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão.
 
+A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore amplamente seu conhecimento paramétrico e sua criatividade.
 
-Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional e responsiva, orientada à conversão.
-
-
-
-A partir exclusivamente do nicho informado, explore amplamente seu conhecimento paramétrico e sua criatividade. Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
-
-
+Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
 
 Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
-
-
 
 Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
@@ -75,7 +69,7 @@ export function creativeDialogueRequest(
   };
 }
 
-export const creativeCreationPromptVersion = "d23a-creation-v2";
+export const creativeCreationPromptVersion = "d23a-creation-v3";
 
 export function creativeCreationRequest(input: Readonly<{
   niche: string;
