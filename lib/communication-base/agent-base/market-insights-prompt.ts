@@ -1,7 +1,7 @@
 // D14F — Prompt especializado 3.3 (Dores, desejos, crenças e objeções), aprovado para integração futura.
 // Não altera a geração nem os testes experimentais existentes.
 import { COMMUNICATION_ITEMS_MAX } from "../policy";
-export const AGENT_BASE_MARKET_INSIGHTS_PROMPT_VERSION = "d14f_agent_base_market_insights_33_v2" as const;
+export const AGENT_BASE_MARKET_INSIGHTS_PROMPT_VERSION = "d14f_agent_base_market_insights_33_v3" as const;
 
 export const AGENT_BASE_MARKET_INSIGHTS_PROMPT = `# Prompt especializado — 3.3 Dores, desejos, crenças e objeções
 
@@ -11,7 +11,7 @@ export const AGENT_BASE_MARKET_INSIGHTS_PROMPT = `# Prompt especializado — 3.3
 
 ## 2. Fontes e pesquisa
 
-- Considere especialmente os públicos identificados na seção 3.2, seguindo as orientações do Prompt Base.
+- Considere especialmente os públicos identificados na seção 3.2.
 
 ## 3. Elaboração
 
