@@ -68,6 +68,8 @@ export default async function LandingPageDetail({ params, searchParams }: {
       generation: conversation.generation && {
         state: conversation.generation.state, retryAt: creativeRecoveryAt(conversation.generation.startedAt),
         hasDelivery: conversation.generation.delivery !== null, occurrenceClosed: conversation.generation.occurrenceClosed,
+        background: conversation.generation.background === true,
+        canQueryProvider: Boolean(conversation.generation.responseId),
       },
     },
   };

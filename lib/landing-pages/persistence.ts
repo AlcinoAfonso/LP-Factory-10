@@ -89,6 +89,26 @@ export async function requireAccess(accountSubdomain: string, write: boolean) {
   return { accountId: account.id, actorId, role: member.role, client: createServiceClient() };
 }
 
+type LandingPageWriteAuthority = Pick<Awaited<ReturnType<typeof requireAccess>>, "accountId" | "actorId" | "client">;
+
+// Only for the owner of an already reserved server-side operation. No session is minted.
+export async function authorizeReservedLandingPageWrite(
+  accountId: string, actorId: string, client: LandingPageWriteAuthority["client"],
+): Promise<LandingPageWriteAuthority> {
+  const [account, member, entitlement] = await Promise.all([
+    client.from("accounts").select("id").eq("id", accountId).eq("status", "active").maybeSingle(),
+    client.from("account_users").select("user_id").eq("account_id", accountId).eq("user_id", actorId)
+      .eq("status", "active").in("role", ["owner", "admin", "editor"]).maybeSingle(),
+    client.from("v_account_commercial_entitlement_effective").select("is_commercially_eligible")
+      .eq("account_id", accountId).maybeSingle(),
+  ]);
+  if (account.error || member.error || entitlement.error) throw new Error("landing_page_entitlement_unavailable");
+  if (!account.data || !member.data || entitlement.data?.is_commercially_eligible !== true) {
+    throw new Error("landing_page_access_denied");
+  }
+  return { accountId, actorId, client };
+}
+
 export async function createLandingPageIdentity(accountSubdomain: string, landingPageId: string) {
   const id = normalizeId(landingPageId);
   const { accountId, actorId, client } = await requireAccess(accountSubdomain, true);
@@ -219,14 +239,21 @@ export async function readLandingPageVersion(accountSubdomain: string, landingPa
   return loadVersion(client, accountId, normalizeId(landingPageId), normalizeId(versionId));
 }
 
+export async function hasReservedLandingPageVersion(
+  client: LandingPageWriteAuthority["client"], accountId: string, landingPageId: string, versionId: string, actorId: string,
+) {
+  const version = await loadVersion(client, accountId, normalizeId(landingPageId), normalizeId(versionId));
+  return version?.created_by === actorId;
+}
+
 // Only recovery of a server-recorded delivery can request originals before a version is visible.
 export async function readLandingPageDeliveryFiles(
-  accountSubdomain: string, landingPageId: string, versionId: string,
+  writer: string | LandingPageWriteAuthority, landingPageId: string, versionId: string,
   manifest: readonly Pick<LandingPageFile, "path" | "contentType">[],
 ): Promise<readonly LandingPageFile[] | null> {
   const id = normalizeId(landingPageId);
   const version = normalizeId(versionId);
-  const { accountId, client } = await requireAccess(accountSubdomain, true);
+  const { accountId, client } = typeof writer === "string" ? await requireAccess(writer, true) : writer;
   const storage = client.storage.from(BUCKET);
   const files: LandingPageFile[] = [];
   for (const { path, contentType } of manifest) {
@@ -275,7 +302,7 @@ export async function readLandingPageFile(
 }
 
 export async function saveLandingPageVersion(
-  accountSubdomain: string, landingPageId: string, delivery: VersionDelivery,
+  writer: string | LandingPageWriteAuthority, landingPageId: string, delivery: VersionDelivery,
 ) {
   const id = normalizeId(landingPageId);
   const versionId = normalizeId(delivery.versionId);
@@ -289,7 +316,7 @@ export async function saveLandingPageVersion(
     throw new Error("landing_page_invalid_delivery");
   }
 
-  const { accountId, actorId, client } = await requireAccess(accountSubdomain, true);
+  const { accountId, actorId, client } = typeof writer === "string" ? await requireAccess(writer, true) : writer;
   const { data: identity, error: identityError } = await client.from(TABLE)
     .select("id")
     .eq("account_id", accountId)
@@ -336,6 +363,9 @@ export async function saveLandingPageVersion(
     p_entry_file: delivery.entryFile,
     p_files: paths,
   });
+  if (error?.code === "42501" && error.message === "landing_page_access_denied") {
+    throw new Error("landing_page_access_denied");
+  }
   if (error || typeof data !== "number") throw new Error("landing_page_save_failed");
   return { id: versionId, versionNumber: data };
 }

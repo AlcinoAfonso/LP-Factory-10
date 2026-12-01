@@ -1,15 +1,21 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { closeOpenAiCostOccurrence, landingPageCostContext } from "../openai-costs";
+import { closeOpenAiCostOccurrence } from "../openai-costs";
 import { requestOpenAiResponses } from "../openai-responses/openAiResponsesAdapter";
-import { resolveOpenAiProductWorkload, resolveOpenAiWorkloadEnvironment } from "../openai-workloads";
 import {
-  approveCreativeTasks, changeCreativeGeneration, claimCreativeTurn, claimDirectCreativeGeneration, completeCreativeTurn, failCreativeTurn,
+  isValidResolvedOpenAiProductWorkload, resolveOpenAiProductWorkload, resolveOpenAiWorkloadEnvironment,
+} from "../openai-workloads";
+import {
+  changeCreativeGeneration, claimCreativeBackground, claimCreativeTurn, completeCreativeTurn, failCreativeTurn,
   readCreativeDialogue, type CreativeDialogue, type CreativeGeneration,
 } from "./creative-dialogue-persistence";
+import { creativeTools, dispatchCreativeBackground, recoverCreativeBackground } from "./creative-background";
+import { creativeOccurrence } from "./creative-background-finance";
+import { creativeBackgroundConfiguration, readCreativeBackground } from "./creative-background-persistence";
 import { prepareCreativeCreation, prepareCreativeDialogue, saveCreativeDelivery } from "./creative-operations";
-import type { CreativePage } from "./creative-responses";
+import { creativeCreationPromptVersion, type CreativePage } from "./creative-responses";
+import { creativeWebhookKey } from "./creative-webhook";
 import { readLandingPageDeliveryFiles, readLandingPageVersion, requireAccess } from "./persistence";
 
 const workload = "landing_page_creative";
@@ -17,7 +23,7 @@ const workload = "landing_page_creative";
 const operationLeaseMs = 300_000;
 
 export function creativeRequestsEnabled() {
-  return process.env.D23_CREATIVE_ENABLED === "true";
+  return process.env.D23_CREATIVE_ENABLED === "true" && Boolean(creativeWebhookKey());
 }
 
 export function creativeOperationExpired(startedAt: string | null) {
@@ -31,20 +37,13 @@ export function creativeRecoveryAt(startedAt: string | null) {
 async function creativeRuntime(accountId: string, landingPageId: string, conversation: CreativeDialogue) {
   const environment = resolveOpenAiWorkloadEnvironment();
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!creativeRequestsEnabled() || !apiKey?.trim() || environment === "unknown" ||
+  if (process.env.D23_CREATIVE_ENABLED !== "true" || !apiKey?.trim() || environment === "unknown" ||
     (conversation.environment && conversation.environment !== environment)) return null;
   const resolved = await resolveOpenAiProductWorkload(workload, environment);
-  if (!resolved.ok || !resolved.value.imageModel) return null;
-  return { ...creativeOccurrence(accountId, landingPageId, environment), apiKey, configuration: resolved.value,
+  if (!resolved.ok || !resolved.value.imageModel || !isValidResolvedOpenAiProductWorkload(resolved.value)) return null;
+  const { economicContext: financialContext, ...occurrence } = creativeOccurrence(accountId, landingPageId, environment);
+  return { ...occurrence, financialContext, apiKey: apiKey.trim(), configuration: resolved.value,
     imageModel: resolved.value.imageModel, expectedWorkload: workload } as const;
-}
-
-function creativeOccurrence(accountId: string, landingPageId: string, environment: NonNullable<CreativeDialogue["environment"]>) {
-  const hex = createHash("sha256").update(JSON.stringify(["d23-creative", accountId, landingPageId, environment])).digest("hex");
-  return {
-    occurrenceId: [hex.slice(0, 8), hex.slice(8, 12), "8" + hex.slice(13, 16), "8" + hex.slice(17, 20), hex.slice(20, 32)].join("-"),
-    environment, financialContext: landingPageCostContext(accountId, landingPageId), executionOrigin: "runtime",
-  } as const;
 }
 
 export type CreativeActionStatus = "received" | "busy" | "unavailable" | "stale" | "turn_failed" | "generation_failed" |
@@ -78,60 +77,53 @@ export async function sendCreativeMessage(
 export async function createApprovedLandingPage(
   account: string, landingPageId: string, synthesisId?: string,
 ): Promise<CreativeActionStatus> {
-  const { accountId } = await requireAccess(account, true);
+  const { accountId, client } = await requireAccess(account, true);
+  if (!creativeRequestsEnabled()) return "unavailable";
   const conversation = await readCreativeDialogue(account, landingPageId);
   if (!conversation) return "unavailable";
   const runtime = await creativeRuntime(accountId, landingPageId, conversation);
   if (!runtime) return "unavailable";
-  const generationId = crypto.randomUUID();
-  const claimed = synthesisId === undefined
-    ? await claimDirectCreativeGeneration(account, landingPageId, generationId, runtime.environment)
-    : await approveCreativeTasks(account, landingPageId, synthesisId, generationId, runtime.environment);
-  if (!claimed) return "stale";
-  const approved = await readCreativeDialogue(account, landingPageId);
-  const generation = approved?.generation;
-  if (!approved?.canEdit || !generation || generation.id !== generationId || generation.state !== "generating") return "stale";
-
-  // A reserved generation is never dispatched again. Only a known pre-transport rejection permits a new reservation.
-  const result = await requestOpenAiResponses({
-    ...runtime, ...prepareCreativeCreation(approved, {
-      webSearch: { type: "web_search" },
-      imageGeneration: { type: "image_generation", model: runtime.imageModel, output_format: "png" },
-    }),
-    requestId: generation.id, timeoutMs: 210_000,
+  const configuration = creativeBackgroundConfiguration.safeParse({
+    ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
   });
-  if (!result.ok) {
-    if (result.kind === "configuration_invalid" &&
-      await changeCreativeGeneration(account, landingPageId, generation, null)) return "unavailable";
-    const rejected = result.kind === "http_error" &&
-      /^openai_http_(400|401|403|404|413|422|429)$/.test(result.reason);
-    const definitive = result.kind === "refusal" || result.kind === "provider_error" ||
-      rejected || (result.kind === "invalid_response" && result.reason === "creative_response_invalid");
-    const state = definitive ? "failed" : "uncertain";
-    await finishCreativeGeneration(account, accountId, landingPageId, approved, generation, state);
-    return definitive ? "generation_failed" : "uncertain";
-  }
-
-  const page = result.value;
-  const saving: CreativeGeneration = {
-    ...generation, state: "saving", delivery: {
-      suggestedName: page.suggestedName, entryFile: page.entryFile, notes: page.notes,
-      files: page.files.map(({ path, contentType, data }) => ({ path, contentType, digest: digestFile(data) })),
-    },
-  };
-  if (!await changeCreativeGeneration(account, landingPageId, generation, saving)) return "busy";
-  return saveDelivery(account, accountId, landingPageId, approved, saving, page);
+  if (!configuration.success) return "unavailable";
+  const generationId = crypto.randomUUID();
+  const claimed = await claimCreativeBackground(
+    account, landingPageId, generationId, runtime.environment, synthesisId ?? null, configuration.data,
+  );
+  if (!claimed) return "stale";
+  const [run, approved] = await Promise.all([
+    readCreativeBackground(client, runtime.environment, { id: generationId, accountId, landingPageId }),
+    readCreativeDialogue(account, landingPageId),
+  ]);
+  if (!run || !approved?.canEdit || approved.generation?.id !== run.id || run.state !== "generating") return "stale";
+  const { request } = prepareCreativeCreation(approved, creativeTools(configuration.data.imageModel));
+  return dispatchCreativeBackground(client, runtime.apiKey, run, request);
 }
 
 export async function recoverCreativeOperation(account: string, landingPageId: string): Promise<CreativeActionStatus> {
-  const { accountId } = await requireAccess(account, true);
+  const { accountId, client } = await requireAccess(account, true);
   const conversation = await readCreativeDialogue(account, landingPageId);
-  if (!conversation || (conversation.environment &&
-    conversation.environment !== resolveOpenAiWorkloadEnvironment())) return "unavailable";
+  const environment = resolveOpenAiWorkloadEnvironment();
+  if (!conversation || environment === "unknown" ||
+    (conversation.environment && conversation.environment !== environment)) return "unavailable";
   if (conversation.pending &&
     await failCreativeTurn(account, landingPageId, conversation.pending.id, true)) return "turn_failed";
   const generation = conversation.generation;
   if (!generation) return "busy";
+  if (generation.background) {
+    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    const run = await readCreativeBackground(client, environment, { id: generation.id, accountId, landingPageId });
+    if (!run) return "unavailable";
+    if (!run.occurrenceClosed) {
+      await recoverCreativeBackground(client, apiKey, run, creativeOperationExpired(run.startedAt));
+    }
+    const latest = await readCreativeDialogue(account, landingPageId);
+    if (latest?.generation?.state === "saved") return "saved";
+    if (latest?.generation?.state === "failed") return "generation_failed";
+    if (latest?.generation?.state === "saving") return "save_pending";
+    return latest?.generation?.state === "uncertain" ? "uncertain" : "busy";
+  }
   if (generation.state === "saved" || generation.state === "failed") {
     await closeCreativeOccurrence(account, accountId, landingPageId, conversation, generation);
     return generation.state === "saved" ? "saved" : "generation_failed";
@@ -198,8 +190,7 @@ async function closeCreativeOccurrence(
   account: string, accountId: string, landingPageId: string, conversation: CreativeDialogue, generation: CreativeGeneration,
 ) {
   if (generation.occurrenceClosed || !conversation.environment) return;
-  const { financialContext: economicContext, ...scope } = creativeOccurrence(accountId, landingPageId, conversation.environment);
-  if (await closeOpenAiCostOccurrence({ ...scope, economicContext })) {
+  if (await closeOpenAiCostOccurrence(creativeOccurrence(accountId, landingPageId, conversation.environment))) {
     await changeCreativeGeneration(account, landingPageId, generation, { ...generation, occurrenceClosed: true });
   } else {
     logFailure(landingPageId, "occurrence_close_pending");

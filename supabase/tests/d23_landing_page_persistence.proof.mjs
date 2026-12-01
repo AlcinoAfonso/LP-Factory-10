@@ -324,6 +324,40 @@ try {
   assert.equal(await claimDirect(account, directId, editor, secondAttempt), false);
   assert.deepEqual(await legacyMessages(), before);
   console.log("D23 Etapa 4: PostgreSQL 17 verified scoped dispatch, expiry, historical approvals and direct niche-only generation without dialogue or duplicate dispatch.");
+
+  await db.exec("reset role");
+  await db.exec(readMigration("20261130144500_d23_creative_background.sql"));
+  const [backgroundId, backgroundAttempt, backgroundOtherId, backgroundOtherAttempt] =
+    Array.from({ length: 4 }, (_, index) => id(index + 60));
+  const config = { model: "gpt-6.2-sol", serviceTier: "default", promptVersion: "d23a-creation-v2" };
+  const claimBackground = (tenant, lp, actor, attempt, configuration = config) => scalar(
+    "select public.claim_landing_page_creative_background_v1($1,$2,$3,null,$4,'preview',$5)",
+    [tenant, lp, actor, attempt, configuration],
+  );
+  assert.equal(await scalar("select creative_generation_state from public.account_dialogues where id=$1", [directId]), "uncertain");
+  assert.equal(await scalar("select count(*) from public.account_dialogues where creative_background_configuration is not null"), 0);
+  for (const role of ["anon", "authenticated", "ai_readonly", "readonly"]) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(claimBackground(account, backgroundId, editor, backgroundAttempt), /permission denied/);
+    await db.exec("reset role");
+  }
+  await db.exec("set role service_role");
+  await openCreative(account, backgroundId, editor);
+  await openCreative(otherAccount, backgroundOtherId, outsider);
+  await assert.rejects(claimBackground(account, backgroundId, editor, backgroundAttempt, null), /background_configuration_invalid/);
+  await assert.rejects(claimBackground(account, backgroundId, viewer, backgroundAttempt), /landing_page_access_denied/);
+  assert.equal(await claimBackground(otherAccount, backgroundId, outsider, backgroundAttempt), false);
+  assert.equal(await claimBackground(account, backgroundId, editor, backgroundAttempt), true);
+  assert.equal(await claimBackground(account, backgroundId, editor, backgroundOtherAttempt), false);
+  await assert.rejects(claimBackground(otherAccount, backgroundOtherId, outsider, backgroundAttempt), /duplicate key/);
+  assert.equal(await claimBackground(otherAccount, backgroundOtherId, outsider, backgroundOtherAttempt), true);
+  await assert.rejects(db.query("update public.account_dialogues set creative_response_id='resp_invalid_scope' where id=$1", [nicheId]),
+    /account_dialogues_creative_background_check/);
+  await db.query("update public.account_dialogues set creative_response_id='resp_once' where id=$1", [backgroundId]);
+  await assert.rejects(db.query("update public.account_dialogues set creative_response_id='resp_once' where id=$1", [backgroundOtherId]),
+    /duplicate key/);
+  assert.deepEqual(await legacyMessages(), before);
+  console.log("D23 background: PostgreSQL 17 verified atomic claim, tenant and role isolation, legacy history, and unique response binding.");
 } finally {
   await db.close();
 }

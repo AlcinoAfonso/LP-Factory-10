@@ -95,7 +95,6 @@ export type OpenAiResponsesResult<T> =
     }>;
 
 const DEFAULT_TIMEOUT_MS = 120_000;
-const CREATIVE_TIMEOUT_MS = 210_000;
 
 export async function requestOpenAiResponses<T>(
   input: OpenAiResponsesInput<T>,
@@ -129,7 +128,7 @@ export async function requestOpenAiResponses<T>(
     };
   }
 
-  const timeoutMs = boundedTimeout(input.timeoutMs, input.configuration.id === "landing_page_creative");
+  const timeoutMs = boundedTimeout(input.timeoutMs);
   if (timeoutMs === 0 || input.signal?.aborted) {
     emitEvent(createOpenAiWorkloadFailureEvent(eventContext, "timeout"));
     return { ok: false, kind: "timeout", reason: "openai_timeout" };
@@ -416,10 +415,9 @@ async function readProviderErrorMetadata(response: Response) {
   }
 }
 
-function boundedTimeout(value: number | undefined, creative: boolean) {
+function boundedTimeout(value: number | undefined) {
   if (value === undefined) return DEFAULT_TIMEOUT_MS;
-  const limit = creative ? CREATIVE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
-  return Number.isSafeInteger(value) && value >= 0 && value <= limit
+  return Number.isSafeInteger(value) && value >= 0 && value <= DEFAULT_TIMEOUT_MS
     ? value
     : DEFAULT_TIMEOUT_MS;
 }
