@@ -810,6 +810,10 @@ Atualizado em 2026-11-08
 - Estado: encerrado em 08/11/2026; sem pendência ativa neste registro. Advisories futuros não reabrem os contratos concluídos.
 - Critério de encerramento atendido: correção mergeada e documentação reconciliada; a catalogação não autoriza updates adicionais.
 
+### Manutenção posterior — Next.js 16.4.6
+
+- A versão 16.4.6, publicada em 09/11/2026, traz compressão automática de respostas de Route Handlers, ajustes no Turbopack em desenvolvimento e pin do Tailwind no gerador e nos testes do framework. O projeto segue em 16.4.5. Avaliar o patch na próxima manutenção do framework ou se aparecer um problema pertinente à release. Fonte [Next.js 16.4.6](https://github.com/vercel/next.js/releases/tag/v16.4.6).
+
 ### Aplicabilidade delimitada
 
 - `GHSA-p3m5-59mp-jv5r` (alta): DoS em App Router com Server Actions; faixa 16.0.0–16.4.0, corrigida em 16.4.1. Há ações `use server` em `app/auth/update-password/page.tsx`; os requisitos observáveis se aplicam, sem teste de exploração.
