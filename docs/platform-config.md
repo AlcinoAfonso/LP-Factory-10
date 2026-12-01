@@ -245,6 +245,7 @@
 - Project PROD: `LPF10-PROD`
 - Sharing atual conhecido: “Enabled for selected projects” com apenas `LPF10-DEV` selecionado.
 - Regra: Default e PROD não devem compartilhar por padrão.
+- Exceção pré-comercial do D23: Production usa temporariamente a credencial compartilhada do `LPF10-DEV` para o Especialista Criativo. O webhook deve pertencer ao mesmo projeto e o segredo de assinatura correspondente deve ser publicado exclusivamente em Production (§3.5). Use somente entradas e saídas autorizadas ao compartilhamento vigente. A liberação de dogfooding depende da validação da entrega assinada após a publicação do segredo.
 
 6.2 Service Accounts e keys
 - Service Account criada no `LPF10-DEV` para uso em DEV.
