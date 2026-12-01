@@ -61,8 +61,8 @@ function BrandWordmark() {
       aria-label="Ir para início"
       className="inline-flex min-h-11 items-center rounded-md px-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <Image src="/images/brand/lp-factory-light.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="h-auto w-[5.75rem] dark:hidden" />
-      <Image src="/images/brand/lp-factory-dark.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="hidden h-auto w-[5.75rem] dark:block" />
+      <Image src="/images/brand/lp-factory-light.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="h-auto w-[5.75rem] dark:hidden" data-brand-variant="light" />
+      <Image src="/images/brand/lp-factory-dark.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="hidden h-auto w-[5.75rem] dark:block" data-brand-variant="dark" />
     </Link>
   );
 }
@@ -78,14 +78,14 @@ function HeaderPublic() {
         <nav className="flex items-center gap-3">
           <Link
             href="/auth/login"
-            className="rounded-md border border-border bg-white px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
+            className="rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
           >
             Entrar
           </Link>
 
           <Link
             href="/auth/sign-up"
-            className="rounded-md border border-brand-600/30 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-50/70"
+            className="rounded-md border border-brand-600/30 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-50/70 [@media(prefers-color-scheme:dark)]:bg-accent [@media(prefers-color-scheme:dark)]:text-primary [@media(prefers-color-scheme:dark)]:hover:bg-accent/80"
           >
             Criar conta
           </Link>
