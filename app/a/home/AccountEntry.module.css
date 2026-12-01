@@ -1,0 +1,22 @@
+html:has(.publicEntry) {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .publicEntry {
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+    --muted-foreground: 215 20.2% 65.1%;
+    --accent: 217 42% 21%;
+    --primary: 211 89% 70%;
+    --border: 216 33% 24%;
+  }
+
+  .publicEntry [data-brand-variant="light"] {
+    display: none;
+  }
+
+  .publicEntry [data-brand-variant="dark"] {
+    display: block;
+  }
+}

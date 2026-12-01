@@ -18,6 +18,7 @@ import {
   declinePendingMemberInviteAction,
 } from "./member-invite-actions";
 import { PendingInviteActionButton } from "./PendingInviteActionButton";
+import styles from "./AccountEntry.module.css";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -70,16 +71,16 @@ export default async function HomePage(props: Readonly<{
   }
 
   return (
-    <>
+    <div className={`${styles.publicEntry} min-h-dvh bg-background text-foreground`}>
       <Header userEmail={null} />
       <main className="mx-auto max-w-3xl px-6 py-12 text-center">
         <h1 className="mb-2 text-3xl font-semibold">Bem-vindo ao LP Factory</h1>
-        <p className="text-base text-gray-600">
+        <p className="text-base text-gray-600 [@media(prefers-color-scheme:dark)]:text-muted-foreground">
           Crie páginas incríveis em minutos.{" "}
-          <span className="font-medium text-gray-700">Comece agora.</span>
+          <span className="font-medium text-gray-700 [@media(prefers-color-scheme:dark)]:text-foreground">Comece agora.</span>
         </p>
       </main>
-    </>
+    </div>
   );
 }
 
