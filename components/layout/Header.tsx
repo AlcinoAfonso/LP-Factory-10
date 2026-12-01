@@ -1,6 +1,7 @@
 'use client';
 
 import { useAccessContext } from '@/providers/AccessProvider';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import UserMenu from '@/components/layout/UserMenu';
@@ -53,16 +54,15 @@ function getVariant(ctx: Partial<any>, userEmail?: string | null): HeaderVariant
   return 'public';
 }
 
-function BrandWordmark({ account = false }: { account?: boolean }) {
+function BrandWordmark() {
   return (
     <Link
       href="/a/home"
       aria-label="Ir para início"
-      className={account
-        ? 'inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-        : 'inline-flex items-center rounded-md border border-brand-600/20 bg-brand-50 px-2.5 py-1 text-sm font-semibold tracking-wide text-brand-700 transition-colors hover:border-brand-600/35 hover:bg-brand-50/70'}
+      className="inline-flex min-h-11 items-center rounded-md px-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      LP Factory
+      <Image src="/images/brand/lp-factory-light.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="h-auto w-[5.75rem] dark:hidden" />
+      <Image src="/images/brand/lp-factory-dark.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="hidden h-auto w-[5.75rem] dark:block" />
     </Link>
   );
 }
@@ -71,7 +71,7 @@ function BrandWordmark({ account = false }: { account?: boolean }) {
 
 function HeaderPublic() {
   return (
-    <header className="border-b border-border bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">
+    <header className="border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
         <BrandWordmark />
 
@@ -97,7 +97,7 @@ function HeaderPublic() {
 
 function HeaderAuthenticated({ userEmail }: { userEmail?: string | null }) {
   return (
-    <header className="border-b border-border bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">
+    <header className="border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
         <BrandWordmark />
 
@@ -152,7 +152,7 @@ function HeaderAccount({
             landingPagesHref={landingPagesEnabled ? landingPagesHref : undefined}
             landingPagesCurrent={currentPath === landingPagesHref || Boolean(currentPath?.startsWith(`${landingPagesHref}/`))}
           />
-          <BrandWordmark account />
+          <BrandWordmark />
         </div>
 
         <div className="col-span-2 row-start-2 min-w-0 justify-self-end text-left sm:col-span-1 sm:col-start-2 sm:row-start-1">
