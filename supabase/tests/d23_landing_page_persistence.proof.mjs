@@ -462,6 +462,51 @@ try {
     await db.exec("reset role");
   }
   console.log("D23 personalized claim: PostgreSQL 17 verified the atomic snapshot, replay rejection and legacy compatibility.");
+
+  const [futureId, futureRun] = [113, 114].map(id);
+  const futureVersion = "d23a-creation-next";
+  const futureConfiguration = { ...config, promptVersion: futureVersion };
+  const claimFuture = ({
+    tenant = account, actor = editor, run = futureRun, configuration = futureConfiguration, snapshot = frozen,
+  } = {}) => scalar(
+    "select public.claim_landing_page_creative_brief_v1($1,$2,$3,$4,'preview',$5,$6)",
+    [tenant, futureId, actor, run, configuration, snapshot],
+  );
+  const history = () => rows(`select id, creative_background_configuration, creative_input_snapshot
+    from public.account_dialogues where id in ($1, $2) order by id`, [backgroundId, personalizedId]);
+  const historyBeforeCorrection = await history();
+  await db.exec("set role service_role");
+  assert.equal(await scalar("select public.create_account_landing_page_brief_v1($1,$2,$3,$4,$5)",
+    [account, futureId, editor, "Identidade futura", brief]), futureId);
+  await assert.rejects(claimFuture(), /landing_page_creative_snapshot_invalid/);
+  await db.exec("reset role");
+
+  await db.exec(readMigration("20261202141112_d23_decouple_creative_prompt_version.sql"));
+  assert.deepEqual(await history(), historyBeforeCorrection);
+  for (const role of ["anon", "authenticated", "readonly", "ai_readonly"]) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(claimFuture(), /permission denied/);
+    await db.exec("reset role");
+  }
+  await db.exec("set role service_role");
+  assert.equal(await claimFuture({ actor: viewer }), false);
+  assert.equal(await claimFuture({ tenant: otherAccount, actor: outsider }), false);
+  for (const promptVersion of [undefined, "", 4]) {
+    await assert.rejects(claimFuture({ configuration: { ...config, promptVersion } }),
+      /landing_page_creative_snapshot_invalid/);
+  }
+  await assert.rejects(claimFuture({ snapshot: { ...frozen, brief: {} } }), /landing_page_creative_snapshot_invalid/);
+  await assert.rejects(claimFuture({ snapshot: { ...frozen, images: {} } }), /account_dialogues_creative_input_snapshot_check/);
+  assert.equal(await scalar("select count(*) from public.account_dialogues where id = $1", [futureId]), 0);
+  assert.equal(await claimFuture(), true);
+  assert.equal(await claimFuture({ run: competingRun }), false);
+  assert.deepEqual(await rows(`select creative_background_configuration, creative_input_snapshot
+    from public.account_dialogues where id = $1`, [futureId]), [{
+    creative_background_configuration: futureConfiguration, creative_input_snapshot: frozen,
+  }]);
+  await db.exec("reset role");
+  assert.deepEqual(await history(), historyBeforeCorrection);
+  console.log("D23 prompt version: PostgreSQL 17 verified independent versions, preserved history, context validation and unchanged access.");
 } finally {
   await db.close();
 }
