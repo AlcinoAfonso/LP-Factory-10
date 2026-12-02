@@ -13,7 +13,8 @@ import {
   readCreativeBackground, updateCreativeBackground, type CreativeBackgroundEnvironment, type CreativeBackgroundRun,
 } from "./creative-background-persistence";
 import { saveCreativeDelivery, type CreativeConversation } from "./creative-operations";
-import { creativeCreationRequest, type CreativePage } from "./creative-responses";
+import { materializeCreativeImages, selectCreativeImages } from "./creative-input";
+import { parseCreativeDelivery, type CreativePage } from "./creative-responses";
 import { creativeResponseId } from "./creative-webhook";
 import { authorizeReservedLandingPageWrite, hasReservedLandingPageVersion, readLandingPageDeliveryFiles } from "./persistence";
 
@@ -150,16 +151,23 @@ export async function completeCreativeBackground(
   if (payload.status === "queued" || payload.status === "in_progress") return false;
   if (!run.terminal && !await hasCreativeBackgroundAdmission(client, run)) return false;
 
-  const { parseResponse } = creativeCreationRequest({ niche: run.niche, ...creativeTools(run.configuration.imageModel) });
-  const parsed = payload.status === "completed" && !payload.error && openAiResponseMatchesConfiguration(run.configuration, payload)
-    ? parseResponse(payload) : { ok: false as const, kind: "provider_error" as const };
+  let parsed = payload.status === "completed" && !payload.error && openAiResponseMatchesConfiguration(run.configuration, payload)
+    ? parseCreativeDelivery(payload, Boolean(run.snapshot)) : { ok: false as const, kind: "provider_error" as const };
+  let originals: ReturnType<typeof selectCreativeImages> = [];
+  if (parsed.ok && run.snapshot) {
+    try {
+      originals = selectCreativeImages(parsed.value, run.snapshot);
+    } catch {
+      parsed = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" };
+    }
+  }
   const page = parsed.ok ? parsed.value : undefined;
   if (!run.terminal) {
     const terminal = creativeTerminalEvidence(run.configuration, {
       result: parsed.ok ? "success" : "failure", failureCategory: parsed.ok ? null : parsed.kind,
       response: payload, responseId,
     });
-    const delivery = page ? deliveryManifest(page) : null;
+    const delivery = page ? deliveryManifest(page, originals) : null;
     const updated = await updateCreativeBackground(client, run, {
       creative_response_id: responseId, creative_background_terminal: terminal,
       ...(delivery ? {
@@ -179,18 +187,21 @@ export async function completeCreativeBackground(
       };
     }
   }
-  if (run.delivery && (!page || !sameDelivery(run.delivery, deliveryManifest(page)))) return false;
-  return settleCreativeBackground(client, run, page);
+  if (run.delivery && (!page || !sameDelivery(run.delivery, deliveryManifest(page, originals)))) return false;
+  return settleCreativeBackground(client, run, page, undefined, originals);
 }
 
 function digestFile(data: Uint8Array) {
   return createHash("sha256").update(data).digest("hex");
 }
 
-function deliveryManifest(page: CreativePage) {
+function deliveryManifest(page: CreativePage, originals: ReturnType<typeof selectCreativeImages>) {
   return {
     suggestedName: page.suggestedName, entryFile: page.entryFile, notes: page.notes,
-    files: page.files.map(({ path, contentType, data }) => ({ path, contentType, digest: digestFile(data) })),
+    files: [
+      ...page.files.map(({ path, contentType, data }) => ({ path, contentType, digest: digestFile(data) })),
+      ...originals.map(({ path, contentType, digest }) => ({ path, contentType, digest })),
+    ],
   };
 }
 
@@ -225,10 +236,16 @@ async function outcomeAfterWriteDenial(client: Client, run: CreativeBackgroundRu
   return saved ? "saved" as const : "failed" as const;
 }
 
-async function saveBackgroundDelivery(client: Client, run: CreativeBackgroundRun, page: CreativePage) {
+async function saveBackgroundDelivery(
+  client: Client, run: CreativeBackgroundRun, page: CreativePage, originals: ReturnType<typeof selectCreativeImages>,
+) {
+  let delivery = page;
   async function commit() {
     const writer = await authorizeReservedLandingPageWrite(run.accountId, run.approval.actorId, client);
-    await saveCreativeDelivery(writer, run.landingPageId, run.id, await settlementConversation(client, run), page);
+    if (delivery === page && originals.length > 0) {
+      delivery = await materializeCreativeImages(client, run.accountId, page, originals);
+    }
+    await saveCreativeDelivery(writer, run.landingPageId, run.id, await settlementConversation(client, run), delivery, run.snapshot);
     return "saved" as const;
   }
   try {
@@ -250,6 +267,7 @@ async function saveBackgroundDelivery(client: Client, run: CreativeBackgroundRun
 
 async function settleCreativeBackground(
   client: Client, run: CreativeBackgroundRun, page?: CreativePage, outcome?: "saved" | "failed",
+  originals: ReturnType<typeof selectCreativeImages> = [],
 ) {
   if (run.occurrenceClosed) return true;
   const terminal: CreativeBackgroundTerminal | null = run.terminal;
@@ -258,7 +276,7 @@ async function settleCreativeBackground(
   if (!alreadySettled && run.delivery && !page && !outcome) return false;
   const [finance, delivery] = await Promise.allSettled([
     finishCreativeBackgroundFinance(run, terminal),
-    alreadySettled ? run.state : page ? saveBackgroundDelivery(client, run, page) : outcome ?? "failed",
+    alreadySettled ? run.state : page ? saveBackgroundDelivery(client, run, page, originals) : outcome ?? "failed",
   ]);
   if (delivery.status === "rejected") {
     logBackground(run, "delivery_pending");

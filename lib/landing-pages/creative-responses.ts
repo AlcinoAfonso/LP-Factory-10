@@ -7,7 +7,7 @@ const dialoguePrompt = `Você é um especialista de excelência na criação de 
 
 Quando considerar suficientes as informações, apresente uma síntese das tarefas para aprovação do cliente.`;
 
-const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
+const legacyCreationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
 
 
 
@@ -22,6 +22,18 @@ A partir exclusivamente do nicho informado, explore amplamente seu conhecimento 
 Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
 
 
+
+Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
+
+const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
+
+Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão.
+
+A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore amplamente seu conhecimento paramétrico e sua criatividade.
+
+Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
+
+Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
 
 Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
@@ -44,6 +56,9 @@ const creationSchema = z.strictObject({
   })).describe("Associe imagens geradas e usadas aos caminhos referenciados. Deixe vazio quando nenhuma imagem gerada for usada."),
   notes: z.string().nullable().describe("Ressalvas relevantes sobre a entrega, quando houver."),
 });
+const personalizedCreationSchema = creationSchema.extend({
+  baseImages: z.array(z.string()).describe("Caminhos relativos dos arquivos de imagem da Base de Comunicação efetivamente referenciados. Use os caminhos fornecidos em arquivo."),
+});
 
 type CreativeResponse<T> = Pick<OpenAiResponsesInput<T>, "request" | "parseResponse" | "promptVersion">;
 export type CreativeReply = z.infer<typeof dialogueSchema>;
@@ -52,6 +67,7 @@ export type CreativePage = Readonly<{
   suggestedName: string;
   entryFile: string;
   files: readonly Readonly<{ path: string; contentType: string; data: Uint8Array }>[];
+  baseImagePaths?: readonly string[];
   notes: string | null;
 }>;
 
@@ -75,25 +91,42 @@ export function creativeDialogueRequest(
   };
 }
 
-export const creativeCreationPromptVersion = "d23a-creation-v2";
+export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
+export const creativeCreationPromptVersion = "d23a-creation-v3";
 
-export function creativeCreationRequest(input: Readonly<{
-  niche: string;
+type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
   imageGeneration: Readonly<Record<string, unknown> & { type: "image_generation"; output_format?: "png" }>;
-}>): CreativeResponse<CreativePage> {
+}>;
+
+type CreativeInputPart = { type: "input_text"; text: string } |
+  { type: "input_image"; image_url: string; detail: "auto" };
+
+export function creativeCreationRequest(tools: CreativeCreationTools, content: readonly CreativeInputPart[]) {
+  return creationRequest(tools, creationPrompt, creativeCreationPromptVersion, [{ role: "user", content }], personalizedCreationSchema);
+}
+
+export function legacyCreativeCreationRequest(input: CreativeCreationTools & { niche: string }) {
+  return creationRequest(input, legacyCreationPrompt, legacyCreativeCreationPromptVersion, JSON.stringify({ nicho: input.niche }));
+}
+
+function creationRequest(
+  tools: CreativeCreationTools, instructions: string, promptVersion: string,
+  input: string | readonly { role: "user"; content: readonly CreativeInputPart[] }[],
+  schema: typeof creationSchema | typeof personalizedCreationSchema = creationSchema,
+): CreativeResponse<CreativePage> {
   return {
-    promptVersion: creativeCreationPromptVersion,
+    promptVersion,
     request: {
-      instructions: creationPrompt,
+      instructions,
       store: false,
-      input: JSON.stringify({ nicho: input.niche }),
-      tools: [input.webSearch, input.imageGeneration],
+      input,
+      tools: [tools.webSearch, tools.imageGeneration],
       tool_choice: "auto",
-      text: responseFormat("landing_page_delivery", creationSchema),
+      text: responseFormat("landing_page_delivery", schema),
     },
     parseResponse(payload) {
-      return parseOutput(payload, creationSchema, (page, output) => {
+      return parseOutput(payload, schema, (page, output) => {
         if (!page.name.trim() || !page.html.trim()) return null;
         const encoder = new TextEncoder();
         const files = [
@@ -113,11 +146,17 @@ export function creativeCreationRequest(input: Readonly<{
           suggestedName: page.name,
           entryFile: "index.html",
           files,
+          ...("baseImages" in page ? { baseImagePaths: page.baseImages } : {}),
           notes: page.notes,
         };
       });
     },
   };
+}
+
+export function parseCreativeDelivery(payload: unknown, personalized: boolean) {
+  const tools = { webSearch: { type: "web_search" }, imageGeneration: { type: "image_generation" } } as const;
+  return (personalized ? creativeCreationRequest(tools, []) : legacyCreativeCreationRequest({ ...tools, niche: "" })).parseResponse(payload);
 }
 
 function responseFormat(name: string, shape: z.ZodObject) {

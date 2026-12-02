@@ -5,7 +5,9 @@ import { getAccessContext } from "@/lib/access/getAccessContext";
 import { requireAuthenticatedAccountMemberUser } from "@/lib/access/guards";
 import { createServiceClient } from "@/lib/supabase/service";
 import { readCommercialEntitlementSignal } from "../commercial-entitlements";
+import { readAccountOfficialNiche } from "../onboarding/niche-resolution/adapters/accountOfficialNicheAdapter";
 import type { PreviewRequest } from "./preview-protocol";
+import { creationBriefSchema, type LandingPageTasks } from "./task-definition";
 
 const TABLE = "account_landing_page_records";
 const BUCKET = "landing-page-version-files";
@@ -86,7 +88,7 @@ export async function requireAccess(accountSubdomain: string, write: boolean) {
   if (!entitlement.ok) throw new Error("landing_page_entitlement_unavailable");
   if (!entitlement.signal.isCommerciallyEligible) throw new Error("landing_page_access_denied");
 
-  return { accountId: account.id, actorId, role: member.role, client: createServiceClient() };
+  return { accountId: account.id, accountName: account.name, actorId, role: member.role, client: createServiceClient() };
 }
 
 type LandingPageWriteAuthority = Pick<Awaited<ReturnType<typeof requireAccess>>, "accountId" | "actorId" | "client">;
@@ -126,6 +128,51 @@ export async function readLandingPageIdentity(accountSubdomain: string, landingP
   return loadIdentity(client, accountId, normalizeId(landingPageId));
 }
 
+function briefColumnUnavailable(error: { code: string } | null) {
+  return error?.code === "42703" || error?.code === "PGRST204";
+}
+
+export async function readLandingPageCreationEntry(accountSubdomain: string) {
+  const { accountId, accountName, role, client } = await requireAccess(accountSubdomain, false);
+  if (role === "viewer") return { state: "viewer" } as const;
+  const [brief, niche] = await Promise.all([
+    client.from(TABLE).select("creation_brief").eq("account_id", accountId).limit(0),
+    readAccountOfficialNiche(accountId),
+  ]);
+  if (brief.error || !niche.ok) return { state: "unavailable" } as const;
+  if (!niche.niche?.confirmed) return { state: "niche_required" } as const;
+  return { state: "ready", businessName: accountName?.trim() || "" } as const;
+}
+
+export async function createLandingPageBrief(
+  accountSubdomain: string, landingPageId: string, name: string, tasks: LandingPageTasks,
+) {
+  const id = normalizeId(landingPageId);
+  const { accountId, actorId, client } = await requireAccess(accountSubdomain, true);
+  const current = await readAccountOfficialNiche(accountId);
+  if (!current.ok) throw new Error("landing_page_niche_unavailable");
+  if (!current.niche?.confirmed) throw new Error("landing_page_niche_required");
+  const { data, error } = await client.rpc("create_account_landing_page_brief_v1", {
+    p_account_id: accountId,
+    p_landing_page_id: id,
+    p_actor_id: actorId,
+    p_name: name,
+    p_brief: { tasks, officialNiche: { description: current.niche.name, revision: current.niche.revision } },
+  });
+  if (error || data !== id) throw new Error("landing_page_brief_save_failed");
+  return id;
+}
+
+export async function renameLandingPage(accountSubdomain: string, landingPageId: string, name: string) {
+  const id = normalizeId(landingPageId);
+  const { accountId, actorId, client } = await requireAccess(accountSubdomain, true);
+  const { data, error } = await client.rpc("rename_account_landing_page_v1", {
+    p_account_id: accountId, p_landing_page_id: id, p_actor_id: actorId, p_name: name,
+  });
+  if (error || typeof data !== "string") throw new Error("landing_page_rename_failed");
+  return data;
+}
+
 async function loadIdentity(client: ReturnType<typeof createServiceClient>, accountId: string, id: string) {
   const columns = "id, name, status, version_number, created_by, created_at";
   const { data, error } = await client.from(TABLE)
@@ -143,6 +190,17 @@ async function loadIdentity(client: ReturnType<typeof createServiceClient>, acco
     : null;
   return { id, name: identity.name, status: identity.status,
     created_by: identity.created_by, created_at: identity.created_at, latestVersion };
+}
+
+export async function readLandingPageCreationBrief(
+  client: ReturnType<typeof createServiceClient>, accountId: string, landingPageId: string, authorId: string,
+) {
+  const { data, error } = await client.from(TABLE).select("creation_brief")
+    .eq("account_id", accountId).eq("identity_id", normalizeId(landingPageId)).eq("created_by", authorId)
+    .maybeSingle();
+  if (briefColumnUnavailable(error)) return null;
+  if (error) throw new Error("landing_page_read_failed");
+  return data?.creation_brief ? creationBriefSchema.parse(data.creation_brief) : null;
 }
 
 type ManagementListRow = Pick<Identity, "id" | "name" | "status" | "created_at"> & {
@@ -193,11 +251,20 @@ export async function readLandingPageManagementList(accountSubdomain: string) {
 export async function readLandingPageManagementDetail(accountSubdomain: string, landingPageId: string, selected?: string) {
   if (!UUID.test(landingPageId) || (selected !== undefined && !UUID.test(selected))) return null;
   const id = normalizeId(landingPageId);
-  const { accountId, client } = await requireAccess(accountSubdomain, false);
-  const identity = await loadIdentity(client, accountId, id);
+  const { accountId, actorId, role, client } = await requireAccess(accountSubdomain, false);
+  const [identity, brief] = await Promise.all([
+    loadIdentity(client, accountId, id),
+    client.from(TABLE).select("creation_brief").eq("account_id", accountId).eq("identity_id", id).maybeSingle(),
+  ]);
   if (!identity) return null;
+  // Preview and Production can serve existing pages before the additive migration is applied.
+  const briefAvailable = !briefColumnUnavailable(brief.error);
+  if (briefAvailable && brief.error) throw new Error("landing_page_read_failed");
+  const creationBrief = brief.data?.creation_brief ? creationBriefSchema.parse(brief.data.creation_brief) : null;
+  const canRename = briefAvailable && role !== "viewer";
+  const management = { identity, creationBrief, canRename, canStartBrief: canRename && actorId === identity.created_by };
   const versionId = selected ? normalizeId(selected) : identity.latestVersion?.id;
-  if (!versionId) return { identity, versions: [], version: null };
+  if (!versionId) return { ...management, versions: [], version: null };
 
   const versions: Pick<Version, "id" | "version_number">[] = [];
   const columns = "id, version_number";
@@ -217,7 +284,7 @@ export async function readLandingPageManagementDetail(accountSubdomain: string, 
 
   if (!versions.some((version) => version.id === versionId)) return null;
   const version = await loadVersion(client, accountId, id, versionId);
-  return version ? { identity, versions, version } : null;
+  return version ? { ...management, versions, version } : null;
 }
 
 async function loadVersion(
