@@ -344,3 +344,58 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(executions.size, 1);
   assert.equal(run.occurrenceClosed, true);
 });
+
+test("background recovery loads validated context independently of the prompt version", async () => {
+  const loader = Module as unknown as { _load: (name: string, parent: unknown, isMain: boolean) => unknown };
+  const realLoad = loader._load;
+  loader._load = function (name, parent, isMain) {
+    if (name === "server-only") return {};
+    return realLoad.call(this, name, parent, isMain);
+  };
+  const { readCreativeBackground } = await import("./creative-background-persistence")
+    .finally(() => { loader._load = realLoad; });
+  const id = "00000000-0000-4000-8000-000000000004";
+  const recordedAt = "2026-12-01T15:00:00Z";
+  const snapshot = {
+    brief: {
+      officialNiche: { description: "Paisagismo", revision: "text:1" },
+      tasks: { funnelStage: "middle", promotion: { choice: "new_offer", detail: "Oferta de teste" },
+        audience: { choice: "segment", detail: "Síndicos" }, visitorAction: { choice: "other", detail: "Catálogo" },
+        additionalInstructions: "Orientação de teste" },
+    },
+    base: null, images: [],
+  };
+  const row = {
+    account_id: "00000000-0000-4000-8000-000000000001",
+    landing_page_identity_id: "00000000-0000-4000-8000-000000000002",
+    creative_generation_id: id, creative_environment: "preview", creative_approved_message_id: null,
+    creative_approved_by: "00000000-0000-4000-8000-000000000003", creative_approved_at: recordedAt,
+    creative_niche_description: "Paisagismo", creative_generation_state: "generating",
+    creative_generation_started_at: recordedAt, creative_occurrence_closed: false, creative_delivery: null,
+    creative_response_id: "resp_recovery_test", creative_background_terminal: null,
+    creative_background_configuration: {
+      model: "gpt-6.2-sol", imageModel: "gpt-image-2.6-sunburst", reasoningEffort: "high",
+      serviceTier: "default", source: "supabase_operational", revision: "1", promptVersion: "d23a-creation-v3",
+    },
+  };
+  const read = (promptVersion: string, persistedSnapshot: unknown) => {
+    const query = {
+      select: () => query, eq: () => query, not: () => query,
+      maybeSingle: async () => ({
+        data: { ...row, creative_background_configuration: { ...row.creative_background_configuration, promptVersion },
+          creative_input_snapshot: persistedSnapshot },
+        error: null,
+      }),
+    };
+    const client = { from: () => query } as unknown as Parameters<typeof readCreativeBackground>[0];
+    return readCreativeBackground(client, "preview", { id });
+  };
+  for (const promptVersion of ["d23a-creation-v3", "d23a-creation-next"]) {
+    const run = await read(promptVersion, snapshot);
+    assert.deepEqual(run?.snapshot, snapshot);
+    assert.equal(run?.configuration.promptVersion, promptVersion);
+  }
+  assert.equal((await read("d23a-creation-v2", null))?.snapshot, null);
+  assert.equal((await read("d23a-creation-v2", undefined))?.snapshot, null);
+  await assert.rejects(read("d23a-creation-next", { ...snapshot, images: {} }), /creative_input_snapshot/);
+});

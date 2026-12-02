@@ -6,7 +6,6 @@ import { openAiReasoningEfforts, openAiWorkloadFailureCategories } from "../open
 import type { CreativeBackgroundTerminal } from "./creative-background-finance";
 import { creativeDeliverySchema } from "./creative-dialogue-persistence";
 import { creativeInputSnapshot, type CreativeInputSnapshot } from "./creative-input";
-import { creativeCreationPromptVersion } from "./creative-responses";
 import { creativeResponseId } from "./creative-webhook";
 
 type Client = ReturnType<typeof createServiceClient>;
@@ -38,7 +37,7 @@ const runSchema = z.object({
   creative_delivery: creativeDeliverySchema.nullable(),
   creative_response_id: creativeResponseId.nullable(), creative_background_configuration: creativeBackgroundConfiguration,
   creative_background_terminal: terminalSchema.nullable(),
-  creative_input_snapshot: z.unknown().optional(),
+  creative_input_snapshot: creativeInputSnapshot.nullish(),
 });
 
 export async function readCreativeBackground(
@@ -62,8 +61,6 @@ export async function readCreativeBackground(
   if (error) throw new Error("landing_page_background_read_failed");
   if (!data) return null;
   const row = runSchema.parse(data);
-  const snapshot = row.creative_background_configuration.promptVersion === creativeCreationPromptVersion
-    ? creativeInputSnapshot.parse(row.creative_input_snapshot) : null;
   return {
     id: row.creative_generation_id, accountId: row.account_id, landingPageId: row.landing_page_identity_id,
     environment: row.creative_environment, niche: row.creative_niche_description,
@@ -74,7 +71,7 @@ export async function readCreativeBackground(
     delivery: row.creative_delivery, occurrenceClosed: row.creative_occurrence_closed,
     responseId: row.creative_response_id, configuration: row.creative_background_configuration,
     terminal: row.creative_background_terminal as CreativeBackgroundTerminal | null,
-    snapshot,
+    snapshot: row.creative_input_snapshot ?? null,
   };
 }
 
