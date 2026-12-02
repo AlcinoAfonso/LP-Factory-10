@@ -2,6 +2,30 @@ html:has(.publicEntry) {
   color-scheme: light dark;
 }
 
+@media (prefers-color-scheme: light) {
+  @supports (mix-blend-mode: difference) and (clip-path: inset(0)) {
+    .publicEntry a:has(> [data-brand-variant]) {
+      display: inline-grid;
+    }
+
+    .publicEntry [data-brand-variant] {
+      grid-area: 1 / 1;
+    }
+
+    /* Only the lettering blends with the painted background. The blue symbol keeps its colors. */
+    .publicEntry [data-brand-variant="light"] {
+      clip-path: inset(0 72% 0 0);
+    }
+
+    .publicEntry [data-brand-variant="dark"] {
+      display: block;
+      clip-path: inset(0 0 0 28%);
+      filter: brightness(0.8);
+      mix-blend-mode: difference;
+    }
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   .publicEntry {
     --background: 222.2 84% 4.9%;
