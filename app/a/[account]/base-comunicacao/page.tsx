@@ -58,26 +58,30 @@ export default async function CommunicationBasePage({ params }: PageProps) {
   const pilotCatalogKey = createHash("sha256").update(agentBasePilotCatalogState(definitions.ok ? definitions.value : [])).digest("hex");
 
   return (
-    <main className={`${styles.surface} mx-auto max-w-5xl px-4 py-4 sm:px-6 sm:py-6`}>
+    <main className={`${styles.surface} mx-auto max-w-5xl px-4 pb-4 pt-2 sm:px-6 sm:py-6`}>
       <div className="space-y-1">
         <div>
-          <header className="grid items-start sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-2">
-            <Link
-              href={`/a/${encodeURIComponent(access.value.accountSubdomain)}`}
-              className="inline-flex min-h-11 items-center justify-self-start text-sm font-medium text-brand-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 sm:col-start-2 sm:row-start-1 sm:justify-self-end"
-            >
-              Voltar à conta
-            </Link>
-            <div className="flex min-w-0 items-start gap-x-1 sm:col-start-1 sm:row-start-1 sm:gap-x-2">
+          <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
+            <div className="col-span-2 flex min-w-0 items-start gap-x-1 sm:col-span-1 sm:gap-x-2">
               <h1 className="min-w-0 py-2 text-xl font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
                 Base de Comunicação
               </h1>
               {showIntroduction ? <CommunicationBaseIntroduction /> : null}
             </div>
+            {nicheConversation || access.value.canEdit ? (
+              <div className="col-start-1 row-start-2 min-w-0 sm:col-span-2">
+                {nicheConversation ? <AccountNicheConversation account={access.value.accountSubdomain} state={nicheConversation} /> : (
+                  <FeedbackMessage tone="error">Não foi possível carregar a conversa de nicho. Atualize a página para tentar novamente.</FeedbackMessage>
+                )}
+              </div>
+            ) : null}
+            <Link
+              href={`/a/${encodeURIComponent(access.value.accountSubdomain)}`}
+              className="col-start-2 row-start-2 inline-flex min-h-11 items-start justify-self-end text-right text-sm font-medium text-brand-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 sm:row-start-1 sm:items-center"
+            >
+              Voltar à conta
+            </Link>
           </header>
-          {nicheConversation ? <AccountNicheConversation account={access.value.accountSubdomain} state={nicheConversation} /> : access.value.canEdit ? (
-            <FeedbackMessage tone="error">Não foi possível carregar a conversa de nicho. Atualize a página para tentar novamente.</FeedbackMessage>
-          ) : null}
         </div>
         {!result.ok ? (
           <FeedbackMessage tone="error">
