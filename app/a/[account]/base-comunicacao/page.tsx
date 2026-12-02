@@ -61,19 +61,19 @@ export default async function CommunicationBasePage({ params }: PageProps) {
     <main className={`${styles.surface} mx-auto max-w-5xl px-4 py-4 sm:px-6 sm:py-6`}>
       <div className="space-y-1">
         <div>
-          <header className="flex flex-wrap items-start justify-between gap-x-1 sm:gap-x-2">
-            <div className="flex min-w-min max-w-fit flex-[4_1_0%] flex-wrap items-start gap-x-1 sm:gap-x-2">
-              <h1 className="min-w-min max-w-fit flex-1 break-normal py-2 text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+          <header className="grid items-start sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-2">
+            <Link
+              href={`/a/${encodeURIComponent(access.value.accountSubdomain)}`}
+              className="inline-flex min-h-11 items-center justify-self-start text-sm font-medium text-brand-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 sm:col-start-2 sm:row-start-1 sm:justify-self-end"
+            >
+              Voltar à conta
+            </Link>
+            <div className="flex min-w-0 items-start gap-x-1 sm:col-start-1 sm:row-start-1 sm:gap-x-2">
+              <h1 className="min-w-0 py-2 text-xl font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
                 Base de Comunicação
               </h1>
               {showIntroduction ? <CommunicationBaseIntroduction /> : null}
             </div>
-            <Link
-              href={`/a/${encodeURIComponent(access.value.accountSubdomain)}`}
-              className="ml-auto inline-flex min-h-11 max-w-full shrink-0 items-center justify-end whitespace-nowrap text-right text-sm font-medium text-brand-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
-            >
-              Voltar à conta
-            </Link>
           </header>
           {nicheConversation ? <AccountNicheConversation account={access.value.accountSubdomain} state={nicheConversation} /> : access.value.canEdit ? (
             <FeedbackMessage tone="error">Não foi possível carregar a conversa de nicho. Atualize a página para tentar novamente.</FeedbackMessage>
