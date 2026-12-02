@@ -29,9 +29,11 @@ const creationPrompt = `Você é um especialista de excelência na criação de 
 
 Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão.
 
-A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore amplamente seu conhecimento paramétrico e sua criatividade.
+A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e sua criatividade para tornar a oferta desejável, evidenciando seu valor para o público.
 
 Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
+
+Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
 
 Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
 
@@ -92,7 +94,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v3";
+export const creativeCreationPromptVersion = "d23a-creation-v4";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
