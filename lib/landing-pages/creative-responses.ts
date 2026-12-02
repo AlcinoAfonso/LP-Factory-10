@@ -27,7 +27,7 @@ Não invente fatos específicos do negócio. Crie efetivamente a landing page co
 
 const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
 
-Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão.
+Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão, com elegância visual em qualquer tamanho de tela.
 
 A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e sua criatividade para tornar a oferta desejável, evidenciando seu valor para o público.
 
@@ -94,7 +94,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v4";
+export const creativeCreationPromptVersion = "d23a-creation-v5";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
