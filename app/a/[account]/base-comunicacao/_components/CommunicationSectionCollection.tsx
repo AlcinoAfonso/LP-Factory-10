@@ -21,20 +21,10 @@ export type SectionDetailControls = Readonly<{
 type DetailRenderer = (definition: CommunicationSectionDefinition, controls: SectionDetailControls) => ReactNode;
 
 const sectionStatuses = {
-  filled: { label: "Com conteúdo", mark: "m9 12 2 2 4-4" },
-  empty: { label: "Ainda não preenchida", mark: "" },
-  suggestion: { label: "Sugestão disponível", mark: "M12 8v8m-4-4h8" },
+  filled: { label: "Com conteúdo", mark: "m3 8 3 3 7-7" },
+  empty: { label: "Ainda não preenchida", mark: null },
+  suggestion: { label: "Sugestão disponível", mark: "M8 4v8M4 8h8" },
 } as const;
-
-type SectionStatus = keyof typeof sectionStatuses;
-
-function SectionStatusIcon({ status }: Readonly<{ status: SectionStatus }>) {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-foreground" fill="none"
-    stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="5" y="3" width="14" height="18" rx="2" />
-    <path d={sectionStatuses[status].mark} />
-  </svg>;
-}
 
 export function CommunicationSectionCollection({ definitions, base, suggestedKeys = [], pilotKeys = [], renderDetail, showGuidance = false, hideEditorClose = false }: Readonly<{
   definitions: readonly CommunicationSectionDefinition[];
@@ -45,26 +35,18 @@ export function CommunicationSectionCollection({ definitions, base, suggestedKey
   hideEditorClose?: boolean;
   renderDetail: DetailRenderer;
 }>) {
-  return <>
-    {definitions.length > 0 && <ul aria-label="Legenda dos estados das seções" className="mb-1 flex flex-wrap gap-x-3 gap-y-1 text-xs leading-5 sm:hidden">
-      {(Object.keys(sectionStatuses) as SectionStatus[]).map(status => <li key={status} className="inline-flex items-center gap-1">
-        <SectionStatusIcon status={status} />
-        {sectionStatuses[status].label}
-      </li>)}
-    </ul>}
-    <table className="w-full table-fixed text-left text-sm">
-      <caption className="sr-only">Seções da {definitions[0]?.group ?? "Base de Comunicação"}</caption>
-      <thead className="sr-only border-b border-border text-xs text-muted-foreground sm:not-sr-only"><tr>
-        <th scope="col" className="py-2 pr-3 font-medium">Seção</th>
-        <th scope="col" className="w-44 py-2 font-medium sm:w-48">Estado</th>
-      </tr></thead>
-      <tbody className="divide-y divide-border">{definitions.map((definition) => <SectionRow key={definition.key}
-        definition={definition} hasContent={hasSectionContent(base.sections[definition.key]?.value) || Boolean(base.sections[definition.key]?.facts?.length)}
-        hasSuggestion={suggestedKeys.includes(definition.key)} hasPilot={pilotKeys.includes(definition.key)} renderDetail={renderDetail}
-        showGuidance={showGuidance}
-        showCloseButton={!hideEditorClose || (definition.key !== "business_name" && !supportsCommunicationTextFormatting(definition))} />)}</tbody>
-    </table>
-  </>;
+  return <table className="w-full table-fixed text-left text-sm">
+    <caption className="sr-only">Seções da {definitions[0]?.group ?? "Base de Comunicação"}</caption>
+    <thead className="sr-only border-b border-border text-xs text-muted-foreground sm:not-sr-only"><tr>
+      <th scope="col" className="py-2 pr-3 font-medium">Seção</th>
+      <th scope="col" className="w-44 py-2 font-medium sm:w-48">Estado</th>
+    </tr></thead>
+    <tbody className="divide-y divide-border">{definitions.map((definition) => <SectionRow key={definition.key}
+      definition={definition} hasContent={hasSectionContent(base.sections[definition.key]?.value) || Boolean(base.sections[definition.key]?.facts?.length)}
+      hasSuggestion={suggestedKeys.includes(definition.key)} hasPilot={pilotKeys.includes(definition.key)} renderDetail={renderDetail}
+      showGuidance={showGuidance}
+      showCloseButton={!hideEditorClose || (definition.key !== "business_name" && !supportsCommunicationTextFormatting(definition))} />)}</tbody>
+  </table>;
 }
 
 function SectionRow({ definition, hasContent, hasSuggestion, hasPilot, renderDetail, showGuidance, showCloseButton }: Readonly<{
@@ -132,8 +114,8 @@ function SectionRow({ definition, hasContent, hasSuggestion, hasPilot, renderDet
     return () => { window.removeEventListener("beforeunload", beforeUnload); window.removeEventListener("popstate", onBack); };
   }, []);
 
-  const status: SectionStatus = hasSuggestion ? "suggestion" : hasContent ? "filled" : "empty";
-  const statusLabel = sectionStatuses[status].label;
+  const { label: statusLabel, mark: statusMark } = hasSuggestion
+    ? sectionStatuses.suggestion : hasContent ? sectionStatuses.filled : sectionStatuses.empty;
 
   return <tr>
     <th scope="row" className="py-1 font-normal leading-5 sm:pr-3">
@@ -145,12 +127,13 @@ function SectionRow({ definition, hasContent, hasSuggestion, hasPilot, renderDet
           dialogRef.current?.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
           setDetailOpen(true);
         }}>
-        <span className="flex min-w-0 max-w-full items-start gap-2">
+        <span className="flex min-w-0 max-w-full items-start gap-1">
           <span className="min-w-0 break-words text-[0.9375rem] font-medium text-brand-700 hover:underline dark:text-primary sm:text-sm">{definition.label}</span>
-          <span className="mt-0.5 shrink-0 sm:hidden">
-            <SectionStatusIcon status={status} />
-            <span className="sr-only">, {statusLabel}</span>
-          </span>
+          {statusMark ? <svg aria-hidden="true" viewBox="0 0 16 16" className="mt-1 size-3.5 shrink-0 text-state-success sm:hidden"
+            fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d={statusMark} />
+          </svg> : null}
+          <span className="sr-only sm:hidden">, {statusLabel}</span>
         </span>
         {hasPilot ? <span className="text-xs leading-5 text-muted-foreground sm:hidden">Gerado pelo Agente Base</span> : null}
       </button>
