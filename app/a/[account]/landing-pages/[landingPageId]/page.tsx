@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -96,7 +95,8 @@ export default async function LandingPageDetail({ params, searchParams }: {
 
   return (
     <ManagementSection>
-      <Link href={listHref} className={`${linkClass} -ml-2 text-sm`}>Voltar para Landing Pages</Link>
+      {/* Load the protected list with a fresh request after the detail flow. */}
+      <a href={listHref} className={`${linkClass} -ml-2 text-sm`}>Voltar para Landing Pages</a>
       <div className="space-y-1">
         <LandingPageName account={account} landingPageId={identity.id} name={identity.name}
           fallback={conversation ? "Nova Landing Page" : "LP sem nome"} canRename={canRename} />
