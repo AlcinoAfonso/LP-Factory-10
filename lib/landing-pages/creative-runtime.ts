@@ -13,7 +13,7 @@ import {
 import { creativeTools, dispatchCreativeBackground, recoverCreativeBackground } from "./creative-background";
 import { creativeOccurrence } from "./creative-background-finance";
 import { claimCreativeBrief, creativeBackgroundConfiguration, readCreativeBackground } from "./creative-background-persistence";
-import { creativeBaseSharingAllowed, prepareCreativeInput } from "./creative-input";
+import { prepareCreativeInput } from "./creative-input";
 import { prepareCreativeCreation, prepareCreativeDialogue, saveCreativeDelivery } from "./creative-operations";
 import { creativeCreationPromptVersion, creativeCreationRequest, legacyCreativeCreationPromptVersion, type CreativePage } from "./creative-responses";
 import { creativeWebhookKey } from "./creative-webhook";
@@ -52,7 +52,7 @@ export type CreativeActionStatus = "received" | "busy" | "unavailable" | "stale"
 
 export async function startCreativeBriefGeneration(account: string, landingPageId: string): Promise<CreativeActionStatus> {
   const { accountId, actorId, client } = await requireAccess(account, true);
-  if (!creativeRequestsEnabled() || !creativeBaseSharingAllowed(accountId)) return "unavailable";
+  if (!creativeRequestsEnabled()) return "unavailable";
   const brief = await readLandingPageCreationBrief(client, accountId, landingPageId, actorId);
   if (!brief) return "unavailable";
   const runtime = await creativeRuntime(accountId, landingPageId);

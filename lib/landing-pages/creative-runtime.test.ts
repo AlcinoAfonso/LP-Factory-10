@@ -3,9 +3,11 @@ import Module from "node:module";
 import test from "node:test";
 import type { CreativeDialogue } from "./creative-dialogue-persistence";
 
-test("creative click reserves and dispatches once; historical turns and uncertain generations stay recoverable", async (t) => {
+test("eligible accounts dispatch once under existing controls and historical generations stay recoverable", async (t) => {
   const accountId = "00000000-0000-4000-8000-000000000001";
   const landingPageId = "00000000-0000-4000-8000-000000000002";
+  const anotherAccountId = "00000000-0000-4000-8000-000000000003";
+  let expectedAccountId = accountId;
   const configuration = {
     id: "landing_page_creative", model: "gpt-6.2-sol", imageModel: "imagem-governada",
     reasoningEffort: "high", serviceTier: "default", source: "supabase_operational", revision: "1",
@@ -52,7 +54,7 @@ test("creative click reserves and dispatches once; historical turns and uncertai
       creativeBackgroundConfiguration: { safeParse: () => ({ success: true, data: configuration }) },
       claimCreativeBrief: async (_db: unknown, scope: string, lp: string, actor: string, id: string,
         environment: "preview", _config: unknown, candidate: typeof snapshot) => {
-        assert.deepEqual([scope, lp, actor], [accountId, landingPageId, accountId]);
+        assert.deepEqual([scope, lp, actor], [expectedAccountId, landingPageId, expectedAccountId]);
         if (state.generation) return false;
         reserved = structuredClone(candidate);
         state = { ...state, environment, generation: { id, state: "generating", startedAt: new Date().toISOString(),
@@ -62,8 +64,10 @@ test("creative click reserves and dispatches once; historical turns and uncertai
       readCreativeBackground: async () => state.generation && { ...state.generation, snapshot: reserved },
     };
     if (name === "./creative-input") return {
-      creativeBaseSharingAllowed: (scope: string) => process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS === scope,
-      prepareCreativeInput: async () => ({ snapshot, input }),
+      prepareCreativeInput: async (_client: unknown, scope: string) => {
+        assert.equal(scope, expectedAccountId);
+        return { snapshot, input };
+      },
     };
     if (name === "./creative-background") return {
       creativeTools: (imageModel: string) => ({ webSearch: { type: "web_search" }, imageGeneration: { type: "image_generation", model: imageModel } }),
@@ -92,15 +96,22 @@ test("creative click reserves and dispatches once; historical turns and uncertai
     if (name === "./creative-background-finance") return { creativeOccurrence: () => ({ environment: "preview" }) };
     if (name === "../openai-costs") return {};
     if (name === "./persistence") return {
-      requireAccess: async () => ({ accountId, actorId: accountId, client: {} }),
-      readLandingPageCreationBrief: async () => brief,
+      requireAccess: async (account: string) => {
+        if (account === "qa-ineligible") throw new Error("landing_page_access_denied");
+        const scope = account === "qa-second" ? anotherAccountId : accountId;
+        return { accountId: scope, actorId: scope, client: {} };
+      },
+      readLandingPageCreationBrief: async (_client: unknown, scope: string, lp: string, actor: string) => {
+        assert.deepEqual([scope, lp, actor], [expectedAccountId, landingPageId, expectedAccountId]);
+        return brief;
+      },
     };
     return realLoad.call(this, name, parent, isMain);
   };
   const runtime = await import("./creative-runtime").finally(() => { loader._load = realLoad; });
   const original = { ...process.env };
   t.after(() => {
-    for (const name of ["OPENAI_API_KEY", "OPENAI_D23_WEBHOOK_SECRET", "D23_CREATIVE_ENABLED", "D23_CREATIVE_BASE_SHARING_ACCOUNTS"]) {
+    for (const name of ["OPENAI_API_KEY", "OPENAI_D23_WEBHOOK_SECRET", "D23_CREATIVE_ENABLED"]) {
       if (original[name] === undefined) delete process.env[name]; else process.env[name] = original[name];
     }
   });
@@ -132,13 +143,18 @@ test("creative click reserves and dispatches once; historical turns and uncertai
   assert.deepEqual(notices, ["dialogue", "dispatch", "recover"]);
 
   state = { ...state, generation: null };
-  delete process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
+  process.env.D23_CREATIVE_ENABLED = "false";
   assert.equal(await runtime.startCreativeBriefGeneration("qa", landingPageId), "unavailable");
+  await assert.rejects(runtime.startCreativeBriefGeneration("qa-ineligible", landingPageId), /landing_page_access_denied/);
   assert.equal(reserved, null);
-  process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS = accountId;
-  assert.deepEqual((await Promise.all([
-    runtime.startCreativeBriefGeneration("qa", landingPageId),
-    runtime.startCreativeBriefGeneration("qa", landingPageId),
-  ])).sort(), ["received", "stale"]);
-  assert.deepEqual(notices, ["dialogue", "dispatch", "recover", "dispatch"]);
+  process.env.D23_CREATIVE_ENABLED = "true";
+  for (const [account, scope] of [["qa", accountId], ["qa-second", anotherAccountId]]) {
+    expectedAccountId = scope;
+    state = { ...state, generation: null };
+    assert.deepEqual((await Promise.all([
+      runtime.startCreativeBriefGeneration(account, landingPageId),
+      runtime.startCreativeBriefGeneration(account, landingPageId),
+    ])).sort(), ["received", "stale"]);
+  }
+  assert.deepEqual(notices, ["dialogue", "dispatch", "recover", "dispatch", "dispatch"]);
 });

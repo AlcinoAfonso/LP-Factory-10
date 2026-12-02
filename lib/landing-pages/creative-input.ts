@@ -32,12 +32,6 @@ export type CreativeInputSnapshot = z.infer<typeof creativeInputSnapshot>;
 type ImageSource = z.infer<typeof imageSource>;
 type Brief = z.infer<typeof creationBriefSchema>;
 
-// The pre-commercial sharing approval is narrower than eligibility to edit Landing Pages.
-export function creativeBaseSharingAllowed(accountId: string) {
-  return (process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS ?? "").split(",")
-    .some((id) => id.trim() === accountId);
-}
-
 async function readImage(client: Client, accountId: string, itemId: string, path: string, mime: string) {
   if (!ownsMaterialPath(accountId, itemId, path)) throw new Error("landing_page_base_material_scope_invalid");
   const { data, error } = await client.storage.from(COMMUNICATION_MATERIAL_BUCKET).download(path);
@@ -49,7 +43,6 @@ async function readImage(client: Client, accountId: string, itemId: string, path
 }
 
 export async function prepareCreativeInput(client: Client, accountId: string, brief: Brief) {
-  if (!creativeBaseSharingAllowed(accountId)) throw new Error("landing_page_base_sharing_unavailable");
   const definitions = await readCommunicationDefinitions();
   if (!definitions.ok) throw new Error("landing_page_base_context_unavailable");
   const base = await readCommunicationBase(accountId, definitions.value);

@@ -262,7 +262,7 @@ export async function readLandingPageManagementDetail(accountSubdomain: string, 
   if (briefAvailable && brief.error) throw new Error("landing_page_read_failed");
   const creationBrief = brief.data?.creation_brief ? creationBriefSchema.parse(brief.data.creation_brief) : null;
   const canRename = briefAvailable && role !== "viewer";
-  const management = { identity, creationBrief, canRename, accountId, canStartBrief: canRename && actorId === identity.created_by };
+  const management = { identity, creationBrief, canRename, canStartBrief: canRename && actorId === identity.created_by };
   const versionId = selected ? normalizeId(selected) : identity.latestVersion?.id;
   if (!versionId) return { ...management, versions: [], version: null };
 

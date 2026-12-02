@@ -296,21 +296,12 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(providerPosts, 1);
 
   // An independent simulated v3 generation reuses the same transport and finance path.
-  const originalSharing = process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
-  t.after(() => {
-    if (originalSharing === undefined) delete process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
-    else process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS = originalSharing;
-  });
   const brief = {
     officialNiche: { description: "Nicho confirmado", revision: "text:4" },
     tasks: { funnelStage: "middle", promotion: { choice: "new_offer", detail: "Oferta de teste" },
       audience: { choice: "segment", detail: "Síndicos" }, visitorAction: { choice: "other", detail: "Catálogo" },
       additionalInstructions: "Orientação de teste" },
   } as const;
-  delete process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS;
-  await assert.rejects(prepareCreativeInput(client, accountId, brief), /sharing_unavailable/);
-  assert.equal(baseReads, 0);
-  process.env.D23_CREATIVE_BASE_SHARING_ACCOUNTS = accountId;
   const { input, snapshot } = await prepareCreativeInput(client, accountId, brief);
   assert.deepEqual(JSON.parse(input[0].text!), {
     nicho: brief.officialNiche.description, tarefas: brief.tasks, baseDeComunicacao: snapshot.base,

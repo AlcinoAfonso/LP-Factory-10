@@ -6,7 +6,6 @@ import { Select } from "@/components/ui/select";
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
 import { readCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
 import { creativeRecoveryAt, creativeRequestsEnabled } from "../../../../../lib/landing-pages/creative-runtime";
-import { creativeBaseSharingAllowed } from "../../../../../lib/landing-pages/creative-input";
 import { audiences, funnelStages, landingPageTasksSchema, promotions, visitorActions, type LandingPageTasks } from "../../../../../lib/landing-pages/task-definition";
 import { resolveOpenAiWorkloadEnvironment } from "../../../../../lib/openai-workloads";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
@@ -64,13 +63,13 @@ export default async function LandingPageDetail({ params, searchParams }: {
   const result = await readAuthorized(readLandingPageManagementDetail(account, landingPageId, query.versao));
   if (!result) notFound();
 
-  const { identity, version, versions, creationBrief, canRename, accountId, canStartBrief } = result;
+  const { identity, version, versions, creationBrief, canRename, canStartBrief } = result;
   const conversation = await readAuthorized(readCreativeDialogue(account, identity.id));
   const environment = resolveOpenAiWorkloadEnvironment();
   const listHref = `/a/${encodeURIComponent(account)}/landing-pages`;
   const notes = version && typeof version.context_snapshot.notes === "string" ? version.context_snapshot.notes : null;
   const canStartPersonalized = Boolean(creationBrief && canStartBrief && creativeRequestsEnabled()
-    && environment !== "unknown" && creativeBaseSharingAllowed(accountId));
+    && environment !== "unknown");
   const conversationProps = conversation && {
     account, landingPageId: identity.id,
     brief: Boolean(creationBrief),
