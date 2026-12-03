@@ -319,7 +319,7 @@ export async function saveAgentBasePilotAction(input: Readonly<{
   catalogState: string; nicheRevision: string;
 }>) {
   const fail = (message: string, unconfirmed = false) => ({ ok: false as const, message, unconfirmed });
-  const unconfirmed = () => fail("Não foi possível confirmar o salvamento da Categoria 3. Confira o conteúdo atual antes de gerar novamente.", true);
+  const unconfirmed = () => fail("Não foi possível confirmar o salvamento da Categoria 3. Atualize a página para conferir o conteúdo antes de gerar novamente.", true);
   const environment = resolveAgentBaseEnvironment();
   if (!environment) return fail("A geração da Categoria 3 não está disponível.");
   if (!input || typeof input.account !== "string" || !Number.isSafeInteger(input.version) || input.version <= 0 ||
@@ -359,8 +359,8 @@ export async function saveAgentBasePilotAction(input: Readonly<{
     if (saved.error === "unconfirmed" ||
         (saved.error === "no_receipt" && (!definitions.ok || !niche.ok || base?.ok === false))) return unconfirmed();
     if (saved.error === "invalid" || (catalogMatches && !validContent)) return fail("A solicitação de salvamento é incompatível com a geração.");
-    return fail("A Base, o nicho ou o catálogo mudou durante a geração. Confira o conteúdo atual.");
+    return fail("A Base, o nicho ou o catálogo mudou durante a geração. Atualize a página para conferir o conteúdo atual.");
   }
-  revalidatePath(`/a/${access.value.accountSubdomain}/base-comunicacao`);
+  if (!saved.replayed) revalidatePath(`/a/${access.value.accountSubdomain}/base-comunicacao`);
   return { ok: true as const, replayed: saved.replayed };
 }

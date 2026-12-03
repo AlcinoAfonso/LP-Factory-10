@@ -17,7 +17,7 @@ import { CommunicationBaseTabs, CommunicationBaseIntroduction } from "./Communic
 import styles from "./CommunicationBase.module.css";
 import { AccountNicheConversation } from "../_components/AccountNicheConversation";
 import { loadBaseNicheConversationAction } from "../niche-resolution-actions";
-import { CommunicationStageOne, CommunicationStageTwo, StartCommunicationBaseForm } from "./CommunicationSectionEditor";
+import { CommunicationBaseSaveFeedback, CommunicationStageOne, CommunicationStageTwo, StartCommunicationBaseForm } from "./CommunicationSectionEditor";
 
 export const viewport: Viewport = { colorScheme: "only light" };
 
@@ -83,6 +83,7 @@ export default async function CommunicationBasePage({ params }: PageProps) {
             </Link>
           </header>
         </div>
+        <CommunicationBaseSaveFeedback key={access.value.accountId}>
         {!result.ok ? (
           <FeedbackMessage tone="error">
             Não foi possível carregar a Base agora. Atualize a página e tente novamente.
@@ -114,13 +115,13 @@ export default async function CommunicationBasePage({ params }: PageProps) {
             ) : null}
             <CommunicationBaseTabs stageOne={<CommunicationStageOne account={access.value.accountSubdomain}
               base={base} canEdit={access.value.canEdit} structured={structured} definitions={definitions.ok ? definitions.value : []} />}
-              stageTwo={<CommunicationStageTwo key={base.accountId} account={access.value.accountSubdomain}
-                inputStateKey={`${stageTwoInputStateKey(base)}:${taxonomy.ok ? taxonomy.niche?.taxonId ?? "" : "error"}:${taxonomy.ok ? taxonomy.niche?.revision ?? "" : ""}`}
+              stageTwo={<CommunicationStageTwo key={`${stageTwoInputStateKey(base)}:${taxonomy.ok ? taxonomy.niche?.taxonId ?? "" : "error"}:${taxonomy.ok ? taxonomy.niche?.revision ?? "" : ""}`} account={access.value.accountSubdomain}
                 base={base} canEdit={access.value.canEdit} canGenerate={canGenerate}
                 structured={structured} definitions={definitions.ok ? definitions.value : []} pilotEnabled={resolveAgentBaseEnvironment() !== null} pilotCatalogKey={pilotCatalogKey} />}
               materials={structured ? <CommunicationMaterials account={access.value.accountSubdomain} base={base} canEdit={access.value.canEdit} definitions={definitions.ok ? definitions.value : []} /> : undefined} />
           </div>
         )}
+        </CommunicationBaseSaveFeedback>
       </div>
     </main>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { createContext, useActionState, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -38,7 +38,7 @@ import {
 } from "./actions";
 
 const INITIAL_STATE: CommunicationActionState = { status: "idle", message: "" };
-const PILOT_SAVE_UNCONFIRMED = "Não foi possível confirmar o salvamento da Categoria 3. Confira o conteúdo atual antes de gerar novamente.";
+const PILOT_SAVE_UNCONFIRMED = "Não foi possível confirmar o salvamento da Categoria 3. Atualize a página para conferir o conteúdo antes de gerar novamente.";
 const CommunicationTextEditor = dynamic(
   () => import("./_components/CommunicationTextEditor").then(mod => mod.CommunicationTextEditor),
   { ssr: false },
@@ -389,23 +389,24 @@ type CommunicationStageTwoProps = Readonly<{
 }>;
 
 type CategoryThreeSaveFeedback = Readonly<{ tone: "success" | "error"; message: string }>;
+const CategoryThreeSaveFeedbackContext = createContext<(feedback: CategoryThreeSaveFeedback | null) => void>(() => {});
 
-export function CommunicationStageTwo({ inputStateKey, ...props }: CommunicationStageTwoProps & Readonly<{ inputStateKey: string }>) {
-  // Refreshing a changed niche or confirmed input resets the editor, but the save outcome still belongs to this account.
+export function CommunicationBaseSaveFeedback({ children }: Readonly<{ children: ReactNode }>) {
   const [saveFeedback, setSaveFeedback] = useState<CategoryThreeSaveFeedback | null>(null);
   return (
-    <section aria-label="Inteligência de comunicação" className="space-y-2">
+    <CategoryThreeSaveFeedbackContext.Provider value={setSaveFeedback}>
       {saveFeedback ? <FeedbackMessage tone={saveFeedback.tone}>{saveFeedback.message}</FeedbackMessage> : null}
-      <CommunicationStageTwoContent key={inputStateKey} {...props} onSaveFeedback={setSaveFeedback} />
-    </section>
+      {children}
+    </CategoryThreeSaveFeedbackContext.Provider>
   );
 }
 
-function CommunicationStageTwoContent({
+export function CommunicationStageTwo({
   account, base, canEdit, canGenerate = false, structured = false, definitions = communicationSections,
-  pilotEnabled = false, pilotCatalogKey = "", onSaveFeedback,
-}: CommunicationStageTwoProps & Readonly<{ onSaveFeedback: (feedback: CategoryThreeSaveFeedback | null) => void }>) {
+  pilotEnabled = false, pilotCatalogKey = "",
+}: CommunicationStageTwoProps) {
   const router = useRouter();
+  const onSaveFeedback = useContext(CategoryThreeSaveFeedbackContext);
   const [pilotPending, startPilotTransition] = useTransition();
   const [pilotSources, setPilotSources] = useState<Readonly<{ version: number; catalogKey: string; sections: readonly AgentBasePilotSection[] }> | null>(null);
   const [pilotProgress, setPilotProgress] = useState("");
@@ -473,17 +474,18 @@ function CommunicationStageTwoContent({
         if (!saved || (!saved.ok && saved.unconfirmed)) saved = await save();
         if (!saved.ok) {
           onSaveFeedback({ tone: "error", message: saved.message });
-          router.refresh();
           return;
         }
-        if (!saved.replayed) setPilotSources({ version: requestedVersion + 1, catalogKey: pilotCatalogKey, sections });
-        onSaveFeedback({ tone: "success", message: saved.replayed ? "O salvamento anterior da Categoria 3 foi confirmado." :
-          "Categoria 3 atualizada e salva. Você pode editar cada seção." });
+        if (saved.replayed) {
+          onSaveFeedback({ tone: "success", message: "O salvamento anterior da Categoria 3 foi confirmado. Atualize a página para ver o conteúdo atual." });
+          return;
+        }
+        setPilotSources({ version: requestedVersion + 1, catalogKey: pilotCatalogKey, sections });
+        onSaveFeedback({ tone: "success", message: "Categoria 3 atualizada e salva. Você pode editar cada seção." });
         router.refresh();
       } catch {
         if (saveStarted) {
           onSaveFeedback({ tone: "error", message: PILOT_SAVE_UNCONFIRMED });
-          router.refresh();
         } else {
           setPilotMessage("Não foi possível concluir a geração. O conteúdo salvo foi preservado.");
         }
@@ -526,7 +528,7 @@ function CommunicationStageTwoContent({
   }
 
   return (
-    <>
+    <section aria-label="Inteligência de comunicação" className="space-y-2">
       {canEdit && !canGenerate ? <div className="rounded-lg border border-border px-3 py-2">
         <p className="text-sm text-muted-foreground">Defina e confirme um nicho oficial para gerar sugestões com IA. A edição manual continua disponível.</p>
       </div> : null}
@@ -592,7 +594,7 @@ function CommunicationStageTwoContent({
             pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
             setSaveInFlightCount(pendingSavesRef.current);
           }} /></>} />
-    </>
+    </section>
   );
 }
 
