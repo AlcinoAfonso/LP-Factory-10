@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { AgentBaseEnvironment } from "../config";
 import type { AgentBasePilotSection } from "./pilot";
 
@@ -24,4 +24,23 @@ export function resolveAgentBaseGenerationId(previous: readonly AgentBasePilotSe
   const generationId = previous[0].generationId;
   return generationId && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(generationId) &&
     previous.every(section => section.generationId === generationId) ? generationId : null;
+}
+
+export function verifiedAgentBaseSave(
+  secret: string | undefined, environment: AgentBaseEnvironment, accountId: string, version: number,
+  catalogState: string, nicheRevision: string, sections: readonly AgentBasePilotSection[],
+): { generationId: string; requestDigest: string } | null {
+  try {
+    if (!sections.length || !catalogState || !nicheRevision) return null;
+    const generationId = resolveAgentBaseGenerationId(sections);
+    if (!generationId) return null;
+    const digest = createHash("sha256");
+    for (const section of sections) {
+      if (!section?.proof || !verifiedPilotProof(secret, environment, accountId, version, catalogState, nicheRevision, section)) return null;
+      digest.update(section.proof);
+    }
+    return { generationId, requestDigest: digest.digest("hex") };
+  } catch {
+    return null;
+  }
 }

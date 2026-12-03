@@ -1,4 +1,4 @@
-import { pilotProof, resolveAgentBaseGenerationId, verifiedPilotProof } from "./generation-proof";
+import { pilotProof, resolveAgentBaseGenerationId, verifiedAgentBaseSave, verifiedPilotProof } from "./generation-proof";
 import assert from "node:assert/strict";
 import { agentBasePilotOrder, agentBasePilotCatalogState, buildAgentBasePilotPrompt, parseAgentBasePilotResponse, sanitizeAgentBasePilotFailureReason, selectAgentBasePilotInput } from "./pilot";
 import { AGENT_BASE_PROMPT, AGENT_BASE_PROMPT_VERSION } from "./base-prompt";
@@ -448,6 +448,24 @@ assert.equal(verifiedPilotProof(...scope, { ...signedSection, generationId: seco
 assert.equal(verifiedPilotProof("fixture-key", "production", "account-a", 1, "catalog", "niche", signedSection), false);
 assert.equal(verifiedPilotProof("fixture-key", "preview", "account-b", 1, "catalog", "niche", signedSection), false);
 assert.equal(resolveAgentBaseGenerationId([signedSection]), firstGeneration);
+const signedAudience = { ...signedSection, key: "audience" };
+signedAudience.proof = pilotProof(...scope, signedAudience) ?? undefined;
+const delivery = [signedSection, signedAudience];
+const receipt = verifiedAgentBaseSave(...scope, delivery);
+assert.equal(receipt?.generationId, firstGeneration);
+assert.deepEqual(verifiedAgentBaseSave(...scope, structuredClone(delivery)), receipt);
+assert.notEqual(verifiedAgentBaseSave(...scope, [...delivery].reverse())?.requestDigest, receipt?.requestDigest);
+assert.notEqual(verifiedAgentBaseSave(...scope, [signedSection])?.requestDigest, receipt?.requestDigest);
+for (const changed of [
+  { ...signedSection, value: "Modified content" },
+  { ...signedSection, proof: "a".repeat(64) },
+  { ...signedSection, generationId: secondGeneration },
+]) assert.equal(verifiedAgentBaseSave(...scope, [changed, signedAudience]), null);
+assert.equal(verifiedAgentBaseSave("fixture-key", "production", "account-a", 1, "catalog", "niche", delivery), null);
+assert.equal(verifiedAgentBaseSave("fixture-key", "preview", "account-b", 1, "catalog", "niche", delivery), null);
+assert.equal(verifiedAgentBaseSave("fixture-key", "preview", "account-a", 2, "catalog", "niche", delivery), null);
+assert.equal(verifiedAgentBaseSave("fixture-key", "preview", "account-a", 1, "new catalog", "niche", delivery), null);
+assert.equal(verifiedAgentBaseSave("fixture-key", "preview", "account-a", 1, "catalog", "new niche", delivery), null);
 assert.equal(resolveAgentBaseGenerationId([signedSection, { ...signedSection, generationId: secondGeneration }]), null);
 const legacySection = { ...firstSection, generationId: undefined };
 assert.equal(verifiedPilotProof(...scope, { ...legacySection, proof: pilotProof(...scope, legacySection) ?? undefined }), true);

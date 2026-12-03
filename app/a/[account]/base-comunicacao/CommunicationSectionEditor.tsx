@@ -38,6 +38,7 @@ import {
 } from "./actions";
 
 const INITIAL_STATE: CommunicationActionState = { status: "idle", message: "" };
+const PILOT_SAVE_UNCONFIRMED = "Não foi possível confirmar o salvamento da Categoria 3. Confira o conteúdo atual antes de gerar novamente.";
 const CommunicationTextEditor = dynamic(
   () => import("./_components/CommunicationTextEditor").then(mod => mod.CommunicationTextEditor),
   { ssr: false },
@@ -429,6 +430,7 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
       const sections: AgentBasePilotSection[] = [];
       let catalogState = "";
       let nicheRevision = "";
+      let saveStarted = false;
       try {
         for (const [index, definition] of stageTwo.entries()) {
           setPilotProgress(`Gerando ${index + 1} de ${stageTwo.length}: ${definition.label}…`);
@@ -447,15 +449,26 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
           nicheRevision = result.nicheRevision;
         }
         setPilotProgress("Salvando a Categoria 3…");
-        const saved = await saveAgentBasePilotAction({
+        const save = () => saveAgentBasePilotAction({
           account, version: requestedVersion, sections, catalogState, nicheRevision,
         });
-        if (!saved.ok) { setPilotError(true); setPilotMessage(saved.message); return; }
-        setPilotSources({ version: requestedVersion + 1, catalogKey: pilotCatalogKey, sections });
-        setPilotMessage("Categoria 3 atualizada e salva. Você pode editar cada seção.");
+        saveStarted = true;
+        let saved = await save().catch(() => null);
+        if (!saved || (!saved.ok && saved.unconfirmed)) saved = await save();
+        if (!saved.ok) {
+          setPilotError(true);
+          setPilotMessage(saved.message);
+          router.refresh();
+          return;
+        }
+        if (!saved.replayed) setPilotSources({ version: requestedVersion + 1, catalogKey: pilotCatalogKey, sections });
+        setPilotMessage(saved.replayed ? "O salvamento anterior da Categoria 3 foi confirmado." :
+          "Categoria 3 atualizada e salva. Você pode editar cada seção.");
         router.refresh();
       } catch {
-        setPilotError(true); setPilotMessage("Não foi possível concluir a geração. O conteúdo salvo foi preservado.");
+        setPilotError(true);
+        setPilotMessage(saveStarted ? PILOT_SAVE_UNCONFIRMED : "Não foi possível concluir a geração. O conteúdo salvo foi preservado.");
+        if (saveStarted) router.refresh();
       } finally {
         setPilotProgress("");
         finishStageTwoGeneration();
