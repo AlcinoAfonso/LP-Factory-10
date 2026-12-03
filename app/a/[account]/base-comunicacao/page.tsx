@@ -19,7 +19,7 @@ import { AccountNicheConversation } from "../_components/AccountNicheConversatio
 import { loadBaseNicheConversationAction } from "../niche-resolution-actions";
 import { CommunicationBaseSaveFeedback, CommunicationStageOne, CommunicationStageTwo, StartCommunicationBaseForm } from "./CommunicationSectionEditor";
 
-export const viewport: Viewport = { colorScheme: "only light" };
+export const viewport: Viewport = { colorScheme: "light dark" };
 
 type PageProps = Readonly<{ params: Promise<{ account: string }> }>;
 
@@ -29,7 +29,7 @@ export default async function CommunicationBasePage({ params }: PageProps) {
   if (!access.ok) {
     if (access.error === "forbidden") notFound();
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+      <main data-communication-base-theme className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
         <h1 className="text-2xl font-semibold">Base de Comunicação</h1>
         <p role={access.error === "read_failed" ? "alert" : "status"}
           className="mt-4 text-sm text-muted-foreground">
@@ -58,7 +58,7 @@ export default async function CommunicationBasePage({ params }: PageProps) {
   const pilotCatalogKey = createHash("sha256").update(agentBasePilotCatalogState(definitions.ok ? definitions.value : [])).digest("hex");
 
   return (
-    <main className={`${styles.surface} mx-auto max-w-5xl px-4 pb-4 pt-2 sm:px-6 sm:py-6`}>
+    <main data-communication-base-theme className={`${styles.surface} mx-auto max-w-5xl px-4 pb-4 pt-2 sm:px-6 sm:py-6`}>
       <div className="space-y-1">
         <div>
           <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">

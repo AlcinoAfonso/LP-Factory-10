@@ -1,13 +1,30 @@
 /* Only this account surface; shared typography and semantic tokens stay intact. */
 .surface {
-  color-scheme: only light;
-  background-color: theme("colors.surface.base");
+  background-color: hsl(var(--background));
+}
+
+:global(.dark) .surface {
+  --base-muted-copy: color-mix(in srgb, hsl(var(--muted-foreground)) 95%, hsl(var(--background)));
+  --base-intro-title: hsl(var(--primary));
+  --base-intro-copy: hsl(var(--foreground));
+  --base-intro-border: hsl(var(--border));
+  --base-intro-caption: hsl(var(--muted-foreground));
+}
+
+@media (prefers-color-scheme: dark) {
+  .surface {
+    --base-muted-copy: color-mix(in srgb, hsl(var(--muted-foreground)) 95%, hsl(var(--background)));
+    --base-intro-title: hsl(var(--primary));
+    --base-intro-copy: hsl(var(--foreground));
+    --base-intro-border: hsl(var(--border));
+    --base-intro-caption: hsl(var(--muted-foreground));
+  }
 }
 
 .surface :global(.text-muted-foreground),
 .surface textarea::placeholder,
 .surface input::placeholder {
-  color: color-mix(in srgb, theme("colors.graytech.500") 85%, theme("colors.graytech.600")) !important;
+  color: var(--base-muted-copy, color-mix(in srgb, theme("colors.graytech.500") 85%, theme("colors.graytech.600"))) !important;
 }
 
 .surface :global(.text-muted-foreground) {
@@ -32,12 +49,6 @@
 .surface textarea::placeholder,
 .surface input::placeholder {
   font-size: 1em;
-}
-
-:global(.dark) .surface :global(.text-muted-foreground),
-:global(.dark) .surface textarea::placeholder,
-:global(.dark) .surface input::placeholder {
-  color: color-mix(in srgb, hsl(var(--muted-foreground)) 95%, hsl(var(--background))) !important;
 }
 
 /* Selected editorial introduction; mobile sizing and scroll fallback stay intact. */
@@ -70,7 +81,7 @@
 
   .introTitle {
     max-width: 24rem;
-    color: theme("colors.brand.700");
+    color: var(--base-intro-title, theme("colors.brand.700"));
     font-size: 2.5rem;
     font-weight: 700;
     line-height: 1.1;
@@ -91,7 +102,7 @@
   }
 
   .introDialog .introCopy {
-    color: theme("colors.ink.800") !important;
+    color: var(--base-intro-copy, rgb(42 42 42)) !important;
     font-size: 1rem !important;
     line-height: 1.6;
   }
@@ -116,13 +127,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    border-top: 1px solid theme("colors.surface.border");
+    border-top: 1px solid var(--base-intro-border, theme("colors.surface.border"));
     padding: 1.25rem 2.5rem;
   }
 
   .introFooter label {
     justify-content: flex-start;
-    color: theme("colors.graytech.600") !important;
+    color: var(--base-intro-caption, theme("colors.graytech.600")) !important;
     font-size: 0.875rem !important;
   }
 
@@ -132,21 +143,6 @@
     margin: 0 0 0 auto;
   }
 
-  :global(.dark) .introTitle {
-    color: hsl(var(--primary));
-  }
-
-  :global(.dark) .introDialog .introCopy {
-    color: hsl(var(--foreground)) !important;
-  }
-
-  :global(.dark) .introFooter {
-    border-color: hsl(var(--border));
-  }
-
-  :global(.dark) .introFooter label {
-    color: hsl(var(--muted-foreground)) !important;
-  }
 }
 
 /* Editors fill the dialog while keeping explicit actions outside the scrolling content. */

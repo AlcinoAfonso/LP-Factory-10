@@ -1,7 +1,10 @@
 import type { Config } from 'tailwindcss'
 
 const config: Config = {
-  darkMode: ['class'],
+  darkMode: ['variant', [
+    '&:is(.dark *)',
+    '@media (prefers-color-scheme: dark) { &:is(html:has([data-communication-base-theme]) *) }',
+  ]],
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -59,7 +62,7 @@ const config: Config = {
 
         // ===== LP Factory 10 palette v1 (novos tokens; sem colisão) =====
         brand: {
-          50: '#EAF3FF',
+          50: 'rgb(var(--brand-tint-rgb, 234 243 255) / <alpha-value>)',
           500: '#2F8CFF',
           600: '#1F78F2',
           700: '#1763D6',
@@ -70,7 +73,7 @@ const config: Config = {
         },
         ink: {
           900: '#1A1A1A',
-          800: '#2A2A2A',
+          800: 'rgb(var(--ink-secondary-rgb, 42 42 42) / <alpha-value>)',
         },
         graytech: {
           600: '#5A5A5A',
@@ -80,13 +83,13 @@ const config: Config = {
         },
         surface: {
           base: '#FFFFFF',
-          app: '#F7F9FC',
+          app: 'rgb(var(--surface-app-rgb, 247 249 252) / <alpha-value>)',
           border: '#E9EEF5',
         },
         state: {
-          success: '#15803D',
-          error: '#B91C1C',
-          warning: '#D97706',
+          success: 'rgb(var(--state-success-rgb, 21 128 61) / <alpha-value>)',
+          error: 'rgb(var(--state-error-rgb, 185 28 28) / <alpha-value>)',
+          warning: 'rgb(var(--state-warning-rgb, 217 119 6) / <alpha-value>)',
         },
       },
       borderRadius: {
