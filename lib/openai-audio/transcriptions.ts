@@ -3,7 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import {
   boundedOpenAiProviderErrorMetadata, closeOpenAiCostOccurrence, confirmOpenAiCostAdmission,
-  openAiCostRecorder, readOpenAiProviderErrorMetadata,
+  OPENAI_ACTIVE_CONFIGURATION_MISMATCH, openAiCostRecorder, readOpenAiProviderErrorMetadata,
   type OpenAiCostEconomicContext, type OpenAiCostExecutionOrigin, type OpenAiCostOperationTerminal,
   type OpenAiCostRecorder, type OpenAiTranscriptionUsage,
 } from "../openai-costs";
@@ -59,7 +59,7 @@ export async function requestOpenAiTranscription(input: Readonly<{
   form.set("model", model);
   form.set("response_format", "json");
   const signal = AbortSignal.timeout(30_000);
-  const { terminal, text } = await dispatch(apiKey, form, signal, dependencies.fetch ?? fetch);
+  const { terminal, text } = await dispatch(apiKey, model, form, signal, dependencies.fetch ?? fetch);
   const finishedAt = new Date().toISOString();
   await Promise.allSettled([
     recorder.finishOperation({ ...terminal, modality: "audio_transcription", operationId, finishedAt }),
@@ -85,7 +85,7 @@ type ProviderResult = Readonly<{
   terminal: Omit<OpenAiCostOperationTerminal, "operationId" | "finishedAt">;
 }>;
 
-async function dispatch(apiKey: string, body: FormData, signal: AbortSignal, transport: typeof fetch): Promise<ProviderResult> {
+async function dispatch(apiKey: string, requestedModel: string, body: FormData, signal: AbortSignal, transport: typeof fetch): Promise<ProviderResult> {
   try {
     const response = await transport("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body, signal, cache: "no-store", redirect: "error",
@@ -99,11 +99,16 @@ async function dispatch(apiKey: string, body: FormData, signal: AbortSignal, tra
     const record = asRecord(payload);
     const text = typeof record?.text === "string" ? record.text.trim() : "";
     const usage = asRecord(record?.usage);
-    const model = record?.model;
-    const appliedModel = boundedOpenAiProviderErrorMetadata(model);
-    const transcriptionUsage = model != null && !appliedModel ? { type: "unavailable" } as const : readDurationUsage(usage);
+    const returnedModel = record?.model;
+    const safeModel = boundedOpenAiProviderErrorMetadata(returnedModel);
+    const appliedModel = safeModel === returnedModel ? safeModel : null;
+    const transcriptionUsage = readDurationUsage(usage);
     const tokens = transcriptionUsage.type === "tokens" ? readTokens(usage) : null;
     const evidence = { ...receipt, appliedModel, transcriptionUsage, usage: tokens };
+    if (record && Object.hasOwn(record, "model") && appliedModel !== requestedModel) return {
+      terminal: { ...evidence, result: "failure", failureCategory: "provider_error",
+        providerErrorCode: OPENAI_ACTIVE_CONFIGURATION_MISMATCH },
+    };
     if (!text || text.length > 4000 || signal.aborted) return {
       terminal: { ...evidence, result: "failure", failureCategory: signal.aborted ? "timeout" : "invalid_response" },
     };

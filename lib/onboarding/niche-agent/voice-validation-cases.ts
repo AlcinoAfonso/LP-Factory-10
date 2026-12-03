@@ -5,6 +5,7 @@ import { before, test } from "node:test";
 import nodeModule from "node:module";
 import { BlobSource, Input, MP4, WEBM } from "mediabunny";
 import { calculateOpenAiOperationCost, clientOpenAiCostContext, createOpenAiCostRecorder, hasOpenAiTranscriptionTariff,
+  lpFactoryOpenAiCostContext, OPENAI_ACTIVE_CONFIGURATION_MISMATCH,
   type OpenAiCostExecutionContext, type OpenAiCostOperationTerminal } from "../../openai-costs";
 import { readWithOpenAiTranscriptionCompatibility } from "../../openai-workloads/adapters/operationalConfigurationAdapterCore";
 import { translateOpenAiActiveCostRows } from "../../openai-costs/adapters/activeCostReadModelAdapterCore";
@@ -159,6 +160,43 @@ test("falha após consumo preserva duração comprovada e tokens sem tarifa fica
   assert.equal(unavailable.costUsd, null);
   assert.deepEqual(unavailable.pricingSnapshot?.transcriptionUsage, { type: "tokens" });
   assert.ok(!JSON.stringify(terminals).includes("Pode entrar no rascunho"));
+});
+
+test("modelo ausente é aceito sem modelo aplicado e modelo explícito exige identidade exata", async () => {
+  const { recorder, terminals } = recorderFixture();
+  const priceInput = { model: input.configuration.model, startedAt: "2026-12-04T00:00:00Z" };
+  for (const responseModel of [{}, { model: input.configuration.model }]) {
+    const result = await requestOpenAiTranscription({ ...input, captureId: crypto.randomUUID() }, {
+      recorder, fetch: async () => Response.json({ text: "Rascunho", ...responseModel }),
+    });
+    assert.equal(result.ok && result.text, "Rascunho");
+    assert.equal(terminals.at(-1)?.appliedModel, responseModel.model ?? null);
+  }
+
+  for (const [model, sanitizedModel] of [["other-audio", "other-audio"], [" model com espaços ", null],
+    [" gpt-transcribe ", null], ["", null], [null, null], [42, null]] as const) {
+    const result = await requestOpenAiTranscription({
+      ...input, captureId: crypto.randomUUID(), executionOrigin: "administrative_proof", economicContext: lpFactoryOpenAiCostContext,
+    }, {
+      recorder, fetch: async () => Response.json({ model, text: "Texto que deve ser descartado",
+        usage: { type: "duration", seconds: 2.4 } }, { headers: { "x-request-id": "req_model_check" } }),
+    });
+    assert.deepEqual(result, { ok: false, reason: "provider" });
+    const terminal = terminals.at(-1)!;
+    assert.equal(terminal.result, "failure");
+    assert.equal(terminal.failureCategory, "provider_error");
+    assert.equal(terminal.providerErrorCode, OPENAI_ACTIVE_CONFIGURATION_MISMATCH);
+    assert.equal(terminal.providerRequestId, "req_model_check");
+    assert.equal(terminal.httpStatus, 200);
+    assert.equal(terminal.appliedModel, sanitizedModel);
+    assert.deepEqual(terminal.transcriptionUsage, { type: "duration", seconds: "2.4" });
+    const financial = calculateOpenAiOperationCost({ ...priceInput, ...terminal });
+    assert.equal(financial.costUsd, null);
+    assert.equal(financial.costUnavailableReason, "transcription_model_incompatible");
+    assert.deepEqual(financial.pricingSnapshot?.transcriptionUsage, terminal.transcriptionUsage);
+    assert.ok(!JSON.stringify(terminal).includes("Texto que deve ser descartado"));
+  }
+  assert.equal(terminals.length, 8);
 });
 
 test("ausência do novo campo no banco permite a leitura administrativa legada", async () => {
