@@ -14,6 +14,9 @@ for (const invalid of ["", "../secret", "12345678-1234-4abc-8abc-123456789abc?pa
 assert.equal(pilotClientFailureKind(new Error("Connection closed.")), "connection_closed");
 assert.equal(pilotClientFailureKind(new TypeError("Failed to fetch")), "network");
 assert.equal(pilotClientFailureKind(new SyntaxError("Unexpected end of JSON input")), "decode");
+assert.equal(pilotClientFailureKind(new SyntaxError("Unterminated string in JSON")), "decode");
+assert.equal(pilotClientFailureKind(new Error("Unterminated string in JSON")), "decode");
+assert.equal(pilotClientFailureKind(new TypeError("terminated")), "connection_closed");
 assert.equal(pilotClientFailureKind(new DOMException("Aborted", "AbortError")), "aborted");
 assert.equal(pilotClientFailureKind(new Error("Sensitive business data: should never be logged")), "unexpected");
 
@@ -56,7 +59,7 @@ test("local HTTP trace distinguishes server rejection, reply decoding and the ne
     } else {
       events.push(`${serverArrivals}:server_signed_return`);
       const body = JSON.stringify({ ok: true, key: keys[serverArrivals - 1] });
-      response.end(mode === "truncated_fourth" && serverArrivals === 4 ? body.slice(0, -1) : body);
+      response.end(mode === "truncated_fourth" && serverArrivals === 4 ? body.slice(0, -2) : body);
     }
   });
   await new Promise<void>((resolve, reject) => {
