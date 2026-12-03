@@ -17,6 +17,7 @@ import { resolvePreferredNameFromAuth } from "../policy";
 import { isE1011PassageEnabled, isE1012AttendanceEnabled } from "../config";
 import { z } from "zod";
 import { readNicheBusinessNameCandidate, type SynthesisWrite } from "../../niche-agent/dialogue";
+import { dialogueState } from "../../niche-agent/runtime";
 
 type ConversationRow = {
   id: string;
@@ -98,6 +99,25 @@ function writeFailure(error: unknown): PendingSetupWriteResult {
     return { ok: false, reason: "invalid" };
   }
   return { ok: false, reason: "write_failed" };
+}
+
+export async function isPendingSetupDialogueAvailableForVoice(input: Readonly<{
+  accountId: string; userId: string; dialogueId: string; version: number;
+}>): Promise<boolean> {
+  const service = createServiceClient();
+  const [conversation, dialogue] = await Promise.all([
+    service.from("account_pending_setup_conversations").select("version,stage,business_display_name")
+      .eq("id", input.dialogueId).eq("account_id", input.accountId).eq("user_id", input.userId).maybeSingle(),
+    service.from("account_dialogues").select("niche_state")
+      .eq("id", input.dialogueId).eq("account_id", input.accountId).eq("user_id", input.userId)
+      .eq("origin", "pending_setup").is("ended_at", null).is("pending_turn_token", null).maybeSingle(),
+  ]);
+  const state = dialogueState.safeParse(dialogue.data?.niche_state);
+  if (conversation.error || dialogue.error || !conversation.data || !state.success) return false;
+  const { version, stage, business_display_name } = conversation.data;
+  const ready = stage === "ready_to_complete" && (!isE1011PassageEnabled() || Boolean(business_display_name));
+  return Number(version) === input.version && !ready && stage !== "completed" &&
+    (!state.data.requestId || state.data.requestId === state.data.lastRequestId);
 }
 
 export async function loadPendingSetupConversation(input: {

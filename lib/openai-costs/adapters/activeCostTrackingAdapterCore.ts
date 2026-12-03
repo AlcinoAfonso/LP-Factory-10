@@ -120,6 +120,15 @@ export function operationFinancialTerminal(
   }
   // Replay must use the closed snapshot, even after a tariff update.
   const snapshot = row.pricing_snapshot as Record<string, unknown> | null;
+  if (snapshot?.modality === "audio_transcription") {
+    const evidence = snapshot.transcriptionUsage as OpenAiCostOperationTerminal["transcriptionUsage"];
+    const usage = input.transcriptionUsage ?? { type: "unavailable" };
+    if (input.modality !== snapshot.modality || (input.appliedModel ?? null) !== snapshot.appliedModel ||
+      evidence?.type !== usage.type || (evidence?.type === "duration" &&
+        (usage.type !== "duration" || evidence.seconds !== usage.seconds))) {
+      throw new OpenAiCostTrackingPersistenceError("conflict");
+    }
+  }
   if (snapshot && Object.hasOwn(snapshot, "appliedServiceTier")) {
     for (const key of ["requestedServiceTier", "appliedServiceTier", "appliedModel", "modality",
       "cacheWriteTokens30m", "cacheWriteTokens12h"] as const) {

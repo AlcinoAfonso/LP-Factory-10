@@ -10,6 +10,7 @@ import {
   type OpenAiModelCatalogReadResult,
 } from "@/openai-workloads";
 import { projectOpenAiWorkloadConfigurationOptions } from "@/openai-workloads/adapters/modelCatalogAdapterCore";
+import { readNicheTranscriptionCatalog } from "@/openai-workloads/adapters/nicheTranscriptionConfigurationAdapter";
 import { OpenAiConfigurationManager } from "./_components/OpenAiConfigurationManager";
 import { OpenAiModelCatalogManager } from "./_components/OpenAiModelCatalogManager";
 import { OpenAiWorkloadsTabs } from "./_components/OpenAiWorkloadsTabs";
@@ -29,13 +30,17 @@ export default async function OpenAiWorkloadsPage() {
   }
 
   const presentations = listOpenAiWorkloadPresentations();
-  const [configurationRead, catalogRead] = await Promise.all([
+  const [configurationRead, catalogRead, transcriptionCatalog] = await Promise.all([
     readConfigurationsSafely(),
     readCatalogSafely(),
+    readNicheTranscriptionCatalog(),
   ]);
   const catalogModels = catalogRead.ok ? catalogRead.value : null;
   const configurationOptions = catalogModels
-    ? projectOpenAiWorkloadConfigurationOptions(catalogModels, presentations)
+    ? projectOpenAiWorkloadConfigurationOptions(catalogModels, presentations).map((options) =>
+      transcriptionCatalog && options.workload === "pending_setup_conversation" ? {
+        ...options, transcriptionModels: transcriptionCatalog.filter((entry) => entry.available_for_selection).map((entry) => entry.model),
+      } : options)
     : [];
 
   return (
@@ -51,6 +56,7 @@ export default async function OpenAiWorkloadsPage() {
         models={
           <OpenAiModelCatalogManager
             models={catalogModels}
+            transcriptionModels={transcriptionCatalog}
             readErrorCode={catalogRead.ok ? null : catalogRead.error.code}
           />
         }

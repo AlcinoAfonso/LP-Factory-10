@@ -22,6 +22,7 @@ import { listOpenAiWorkloadPresentations } from "../registry";
 import { readCompleteOrderedPages } from "./modelCatalogAdapterCore";
 import {
   readWithOpenAiTierCompatibility,
+  readWithOpenAiTranscriptionCompatibility,
   translateOpenAiAdministrativeConfigurationRows,
   translateOperationalConfigurationRows,
   type OperationalConfigurationQueryResult,
@@ -39,27 +40,27 @@ export const readOpenAiAdministrativeConfigurations: OpenAiAdministrativeConfigu
       const supabase = createServiceClient();
       const [unitRead, revisionRead, activationRead] = await Promise.all([
         readCompleteOrderedPages(async (from, to) =>
-          readWithOpenAiTierCompatibility((includeTier) => supabase
+          readWithOpenAiTranscriptionCompatibility((includeAudio) => readWithOpenAiTierCompatibility((includeTier) => supabase
             .from("openai_workload_operational_configurations")
             .select(
-              "environment,workload,modality,active_revision_id,pending_revision_id,candidate_model,candidate_reasoning_effort,candidate_quality,candidate_image_model,candidate_saved_by,candidate_saved_at,configuration_version" + (includeTier ? ",candidate_service_tier" : ""),
+              "environment,workload,modality,active_revision_id,pending_revision_id,candidate_model,candidate_reasoning_effort,candidate_quality,candidate_image_model,candidate_saved_by,candidate_saved_at,configuration_version" + (includeTier ? ",candidate_service_tier" : "") + (includeAudio ? ",candidate_transcription_model" : ""),
             )
             .in("workload", managedWorkloads)
             .order("environment", { ascending: true })
             .order("workload", { ascending: true })
-            .range(from, to)),
+            .range(from, to))),
         ),
         readCompleteOrderedPages(async (from, to) =>
-          readWithOpenAiTierCompatibility((includeTier) => supabase
+          readWithOpenAiTranscriptionCompatibility((includeAudio) => readWithOpenAiTierCompatibility((includeTier) => supabase
             .from("openai_workload_configuration_revisions")
             .select(
-              "id,environment,workload,modality,revision_number,model,reasoning_effort,quality,image_model,validated_by,validated_at" + (includeTier ? ",service_tier" : ""),
+              "id,environment,workload,modality,revision_number,model,reasoning_effort,quality,image_model,validated_by,validated_at" + (includeTier ? ",service_tier" : "") + (includeAudio ? ",transcription_model" : ""),
             )
             .in("workload", managedWorkloads)
             .order("environment", { ascending: true })
             .order("workload", { ascending: true })
             .order("revision_number", { ascending: true })
-            .range(from, to)),
+            .range(from, to))),
         ),
         readCompleteOrderedPages(async (from, to) =>
           supabase
@@ -102,6 +103,7 @@ export type OpenAiCandidateConfigurationReadResult =
         reasoningEffort: OpenAiReasoningEffort | null;
         quality: OpenAiImageQuality | null;
         imageModel: string | null;
+        transcriptionModel?: string | null;
         serviceTier: OpenAiServiceTier | null;
       }>;
     }>
@@ -113,14 +115,14 @@ export async function readOpenAiCandidateConfiguration(input: Readonly<{
 }>): Promise<OpenAiCandidateConfigurationReadResult> {
   try {
     const supabase = createServiceClient();
-    const { data, error } = await readWithOpenAiTierCompatibility((includeTier) => supabase
+    const { data, error } = await readWithOpenAiTranscriptionCompatibility((includeAudio) => readWithOpenAiTierCompatibility((includeTier) => supabase
       .from("openai_workload_operational_configurations")
       .select(
-        "environment,workload,configuration_version,candidate_model,candidate_reasoning_effort,candidate_quality,candidate_image_model" + (includeTier ? ",candidate_service_tier" : ""),
+        "environment,workload,configuration_version,candidate_model,candidate_reasoning_effort,candidate_quality,candidate_image_model" + (includeTier ? ",candidate_service_tier" : "") + (includeAudio ? ",candidate_transcription_model" : ""),
       )
       .eq("environment", input.environment)
       .eq("workload", input.workload)
-      .limit(2));
+      .limit(2)));
     if (error) return { ok: false, code: "READ_FAILED" };
     if (!Array.isArray(data) || data.length !== 1 || !isRecord(data[0])) {
       return { ok: false, code: "NOT_FOUND" };
@@ -139,7 +141,9 @@ export async function readOpenAiCandidateConfiguration(input: Readonly<{
       ? (row.candidate_quality as OpenAiImageQuality)
       : null;
     const imageModel = row.candidate_image_model == null ? null : technicalValue(row.candidate_image_model);
-    const validShape = reasoningEffort !== null && row.candidate_quality === null &&
+    const transcriptionModel = row.candidate_transcription_model == null ? null : technicalValue(row.candidate_transcription_model);
+    const validShape = (row.candidate_transcription_model == null ||
+      (input.workload === "pending_setup_conversation" && Boolean(transcriptionModel))) && reasoningEffort !== null && row.candidate_quality === null &&
       (input.workload === "landing_page_creative" ? Boolean(imageModel) : row.candidate_image_model === null) &&
       isValidOpenAiServiceTierSnapshot(model ?? "", row.candidate_service_tier, input.workload);
     return model && version !== null && validShape
@@ -151,6 +155,7 @@ export async function readOpenAiCandidateConfiguration(input: Readonly<{
             reasoningEffort,
             quality,
             imageModel,
+            ...(transcriptionModel ? { transcriptionModel } : {}),
             serviceTier: (row.candidate_service_tier ?? null) as OpenAiServiceTier | null,
           },
         }
@@ -173,10 +178,18 @@ export async function saveOpenAiConfigurationCandidate(input: Readonly<{
   reasoningEffort: OpenAiReasoningEffort | null;
   quality: OpenAiImageQuality | null;
   imageModel?: string | null;
+  transcriptionModel?: string | null;
   serviceTier?: OpenAiServiceTier | null;
   actorUserId: string;
   expectedVersion: number;
 }>): OpenAiOperationalMutationResult {
+  if (input.workload === "pending_setup_conversation" && input.transcriptionModel) {
+    return await createServiceClient().rpc("save_openai_niche_transcription_candidate_v1", {
+      p_environment: input.environment, p_model: input.model, p_reasoning_effort: input.reasoningEffort,
+      p_actor_user_id: input.actorUserId, p_expected_version: input.expectedVersion,
+      p_service_tier: input.serviceTier ?? null, p_transcription_model: input.transcriptionModel,
+    });
+  }
   return await createServiceClient().rpc(input.workload === "landing_page_creative"
     ? "save_openai_workload_configuration_candidate_v3"
     : input.serviceTier == null ? "save_openai_workload_configuration_candidate_v1" : "save_openai_workload_configuration_candidate_v2", {

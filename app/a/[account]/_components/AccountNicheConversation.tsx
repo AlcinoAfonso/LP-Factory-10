@@ -4,21 +4,21 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NicheConversation, nicheConversationHeaderClass } from "./NicheConversation";
 import {
-  converseBaseNicheAction, converseHomeNicheAction, transcribeBaseNichePreviewAction, type loadBaseNicheConversationAction,
+  converseBaseNicheAction, converseHomeNicheAction, transcribeBaseNicheAction, type loadBaseNicheConversationAction,
 } from "../niche-resolution-actions";
-import type { VoicePreviewControl } from "./useNicheVoicePreview";
+import type { NicheVoiceControl } from "./useNicheVoice";
 
 const blockedMessage = "A redefinição está indisponível porque a conta tem um produto cadastrado.";
 
-export function AccountNicheConversation({ account, state, home, voicePreview }: {
+export function AccountNicheConversation({ account, state, home, voiceEnabled }: {
   account: string;
   state: NonNullable<Awaited<ReturnType<typeof loadBaseNicheConversationAction>>>;
   home?: boolean;
-  voicePreview?: boolean;
+  voiceEnabled?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const voiceControl = useRef<VoicePreviewControl>(null);
+  const voiceControl = useRef<NicheVoiceControl>(null);
   const [hiddenDialogue, setHiddenDialogue] = useState<string | null>(null);
   const [opened, setOpened] = useState(Boolean(home && state.dialogue && !state.dialogue.ended));
   const [focus, setFocus] = useState(false);
@@ -57,8 +57,8 @@ export function AccountNicheConversation({ account, state, home, voicePreview }:
         version={dialogue?.version ?? 0} messages={dialogue?.messages ?? []} retry={dialogue?.retry}
         ended={state.blocked || dialogue?.ended} introductoryMessage={introduction} focusOnOpen={focus}
         label="Sua mensagem" branded={!home} submit={home ? converseHomeNicheAction : converseBaseNicheAction}
-        voiceAction={!home && voicePreview ? transcribeBaseNichePreviewAction : undefined}
-        voiceControl={!home && voicePreview ? voiceControl : undefined} />
+        voiceAction={!home && voiceEnabled ? transcribeBaseNicheAction : undefined}
+        voiceControl={!home && voiceEnabled ? voiceControl : undefined} />
       {state.blocked ? <p className="text-sm text-muted-foreground">{blockedMessage}</p> : dialogue?.ended ? (
         <Button variant="secondary" className="min-h-11" type="button" onClick={() => {
           setFocus(true);

@@ -11,7 +11,7 @@ import { requireCommunicationBaseAccess } from "../../../../lib/communication-ba
 import { readCommunicationBase, readPendingSetupInitialContext } from "../../../../lib/communication-base/adapters/communicationBaseAdapter";
 import { stageTwoInputStateKey } from "../../../../lib/communication-base/ui-state-keys";
 import { readOfficialNicheContext } from "../../../../lib/onboarding/niche-resolution/adapters/accountOfficialNicheAdapter";
-import { canUseVoicePreview } from "../../../../lib/onboarding/niche-agent/voice-preview";
+import { isNicheVoiceAvailable } from "../../../../lib/onboarding/niche-agent/voice";
 import { FeedbackMessage } from "@/components/ui/feedback-message";
 import { EmptyState } from "@/components/ui/empty-state";
 import { CommunicationBaseTabs, CommunicationBaseIntroduction } from "./CommunicationBaseTabs";
@@ -72,7 +72,7 @@ export default async function CommunicationBasePage({ params }: PageProps) {
             {nicheConversation || access.value.canEdit ? (
               <div className="col-start-1 row-start-2 min-w-0 sm:col-span-2">
                 {nicheConversation ? <AccountNicheConversation account={access.value.accountSubdomain} state={nicheConversation}
-                  voicePreview={canUseVoicePreview(access.value.accountId)} /> : (
+                  voiceEnabled={!nicheConversation.blocked && await isNicheVoiceAvailable()} /> : (
                   <FeedbackMessage tone="error">Não foi possível carregar a conversa de nicho. Atualize a página para tentar novamente.</FeedbackMessage>
                 )}
               </div>

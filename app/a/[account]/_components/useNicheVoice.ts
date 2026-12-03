@@ -2,11 +2,12 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
-  voicePreviewMaxBytes, voicePreviewMaxSeconds, type VoicePreviewAction,
-} from "@/onboarding/niche-agent/voice-preview-contract";
+  nicheVoiceMaxBytes, nicheVoiceMaxSeconds, type NicheVoiceAction,
+} from "@/onboarding/niche-agent/voice-contract";
 
 type Phase = "idle" | "permission" | "recording" | "transcribing";
 type Capture = {
+  id: string;
   stream?: MediaStream;
   recorder?: MediaRecorder;
   timer?: number;
@@ -20,15 +21,15 @@ const unavailable = "O microfone não está disponível. Você pode continuar di
 const interrupted = "A gravação foi interrompida. Grave novamente ou continue digitando.";
 const failed = "Não foi possível transcrever. Tente novamente ou continue digitando.";
 
-export type VoicePreviewControl = { cancel: () => void; hasAudio: () => boolean };
+export type NicheVoiceControl = { cancel: () => void; hasAudio: () => boolean };
 
-export function useNicheVoicePreview({
+export function useNicheVoice({
   account, dialogueId, version, action, onText,
 }: {
   account: string;
   dialogueId: string | null;
   version: number;
-  action?: VoicePreviewAction;
+  action?: NicheVoiceAction;
   onText: (value: string) => void;
 }) {
   const active = useRef<Capture | null>(null);
@@ -107,7 +108,7 @@ export function useNicheVoicePreview({
       return;
     }
 
-    const capture: Capture = { chunks: [], bytes: 0, send: false };
+    const capture: Capture = { id: crypto.randomUUID(), chunks: [], bytes: 0, send: false };
     active.current = capture;
     setElapsed(0);
     setNotice(null);
@@ -128,7 +129,7 @@ export function useNicheVoicePreview({
       recorder.ondataavailable = event => {
         if (active.current !== capture || !event.data.size) return;
         capture.bytes += event.data.size;
-        if (capture.bytes > voicePreviewMaxBytes) {
+        if (capture.bytes > nicheVoiceMaxBytes) {
           end("O áudio excedeu 3 MB. Grave uma mensagem mais curta ou continue digitando.");
           return;
         }
@@ -147,6 +148,7 @@ export function useNicheVoicePreview({
         capture.chunks.length = 0;
         const data = new FormData();
         data.set("account", account);
+        data.set("captureId", capture.id);
         if (dialogueId) data.set("dialogueId", dialogueId);
         data.set("version", String(version));
         data.set("audio", audio, type === "audio/mp4" ? "audio.mp4" : "audio.webm");
@@ -159,7 +161,7 @@ export function useNicheVoicePreview({
           }
           end();
           onText(result.text);
-          setNotice({ text: "Texto de teste adicionado. Revise antes de enviar." });
+          setNotice({ text: "Transcrição incluída. Revise o texto antes de enviar." });
         } catch {
           if (active.current === capture) end(failed);
         }
@@ -169,8 +171,8 @@ export function useNicheVoicePreview({
       setPhase("recording");
       capture.timer = window.setInterval(() => {
         const seconds = Math.floor((performance.now() - started) / 1000);
-        setElapsed(Math.min(seconds, voicePreviewMaxSeconds));
-        if (seconds >= voicePreviewMaxSeconds) stop();
+        setElapsed(Math.min(seconds, nicheVoiceMaxSeconds));
+        if (seconds >= nicheVoiceMaxSeconds) stop();
       }, 250);
     } catch (error) {
       if (active.current !== capture) return;

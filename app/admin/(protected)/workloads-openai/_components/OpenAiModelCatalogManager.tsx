@@ -3,6 +3,8 @@
 import { useActionState, useState } from "react";
 
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { Input } from "@/components/ui/input";
+import type { NicheTranscriptionCatalogEntry } from "@/openai-workloads/adapters/nicheTranscriptionConfigurationAdapter";
 import {
   openAiImageQualities,
   openAiReasoningEfforts,
@@ -12,6 +14,7 @@ import {
 import {
   addOpenAiModelCatalogModelAction,
   addOpenAiModelCatalogReasoningEffortAction,
+  manageNicheTranscriptionCatalogAction,
   reconcileOpenAiModelCatalogLunaAction,
   setOpenAiModelCatalogModelAvailabilityAction,
   setOpenAiModelCatalogParameterAvailabilityAction,
@@ -21,6 +24,7 @@ import {
 type Props = Readonly<{
   models: readonly OpenAiModelCatalogModel[] | null;
   readErrorCode?: string | null;
+  transcriptionModels?: readonly NicheTranscriptionCatalogEntry[] | null;
 }>;
 
 const initialState: OpenAiModelCatalogActionState = {
@@ -36,7 +40,7 @@ const primaryButtonClassName =
 const fieldClassName =
   "mt-1 min-h-11 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-4 focus-visible:ring-brand-600/30 disabled:cursor-not-allowed disabled:opacity-60";
 
-export function OpenAiModelCatalogManager({ models, readErrorCode = null }: Props) {
+export function OpenAiModelCatalogManager({ models, readErrorCode = null, transcriptionModels = null }: Props) {
   const [openModelPlacement, setOpenModelPlacement] = useState<{ key: string; secondary: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const openModelKey = openModelPlacement?.key ?? null;
@@ -108,10 +112,44 @@ export function OpenAiModelCatalogManager({ models, readErrorCode = null }: Prop
               ) : null}
             </div>
           )}
+          {transcriptionModels ? <TranscriptionCatalog models={transcriptionModels} /> : null}
         </div>
       )}
     </section>
   );
+}
+
+function TranscriptionCatalog({ models }: Readonly<{ models: readonly NicheTranscriptionCatalogEntry[] }>) {
+  return <details className="rounded-md border border-border bg-background">
+    <summary className="flex min-h-11 cursor-pointer items-center px-4 font-semibold focus-visible:ring-4 focus-visible:ring-brand-600/30">
+      Modelos de transcrição
+    </summary>
+    <div className="space-y-4 border-t border-border p-4">
+      <ul className="divide-y divide-border">
+        {models.map((entry) => <li key={entry.model} className="py-3"><TranscriptionCatalogForm entry={entry} /></li>)}
+      </ul>
+      <TranscriptionCatalogForm />
+    </div>
+  </details>;
+}
+
+function TranscriptionCatalogForm({ entry }: Readonly<{ entry?: NicheTranscriptionCatalogEntry }>) {
+  const [state, action, pending] = useActionState(manageNicheTranscriptionCatalogAction, initialState);
+  const label = entry?.available_for_selection ? "Indisponibilizar" : "Disponibilizar";
+  return <form action={action} className="space-y-2">
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      {entry ? <>
+        <span className="break-all font-mono text-sm">{entry.model}</span>
+        <input type="hidden" name="model" value={entry.model} />
+        <input type="hidden" name="expectedVersion" value={entry.catalog_version} />
+      </> : <label className="min-w-0 flex-1 text-sm">Identificador do modelo
+        <Input className="mt-1 min-h-11" name="model" maxLength={128} required />
+      </label>}
+      <button type="submit" name="intent" value={entry ? (entry.available_for_selection ? "disable" : "enable") : "add"}
+        className={buttonClassName} disabled={pending}>{entry ? label : "Adicionar modelo de transcrição"}</button>
+    </div>
+    <CatalogActionFeedback state={state} successTitle="Catálogo atualizado" />
+  </form>;
 }
 
 function CatalogModelTable({ models, openModelKey, onToggle }: Readonly<{

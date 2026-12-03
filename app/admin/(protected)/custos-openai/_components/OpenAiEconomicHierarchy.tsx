@@ -210,7 +210,11 @@ function OperationDetails({ operation }: Readonly<{ operation: OpenAiActiveCostO
         <Detail label="Modelo aplicado" value={operation.appliedModel ?? "Não registrado"} code />
         <Detail label="Serviço solicitado" value={serviceTierLabel(operation.requestedServiceTier)} />
         <Detail label="Serviço aplicado" value={serviceTierLabel(operation.appliedServiceTier)} />
-        <Detail label="Modalidade / contexto" value={`${operation.modality === "responses_text" ? "Responses textual" : "Não registrada"} · ${operation.contextBand === "long" ? "Longo (>272 mil)" : operation.contextBand === "short" ? "Curto (até 272 mil)" : "Não registrado"}`} />
+        {operation.modality === "audio_transcription" ? <>
+          <Detail label="Modalidade" value="Transcrição de áudio" />
+          <Detail label="Duração faturável" value={operation.transcriptionUsage?.type === "duration"
+            ? `${operation.transcriptionUsage.seconds} s` : "Indisponível"} />
+        </> : <Detail label="Modalidade / contexto" value={`${operation.modality === "responses_text" ? "Responses textual" : "Não registrada"} · ${operation.contextBand === "long" ? "Longo (>272 mil)" : operation.contextBand === "short" ? "Curto (até 272 mil)" : "Não registrado"}`} />}
         <Detail label="Retry" value={operation.retryOfOperationId ? `Sim · ${operation.retryOfOperationId}` : "Não"} code={Boolean(operation.retryOfOperationId)} />
         <Detail label="Resultado" value={operation.result ? resultLabel(operation.result) : "Pendente"} />
         <Detail label="Input tokens" value={numberOrUnavailable(operation.inputTokens)} />

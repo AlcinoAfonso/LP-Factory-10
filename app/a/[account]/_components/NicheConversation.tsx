@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { AssistantMessageText } from "./AssistantMessageText";
-import { useNicheVoicePreview, type VoicePreviewControl } from "./useNicheVoicePreview";
-import type { VoicePreviewAction } from "@/onboarding/niche-agent/voice-preview-contract";
+import { useNicheVoice, type NicheVoiceControl } from "./useNicheVoice";
+import type { NicheVoiceAction } from "@/onboarding/niche-agent/voice-contract";
 
 type Message = Readonly<{ id: string; role: "user" | "assistant"; content: string }>;
 type Submission = Readonly<{ account: string; dialogueId: string | null; version: number; requestId: string; content: string }>;
@@ -40,8 +40,8 @@ export function NicheConversation({
   whatsappMode?: "correction";
   focusOnOpen?: boolean;
   branded?: boolean;
-  voiceAction?: VoicePreviewAction;
-  voiceControl?: Ref<VoicePreviewControl>;
+  voiceAction?: NicheVoiceAction;
+  voiceControl?: Ref<NicheVoiceControl>;
   submit: (input: Submission) => Promise<{ ok: true } | { ok: false; message: string }>;
 }) {
   const router = useRouter();
@@ -106,7 +106,7 @@ export function NicheConversation({
   const whatsAppComplete = showWhatsApp && /^\(\d{2}\) 9\d{4}-\d{4}$/u.test(whatsApp);
   const pendingMessage = retry ? { requestId: retry.id, content: retry.content } : failed;
   const composing = !pendingMessage && !ended;
-  const voice = useNicheVoicePreview({
+  const voice = useNicheVoice({
     account, dialogueId, version, action: composing && !pending ? voiceAction : undefined,
     onText: text => setDraft(current => current ? current + "\n" + text : text),
   });

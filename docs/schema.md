@@ -978,7 +978,7 @@
 - Migrations aplicadas: `supabase/migrations/20260927163500_e21_2_communication_base_workloads.sql` inclui as duas etapas da Base e suas quatro cadeias bootstrap Preview/Production; `20261007153217_e10_12_account_context_attendance.sql` inclui pending_setup_conversation/responses_text e duas cadeias bootstrap. Bootstrap não substitui prova operacional do lifecycle; configuração efetiva em `docs/platform-config.md` — 3.5.
 - RLS habilitado e nenhuma policy.
 - public, anon, authenticated e ai_readonly: sem grants.
-- service_role: SELECT e UPDATE somente dos nove campos necessários às transições; sem INSERT, DELETE ou TRUNCATE.
+- service_role: SELECT e UPDATE nas colunas necessárias às transições do lifecycle; sem INSERT, DELETE ou TRUNCATE.
 
 1.29 openai_workload_configuration_revisions
 1.29.1 Função e colunas
@@ -1000,7 +1000,8 @@
 - `(environment, workload, revision_number)` é único e `(id, environment, workload)` é chave candidata unit-safe para os ponteiros e eventos.
 - validated_by referencia auth.users(id) com ON UPDATE RESTRICT e ON DELETE RESTRICT.
 - Ambiente e workload permanecem fechados; modalidade, identificador técnico do modelo e parâmetro tipado preservam o shape da revisão sem exigir disponibilidade corrente no catálogo.
-- proof_metadata é objeto JSON fechado às chaves `schema_version`, `proof_kind`, `proof_result`, `request_id`, `provider_request_id`, `latency_ms`, `contract_version` e `source`; chaves adicionais são rejeitadas.
+- As chaves comuns de `proof_metadata` são `schema_version`, `proof_kind`, `proof_result`, `request_id`, `provider_request_id`, `latency_ms`, `contract_version` e `source`. As extensões de prova dependem da configuração da revisão.
+- Após a migration `20261203223916_e21_niche_audio_transcription.sql`, a candidata e a revisão de `pending_setup_conversation` admitem `candidate_transcription_model` e `transcription_model` opcionais. Para essas revisões, a prova operacional também exige `transcription_model` correspondente e `transcription_provider_request_id` técnico. A leitura do modelo ativo é exclusiva de `service_role` pela RPC `read_openai_active_niche_transcription_v1`.
 - `schema_version` é obrigatório, número inteiro JSON e exatamente 1; `proof_kind` é string obrigatória `bootstrap | operational`; `proof_result` é string obrigatória e exatamente `approved`.
 - `request_id` e `provider_request_id` podem estar ausentes ou ser JSON null; quando presentes como valor, são strings de 1 a 128 caracteres no formato técnico `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`.
 - `latency_ms` pode estar ausente ou ser JSON null; quando presente como valor, é número inteiro JSON entre 0 e 900000 inclusive.
@@ -1107,6 +1108,7 @@
 - public, anon, authenticated e ai_readonly: sem grants.
 - service_role: SELECT, INSERT e UPDATE; sem DELETE ou TRUNCATE.
 - O trigger `openai_model_catalog_models_prevent_delete` rejeita DELETE; o constraint trigger diferido `openai_model_catalog_model_has_parameter` impede modelo sem parâmetro.
+- A extensão `openai_model_catalog_transcription_models` mantém o catálogo de áudio E21 sem parâmetros textuais e preserva a projeção legada. Identidade técnica, disponibilidade, versão otimista e auditoria do ator seguem o catálogo. RLS sem policies e grants de leitura, inserção e atualização de disponibilidade e auditoria apenas a `service_role`.
 - A migration E21.2.6 retira `GPT-6-Sol` das novas seleções e o RPC de disponibilidade impede redisponibilizar `GPT-6-Sol` ou `GPT-6-luna`. `gpt-6-luna` só é criada pela reconciliação focal após validação externa server-side e nasce indisponível com `xhigh` indisponível; a variante histórica é indisponibilizada na mesma transação.
 
 1.34 openai_model_catalog_parameters

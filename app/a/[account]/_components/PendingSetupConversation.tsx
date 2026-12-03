@@ -12,7 +12,7 @@ import { formatWhatsApp, NicheConversation, nicheConversationFieldClass, nicheCo
 import {
   completePendingSetupAction,
   conversePendingSetupAction,
-  transcribePendingSetupPreviewAction,
+  transcribePendingSetupAction,
   savePendingSetupBusinessDisplayNameAction,
   type PendingSetupActionState,
 } from "../pending-setup-actions";
@@ -22,7 +22,7 @@ export function PendingSetupConversation({
   conversation,
   passageEnabled,
   whatsappMode,
-  voicePreview,
+  voiceEnabled,
 }: {
   accountSubdomain: string;
   conversation: Pick<PendingSetupConversationContract,
@@ -30,7 +30,7 @@ export function PendingSetupConversation({
     "attendanceEnabled" | "messages" | "stage" | "dialogueState">;
   passageEnabled: boolean;
   whatsappMode: ReturnType<typeof pendingSetupWhatsApp>;
-  voicePreview?: boolean;
+  voiceEnabled?: boolean;
 }) {
   const [completionState, completionAction, isCompletionPending] = useActionState<
     PendingSetupActionState,
@@ -74,7 +74,7 @@ export function PendingSetupConversation({
                     ? "Sou o Agente Nicho da LP Factory. Conte um pouco sobre seu negócio."
                     : "Olá! Sou o Agente Nicho da LP Factory. Como posso chamar você? Se preferir, pode começar falando sobre seu negócio."}
                 label="Sua mensagem" branded submit={conversePendingSetupAction}
-                voiceAction={voicePreview ? transcribePendingSetupPreviewAction : undefined} />
+                voiceAction={voiceEnabled ? transcribePendingSetupAction : undefined} />
             </div>
           </>
         ) : null}

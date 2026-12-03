@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { before, test } from "node:test";
+import nodeModule from "node:module";
+import { BlobSource, Input, MP4, WEBM } from "mediabunny";
+import { calculateOpenAiOperationCost, clientOpenAiCostContext, createOpenAiCostRecorder,
+  type OpenAiCostExecutionContext, type OpenAiCostOperationTerminal } from "../../openai-costs";
+import { readWithOpenAiTranscriptionCompatibility } from "../../openai-workloads/adapters/operationalConfigurationAdapterCore";
+import { nicheVoiceMaxBytes } from "./voice-contract";
+
+let requestOpenAiTranscription: typeof import("../../openai-audio/transcriptions").requestOpenAiTranscription;
+let validateNicheVoiceAudio: typeof import("./voice-audio").validateNicheVoiceAudio;
+let voice: typeof import("./voice");
+before(async () => {
+  const loader = nodeModule as unknown as { _load: (request: string, parent: unknown, main: boolean) => unknown };
+  const original = loader._load;
+  loader._load = (name, parent, main) => name === "server-only" ? {} : original.call(loader, name, parent, main);
+  try {
+    ({ requestOpenAiTranscription } = await import("../../openai-audio/transcriptions"));
+    ({ validateNicheVoiceAudio } = await import("./voice-audio"));
+    voice = await import("./voice");
+  } finally {
+    loader._load = original;
+  }
+});
+
+const account = "d1500000-0000-4000-8000-000000000001";
+const actor = "d1500000-0000-4000-8000-000000000002";
+const dialogueId = "d1500000-0000-4000-8000-000000000003";
+const input = {
+  audio: { file: new Blob(["fixture"], { type: "audio/webm" }), name: "audio.webm" },
+  apiKey: "stub", configuration: { model: "gpt-transcribe", environment: "preview", revision: "3" },
+  captureId: "d1500000-0000-4000-8000-000000000004", actorId: actor, executionOrigin: "runtime",
+  economicContext: clientOpenAiCostContext(account),
+} as const;
+
+function recorderFixture(delayAdmission = false) {
+  const executions: OpenAiCostExecutionContext[] = [];
+  const terminals: OpenAiCostOperationTerminal[] = [];
+  const ids = new Set<string>();
+  const recorder = createOpenAiCostRecorder({
+    enabled: () => true,
+    ...(delayAdmission ? { timeoutMs: 25 } : {}),
+    emitFailure: () => {}, emitFinalization: () => {},
+    adapter: {
+      startExecution: async (value) => { executions.push(value); return true; },
+      startOperation: async (value) => {
+        if (ids.has(value.operationId)) return false;
+        ids.add(value.operationId);
+        if (delayAdmission) await new Promise((resolve) => setTimeout(resolve, 70));
+        return true;
+      },
+      finishOperation: async (value) => { terminals.push(value); }, finishExecution: async () => {},
+      closeOccurrence: async () => true,
+    },
+  });
+  return { recorder, executions, terminals };
+}
+
+test("transcrição admite uma única operação por captura, separada do diálogo e do envio", async () => {
+  const { recorder, executions, terminals } = recorderFixture();
+  const bodies: FormData[] = [];
+  const transport: typeof fetch = async (url, options) => {
+    assert.equal(url, "https://api.openai.com/v1/audio/transcriptions");
+    assert.equal(options?.redirect, "error");
+    assert.ok(options?.body instanceof FormData);
+    bodies.push(options.body);
+    return Response.json({ text: "Texto de QA", usage: { type: "duration", seconds: 2.4 } }, { headers: { "x-request-id": "req_qa" } });
+  };
+  const dependencies = { fetch: transport, recorder };
+  const attempts = await Promise.all([requestOpenAiTranscription(input, dependencies), requestOpenAiTranscription(input, dependencies)]);
+  assert.equal(attempts.filter((value) => value.ok).length, 1);
+  assert.equal(bodies.length, 1);
+  assert.ok(bodies[0].get("file") instanceof Blob);
+  assert.equal(bodies[0].get("model"), "gpt-transcribe");
+  assert.equal(bodies[0].get("response_format"), "json");
+  assert.equal(bodies[0].get("prompt"), null);
+  assert.equal(executions[0].workload, "pending_setup_conversation");
+  assert.equal(executions[0].economicContext.accountId, account);
+  assert.equal(executions[0].economicContext.event, null);
+  assert.equal(new Set([executions[0].executionId, executions[0].occurrenceId, terminals[0].operationId]).size, 3);
+  assert.equal(executions[0].occurrenceId, executions[1].occurrenceId);
+  assert.equal((await requestOpenAiTranscription(input, dependencies)).ok, false);
+  const linked = clientOpenAiCostContext(account, { kind: "niche_resolution", eventId: dialogueId });
+  await requestOpenAiTranscription({ ...input, captureId: crypto.randomUUID(), economicContext: linked }, dependencies);
+  assert.equal(executions.at(-1)?.economicContext.event?.eventId, dialogueId);
+  assert.notEqual(executions.at(-1)?.occurrenceId, dialogueId);
+});
+
+test("timeout de admissão e reenvio tardio falham fechados antes do transporte", async () => {
+  const { recorder, terminals } = recorderFixture(true);
+  let sent = 0;
+  const transport: typeof fetch = async () => { sent++; throw new Error("despacho inesperado"); };
+  assert.deepEqual(await requestOpenAiTranscription(input, { recorder, fetch: transport }), { ok: false, reason: "admission" });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.deepEqual(await requestOpenAiTranscription(input, { recorder, fetch: transport }), { ok: false, reason: "admission" });
+  assert.equal(sent, 0);
+  assert.equal(terminals.length, 0);
+});
+
+test("falha após consumo preserva duração comprovada e tokens sem tarifa ficam indisponíveis", async () => {
+  const { recorder, terminals } = recorderFixture();
+  const response = async () => Response.json({ usage: { type: "duration", seconds: 2.4 } });
+  assert.equal((await requestOpenAiTranscription(input, { recorder, fetch: response })).ok, false);
+  assert.equal(terminals[0].result, "failure");
+  assert.deepEqual(terminals[0].transcriptionUsage, { type: "duration", seconds: "2.4" });
+  const priceInput = { model: "gpt-transcribe", startedAt: "2026-12-04T00:00:00Z" };
+  const priced = calculateOpenAiOperationCost({ ...priceInput, ...terminals[0] });
+  assert.equal(priced.costUsd, "0.00018");
+  assert.equal(priced.costStatus, "calculated");
+  await requestOpenAiTranscription({ ...input, captureId: crypto.randomUUID() }, {
+    recorder, fetch: async () => Response.json({ text: "Pode entrar no rascunho", usage: { type: "tokens", input_tokens: 7 } }),
+  });
+  const unavailable = calculateOpenAiOperationCost({ ...priceInput, ...terminals[1] });
+  assert.equal(terminals[1].result, "success");
+  assert.equal(terminals[1].usage?.inputTokens, 7);
+  assert.equal(unavailable.costStatus, "unavailable");
+  assert.equal(unavailable.costUsd, null);
+  assert.deepEqual(unavailable.pricingSnapshot?.transcriptionUsage, { type: "tokens" });
+  assert.ok(!JSON.stringify(terminals).includes("Pode entrar no rascunho"));
+});
+
+test("ausência do novo campo no banco permite a leitura administrativa legada", async () => {
+  const calls: boolean[] = [];
+  const result = await readWithOpenAiTranscriptionCompatibility(async (include) => {
+    calls.push(include);
+    return include
+      ? { error: { code: "42703", message: "column transcription_model does not exist" }, data: null }
+      : { error: null, data: [{ model: "gpt-5.4-mini" }] };
+  });
+  assert.deepEqual(calls, [true, false]);
+  assert.equal(result.error, null);
+  const unrelated = { error: { code: "42703", message: "column model does not exist" } };
+  assert.equal(await readWithOpenAiTranscriptionCompatibility(async () => unrelated), unrelated);
+});
+
+test("recusa Blob vazio, assinatura forjada e arquivo acima do limite", async () => {
+  const webm = { type: "audio/webm" };
+  assert.equal(await validateNicheVoiceAudio(new Blob([], webm)), null);
+  const headerOnly = new Uint8Array(20);
+  headerOnly.set([0x1a, 0x45, 0xdf, 0xa3]);
+  assert.equal(await validateNicheVoiceAudio(new Blob([headerOnly], webm)), null);
+  assert.equal(await validateNicheVoiceAudio(new Blob([new Uint8Array(nicheVoiceMaxBytes + 1)], webm)), null);
+});
+
+test("valida a conta, estado e áudio antes da admissão; descarta a resposta se o contexto mudou", async () => {
+  const form = new FormData();
+  form.set("account", "fixture");
+  form.set("dialogueId", dialogueId);
+  form.set("captureId", input.captureId);
+  form.set("version", "3");
+  form.set("audio", input.audio.file, input.audio.name);
+  const upload = voice.parseNicheVoiceUpload(form);
+  assert.ok(upload);
+  const authorized = { ok: true, actor: { accountId: account, userId: actor } } as const;
+  const audio = { file: upload.file, name: "audio.webm" } as const;
+  let reads = 0;
+  let requests = 0;
+  const dependencies = {
+    validateAudio: async () => { reads++; return audio; },
+    readConfiguration: async () => input.configuration,
+    request: async (value: Parameters<typeof requestOpenAiTranscription>[0]) => {
+      requests++;
+      assert.equal(value.economicContext.accountId, account);
+      assert.equal(value.economicContext.event?.eventId, dialogueId);
+      return { ok: true, text: "Rascunho autorizado", providerRequestId: null } as const;
+    },
+  };
+  assert.equal(await voice.transcribeNicheVoice(upload, async () => voice.nicheVoiceDenied, dependencies), voice.nicheVoiceDenied);
+  assert.equal(reads, 0);
+  assert.equal((await voice.transcribeNicheVoice(upload, async () => authorized, {
+    ...dependencies, validateAudio: async () => null,
+  })).ok, false);
+  assert.equal(await voice.transcribeNicheVoice(upload, async () => authorized, {
+    ...dependencies, readConfiguration: async () => null,
+  }), voice.nicheVoiceDenied);
+  let checks = 0;
+  assert.equal(await voice.transcribeNicheVoice(upload, async () => ++checks < 2 ? authorized
+    : { ok: true, actor: { ...authorized.actor, accountId: crypto.randomUUID() } }, dependencies), voice.nicheVoiceStale);
+  assert.equal(requests, 0);
+  checks = 0;
+  assert.equal(await voice.transcribeNicheVoice(upload, async () => ++checks < 3 ? authorized : voice.nicheVoiceStale,
+    dependencies), voice.nicheVoiceStale);
+  assert.equal(requests, 1);
+});
+
+const mediaDir = process.env.D15E_QA_MEDIA_DIR;
+test("reconhece Opus e AAC produzidos pelo MediaRecorder sem duração útil no cabeçalho", { skip: !mediaDir }, async () => {
+  for (const browser of ["chrome", "edge"]) {
+    for (const extension of ["webm", "mp4"]) {
+      const bytes = await readFile(join(mediaDir!, `${browser}.${extension}`));
+      const file = new Blob([new Uint8Array(bytes)], { type: `audio/${extension}` });
+      const media = new Input({ formats: [extension === "webm" ? WEBM : MP4], source: new BlobSource(file) });
+      try {
+        const declared = await media.getDurationFromMetadata();
+        // Chromium can report an MP4 init edit-list duration that excludes later fragments.
+        assert.ok(declared === null || declared < 0.1, `${browser} ${extension} declared ${declared}`);
+      } finally {
+        media.dispose();
+      }
+      assert.equal((await validateNicheVoiceAudio(file))?.name, `audio.${extension}`, `${browser} ${extension}`);
+    }
+  }
+});

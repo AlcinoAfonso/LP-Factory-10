@@ -333,6 +333,24 @@ async function main() {
   assert.equal(fallback.ok && fallback.value.economicDimensionStatus, "v1_fallback");
   assert.equal(fallback.ok && fallback.value.executions[0]?.economicEvent, null);
 
+  const audioRead = translateOpenAiActiveCostRows({
+    period,
+    rows: [activeRow({
+      workload: "pending_setup_conversation", model: "gpt-transcribe", reasoning_effort: "not_applicable",
+      configuration_source: "supabase_operational", configuration_revision: "2",
+      cost_status: "unavailable", cost_usd: null, cost_unavailable_reason: "transcription_duration_usage_unavailable",
+      pricing_version: null, pricing_effective_at: null,
+      pricing_snapshot: { modality: "audio_transcription", model: "gpt-transcribe", transcriptionUsage: { type: "tokens" } },
+    })],
+    coverageRows: [],
+  });
+  assert.ok(audioRead.ok);
+  const audio = audioRead.value.executions[0].operations[0];
+  assert.equal(audio.modality, "audio_transcription");
+  assert.equal(audio.costStatus, "unavailable");
+  assert.equal(audio.costUsd, null);
+  assert.deepEqual(audio.transcriptionUsage, { type: "tokens" });
+
   const lossless = translateOpenAiActiveCostRows({
     period,
     coverageRows,
