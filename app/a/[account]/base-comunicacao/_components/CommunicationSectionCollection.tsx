@@ -182,7 +182,7 @@ function SectionRow({ definition, hasContent, hasSuggestion, hasPilot, renderDet
         <h2 id={discardTitleId} className="text-lg font-semibold">Descartar alterações?</h2>
         <p className="mt-2 text-sm text-muted-foreground">As alterações não salvas desta seção serão perdidas.</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button className="min-h-11 !bg-brand-700 hover:!bg-brand-700/95" onClick={() => discardRef.current?.close()}>Continuar editando</Button>
+          <Button className="min-h-11 !bg-brand-700 !text-surface-base hover:!bg-brand-700/95" onClick={() => discardRef.current?.close()}>Continuar editando</Button>
           <Button variant="secondary" className="min-h-11" onClick={closeDetail}>Descartar alterações</Button>
         </div>
       </dialog>
