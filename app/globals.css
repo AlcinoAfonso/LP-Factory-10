@@ -27,6 +27,36 @@
   }
 
   .dark {
+    @apply dark-palette;
+  }
+
+  html:has([data-communication-base-theme]) {
+    color-scheme: light dark;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html:has([data-communication-base-theme]) {
+      @apply dark-palette;
+      --destructive: 0 90% 75%;
+      --brand-tint-rgb: 29 50 78;
+      --ink-secondary-rgb: 226 232 240;
+      --surface-app-rgb: 30 41 59;
+      --state-success-rgb: 134 239 172;
+      --state-error-rgb: 252 165 165;
+      --state-warning-rgb: 253 186 116;
+    }
+
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  html:has([data-communication-base-theme]) .text-brand-700 {
+    color: hsl(var(--primary));
+  }
+}
+
+@layer utilities {
+  .dark-palette {
     --background: 222.2 84% 4.9%;
     --foreground: 210 40% 98%;
     --card: 222.2 84% 4.9%;
