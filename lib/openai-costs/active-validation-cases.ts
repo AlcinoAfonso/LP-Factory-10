@@ -40,6 +40,16 @@ const failingAdapter: OpenAiCostTrackingAdapter = {
   finishExecution: async () => { throw new Error("secret database detail"); },
 };
 
+function deferredVoid() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 async function main() {
   const dialogueContext = { ...execution.economicContext,
     event: { kind: "niche_resolution", eventId: "10000000-0000-4000-8000-000000000006" } as const };
@@ -269,8 +279,8 @@ async function main() {
   assert.deepEqual(terminalConfirmations, ["finishOperation:confirmation_pending"]);
   assert.deepEqual(terminalFailures, ["finishExecution:adapter_error"]);
 
-  const lateOperation = Promise.withResolvers<void>();
-  const lateExecution = Promise.withResolvers<void>();
+  const lateOperation = deferredVoid();
+  const lateExecution = deferredVoid();
   type RecorderOptions = NonNullable<Parameters<typeof createOpenAiCostRecorder>[0]>;
   const lateEvents: Array<Parameters<NonNullable<RecorderOptions["emitFailure"] | RecorderOptions["emitFinalization"]>>[0]> = [];
   let lateOperationId: string | undefined;
@@ -349,7 +359,7 @@ async function main() {
   assert.equal(await unconfirmedClosure.closeOccurrence?.(closureContext), false);
   assert.equal(await timelyRecorder.closeOccurrence?.(closureContext), true);
 
-  const noisyOperation = Promise.withResolvers<void>();
+  const noisyOperation = deferredVoid();
   const noisyRecorder = createOpenAiCostRecorder({
     adapter: {
       ...admitted,
