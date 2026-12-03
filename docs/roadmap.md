@@ -1,8 +1,8 @@
 0. Introdução
 
 0.1 Cabeçalho
-- Data: 17/11/2026
-- Versão: v1.5.262
+- Data: 01/12/2026
+- Versão: v1.5.263
 
 0.2 Contrato do documento (consulta)
 - Estado vigente dos casos; sem narrativa operacional.
@@ -2728,3 +2728,17 @@
 - Conteúdo: a ação em Inteligência e copy gera sequencialmente todas as seções vigentes da Categoria 3, conforme o catálogo. Usa o Prompt Base, os especializados aprovados quando aplicáveis, dados confirmados da Categoria 1, nicho oficial e contexto progressivo. Reutiliza Responses API e Web Search sob E21. D14F §3.5 atribui o workload `communication_base_agent` à geração sequencial. A revisão ativa por ambiente governa modelo, esforço e nível de serviço. A configuração inicial é `gpt-6.2-sol`, `medium` e Standard, com adoção após validação da migration.
 - Apresentação e salvamento: pede confirmação antes de iniciar se houver conteúdo salvo na Categoria 3. Ao concluir todas as etapas, substitui e salva automaticamente toda a categoria, inclusive edições anteriores. A RPC transacional revalida versão da Base, nicho e catálogo e preserva as demais categorias. Falha ou conflito impede uma nova gravação. Fontes da geração ficam disponíveis por seção após a primeira gravação. P03 confirma o reenvio autenticado pelo comprovante gravado atomicamente. Confirmações históricas e resultados incertos orientam a atualização da página para conferir a Base e preservam rascunhos. Contrato e migrations em `docs/schema.md` §1.38.3.
 - Repositório: criados `lib/communication-base/agent-base/pilot.ts`, `lib/communication-base/agent-base/pilot.validation.ts` e `lib/communication-base/adapters/agentBasePilotAdapter.ts`; ajustados `app/a/[account]/base-comunicacao/{page.tsx,actions.ts,CommunicationSectionEditor.tsx,_components/CommunicationSectionCollection.tsx}`, `lib/communication-base/ai-core.ts` e `lib/communication-base/validation-cases.ts`.
+
+26. D23 — Produto Landing Page
+- Objetivo: disponibilizar criação e gerenciamento de Landing Pages no Account Dashboard.
+- Status: geração assíncrona do Especialista Criativo operacional em Production.
+
+26.1 Geração assíncrona do Especialista Criativo
+
+26.1.1 Objetivo e status
+- Objetivo: concluir a criação e o salvamento da primeira versão da Landing Page de forma assíncrona.
+- Status: validação operacional concluída em Production. O webhook assinado salva a versão automaticamente e a aplicação confirma o encerramento da ocorrência no ledger.
+
+26.1.2 Registros do recorte
+- Referências:
+  - Contrato da geração assíncrona: `docs/base-tecnica.md` — 3.15.11.
