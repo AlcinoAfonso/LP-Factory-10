@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import nodeModule from "node:module";
-import { createElement } from "react";
+import { createElement, useId } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -40,7 +40,7 @@ assert.deepEqual(
 
 const loader = readFileSync(new URL("../account-journey-loader.ts", import.meta.url), "utf8");
 const page = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
-const legacyDetailRoute = new URL(
+const landingPageManagementDetail = new URL(
   "../landing-pages/[landingPageId]/page.tsx",
   import.meta.url,
 );
@@ -70,7 +70,7 @@ assert.match(page, /journey\.view === "journey_unavailable"/);
 assert.match(page, /Tentar novamente/);
 assert.doesNotMatch(page, /PendingSetupFirstSteps/);
 assert.doesNotMatch(loader, /loadPendingSetupConversation[\s\S]*accountStatus !== "active"[\s\S]*loadPendingSetupConversation/);
-assert.equal(existsSync(legacyDetailRoute), false);
+assert.match(readFileSync(landingPageManagementDetail, "utf8"), /readLandingPageManagementDetail/);
 assert.equal(existsSync(legacyPreviewRoute), false);
 
 console.log("ok - reduced Account Dashboard journey keeps commercial and waiting behavior");
@@ -78,17 +78,29 @@ console.log("ok - reduced Account Dashboard journey keeps commercial and waiting
 async function validateAccountHeader() {
   const loader = nodeModule as unknown as { _load: (name: string, parent: unknown, isMain: boolean) => unknown };
   const original = loader._load;
-  loader._load = function(name, parent, isMain) { return name === "server-only" ? {} : original.call(this, name, parent, isMain); };
+  let menusOpen = false;
+  loader._load = function(name, parent, isMain) {
+    if (name === "server-only") return {};
+    if (name === "./useHeaderMenu") {
+      return { useHeaderMenu: () => ({ id: useId(), open: menusOpen }) };
+    }
+    if (name === "next/navigation") {
+      return { ...(original.call(this, name, parent, isMain) as object), useRouter: () => ({}) };
+    }
+    return original.call(this, name, parent, isMain);
+  };
   const [{ Header }, { AccessProvider }] = await Promise.all([
     import("../../../../components/layout/Header"), import("../../../../providers/AccessProvider"),
   ]).finally(() => { loader._load = original; });
   const context = { account: { id: "qa", name: "Nome cadastral preservado", subdomain: "qa", status: "active" as const, primaryTaxonName: "Descrição operacional anterior" },
-    member: { role: "owner" as "owner" | "viewer", status: "active" as const } };
+    member: { role: "owner" as "owner" | "admin" | "editor" | "viewer", status: "active" as const } };
   const identity = { publicName: "Pão da Gema", officialTaxonName: "Padarias", operationalNicheLabel: "Referência anterior" };
   const render = (value: typeof context | null, props: Parameters<typeof Header>[0]) =>
     renderToStaticMarkup(createElement(AccessProvider, { value } as Parameters<typeof AccessProvider>[0], createElement(Header, props)));
-  const official = render(context, { accountIdentity: identity, accountMembersEnabled: true });
-  assert.match(official, /Pão da Gema/); assert.match(official, /Padarias/); assert.match(official, /Membros/);
+  const enabled = { accountIdentity: identity, accountMembersEnabled: true, communicationBaseEnabled: true };
+  const official = render(context, enabled);
+  assert.match(official, /Pão da Gema/); assert.match(official, /Padarias/);
+  assert.doesNotMatch(official, /Membros|Base de Comunicação|Landing Pages/);
   assert.doesNotMatch(official, /Nome cadastral preservado|Referência anterior/);
   const legacy = render(context, {});
   assert.match(legacy, /Nome cadastral preservado/); assert.match(legacy, /Descrição operacional anterior/);
@@ -96,8 +108,23 @@ async function validateAccountHeader() {
   assert.match(operational, /Referência operacional: /); assert.match(operational, /Encontros de histórias/); assert.doesNotMatch(operational, /Padarias/);
   assert.doesNotMatch(render(null, { accountIdentity: identity }), /Pão da Gema|Padarias/);
   assert.doesNotMatch(render(null, { userEmail: "qa@example.invalid", accountIdentity: identity }), /Pão da Gema|Padarias/);
-  assert.doesNotMatch(render({ ...context, member: { ...context.member, role: "viewer" as const } }, { accountIdentity: identity, accountMembersEnabled: true }), /Membros/);
+
+  menusOpen = true;
+  const opened = render(context, enabled);
+  assert.match(opened, /<nav[^>]*aria-label="Menu da conta"[^>]*><a[^>]*href="\/a\/qa\/members"[^>]*>Membros/);
+  assert.match(opened, /<nav[^>]*aria-label="Ofertas"[^>]*><a[^>]*href="\/a\/qa\/base-comunicacao"[^>]*>Base de Comunicação.*Landing Pages.*indisponível.*<\/nav>/);
+  assert.doesNotMatch(opened, /href="[^"]*landing-pages/);
+  assert.doesNotMatch(render(context, { accountIdentity: identity }), /Membros|Base de Comunicação/);
+  const landingPagesMenu = render(context, { ...enabled, landingPagesEnabled: true });
+  assert.match(landingPagesMenu, /href="\/a\/qa\/landing-pages"[^>]*>Landing Pages<\/a>/);
+  assert.doesNotMatch(landingPagesMenu, /Landing Pages.*indisponível/);
+  for (const role of ["admin", "editor", "viewer"] as const) {
+    const markup = render({ ...context, member: { ...context.member, role } }, enabled);
+    if (role === "admin") assert.match(markup, /href="\/a\/qa\/members"/);
+    else assert.doesNotMatch(markup, /href="\/a\/qa\/members"/);
+  }
+
   assert.equal(context.account.name, "Nome cadastral preservado");
-  console.log("ok - shared Header preserves account identity, official/operational distinction and existing variants");
+  console.log("ok - shared Header preserves account identity, availability and permissions in the dashboard menus");
 }
 validateAccountHeader().catch(error => { console.error(error); process.exitCode = 1; });

@@ -42,6 +42,7 @@ export function translateOperationalConfigurationRows(
   const activeRevisionId = nonEmptyString(unit.active_revision_id);
   const revisionId = nonEmptyString(revision.id);
   const model = technicalModel(revision.model);
+  const imageModel = revision.image_model == null ? null : technicalModel(revision.image_model);
   const revisionNumber = positiveInteger(revision.revision_number);
   const expectedModality = "responses_text";
   if (
@@ -71,6 +72,7 @@ export function translateOperationalConfigurationRows(
 
   const reasoningEffort = reasoningEffortValue(revision.reasoning_effort);
   if (reasoningEffort === null || revision.quality !== null ||
+    (input.workload === "landing_page_creative" ? !imageModel : revision.image_model != null) ||
     !isValidOpenAiServiceTierSnapshot(model, revision.service_tier, input.workload)) {
     return failure(
       "ACTIVE_CONFIGURATION_INVALID",
@@ -82,6 +84,7 @@ export function translateOperationalConfigurationRows(
     workload: input.workload,
     apiKind: "responses_text",
     model,
+    imageModel,
     reasoningEffort,
     serviceTier: (revision.service_tier ?? null) as OpenAiAdministrativeConfigurationValue["serviceTier"],
     revision: String(revisionNumber),
@@ -163,6 +166,7 @@ const unitRowKeys = [
   "candidate_model",
   "candidate_reasoning_effort",
   "candidate_quality",
+  "candidate_image_model",
   "candidate_saved_by",
   "candidate_saved_at",
   "configuration_version",
@@ -177,6 +181,7 @@ const revisionRowKeys = [
   "model",
   "reasoning_effort",
   "quality",
+  "image_model",
   "validated_by",
   "validated_at",
 ] as const;
@@ -405,6 +410,7 @@ function parseRevision(
     row.reasoning_effort,
     row.quality,
     row.service_tier,
+    row.image_model,
   );
   return configuration
     ? {
@@ -490,6 +496,7 @@ function parseCandidate(
     row.candidate_model,
     row.candidate_reasoning_effort,
     row.candidate_quality,
+    row.candidate_image_model,
     row.candidate_saved_by,
     row.candidate_saved_at,
   ];
@@ -503,6 +510,7 @@ function parseCandidate(
     row.candidate_reasoning_effort,
     row.candidate_quality,
     row.candidate_service_tier,
+    row.candidate_image_model,
   );
   return savedByUserId && savedAt && configuration
     ? { ...configuration, savedByUserId, savedAt }
@@ -515,8 +523,11 @@ function configurationValue(
   rawReasoningEffort: unknown,
   rawQuality: unknown,
   serviceTier: unknown,
+  rawImageModel: unknown,
 ): OpenAiAdministrativeConfigurationValue | null {
   const model = technicalModel(rawModel);
+  const imageModel = rawImageModel == null ? null : technicalModel(rawImageModel);
+  if (projection.workload === "landing_page_creative" ? !imageModel : rawImageModel != null) return null;
   if (!model || !isValidOpenAiServiceTierSnapshot(model, serviceTier, projection.workload)) return null;
   const reasoningEffort = reasoningEffortValue(rawReasoningEffort);
   if (
@@ -525,7 +536,7 @@ function configurationValue(
   ) {
     return null;
   }
-  return { apiKind: "responses_text", model, reasoningEffort, serviceTier: (serviceTier ?? null) as OpenAiAdministrativeConfigurationValue["serviceTier"] };
+  return { apiKind: "responses_text", model, imageModel, reasoningEffort, serviceTier: (serviceTier ?? null) as OpenAiAdministrativeConfigurationValue["serviceTier"] };
 }
 
 function validActivationSequence(

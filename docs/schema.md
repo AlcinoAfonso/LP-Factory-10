@@ -657,8 +657,8 @@
 
 1.19B.1 Chaves, constraints e relacionamentos
 - PK: id uuid; ordinal >= 1. Preserva UNIQUE (conversation_id, ordinal) e acrescenta UNIQUE (dialogue_id, ordinal).
-- conversation_id passa a nullable, preservando FK → account_pending_setup_conversations(id) ON UPDATE CASCADE ON DELETE RESTRICT. dialogue_id nullable referencia account_dialogues(id), com ON UPDATE NO ACTION e ON DELETE RESTRICT. CHECK exige exatamente um dos dois vínculos.
-- role: user | assistant; content: 1–4.000 caracteres após trim; created_at: timestamptz NOT NULL DEFAULT now(). O participante e a jornada vêm do Diálogo account_niche ou da conversa Pending Setup correspondente.
+- conversation_id nullable preserva a FK do Pending Setup. dialogue_id nullable preserva a FK de Nicho. `creative_dialogue_id` referencia a identidade de LP em `account_dialogues.landing_page_identity_id`, com ordinal único por diálogo. O CHECK exige exatamente um dos três vínculos.
+- role: user | assistant; content não vazio após trim, com o teto de 4.000 caracteres preservado para Pending Setup e Nicho. `creative_synthesis` identifica somente respostas do Especialista Criativo. created_at: timestamptz NOT NULL DEFAULT now().
 
 1.19B.2 Segurança
 - Append-only operacional; Trigger Hub: não; sem update/delete de conteúdo ou auditoria row-level.
@@ -670,11 +670,13 @@
 1.19C.1 Chaves, campos e relacionamentos
 - PK: id uuid, sem default; UNIQUE auxiliar: (id, account_id, user_id).
 - account_id e user_id: uuid NOT NULL; FK composta → account_users(account_id, user_id) ON UPDATE CASCADE ON DELETE RESTRICT.
-- origin: text NOT NULL, CHECK admite pending_setup ou account_niche.
+- origin: text NOT NULL, CHECK admite pending_setup, account_niche ou landing_page_creative. A origem criativa usa a identidade da LP como id do diálogo e a FK composta `(account_id, landing_page_identity_id)` para a identidade da mesma conta. Mantém um registro de criação por LP, com o nicho textual lido na abertura; conversas anteriores são preservadas.
 - started_at: timestamptz NOT NULL DEFAULT now(); ended_at: timestamptz nullable, com CHECK ended_at IS NULL OR ended_at >= started_at.
 - version: bigint NOT NULL DEFAULT 0, entre 0 e 9007199254740991. niche_state: jsonb NOT NULL DEFAULT {}, restrito a objeto; conserva contexto, revisão observada, requestId, resposta e proposta persistidas do nicho.
 - pending_turn_token: uuid nullable; pending_turn_started_at: timestamptz nullable; CHECK exige ambos nulos ou ambos preenchidos.
 - Pending Setup mantém o mesmo id da conversa e suas mensagens por conversation_id. A conta ativa usa Diálogo próprio account_niche e o vínculo alternativo dialogue_id em account_pending_setup_messages, sem nova tabela de mensagens.
+- A autorização direta registra o ator e a data do clique em Criar Landing Page, sem mensagem de aprovação. Aprovações históricas mantêm mensagem, ator, data e a FK que vincula a mensagem à LP. A reserva usa o mesmo lock do diálogo; uma autorização direta impede novos turnos e não admite aprovação de síntese posterior.
+- A origem criativa fixa o ambiente no primeiro turno histórico ou na reserva da criação direta. A resolução de falha exige o token vigente, libera a reserva e preserva o ID da mensagem não respondida. Uma geração reserva UUID próprio, estado e instante de início. O manifesto temporário conserva metadados e digests da entrega até a versão ser confirmada. As transições comparam UUID, estado e reserva, e a confirmação de encerramento financeiro é restrita a desfecho definitivo.
 - Índice account_dialogues_account_user_started_idx em (account_id, user_id, started_at).
 
 1.19C.2 Segurança
@@ -682,6 +684,9 @@
 - service_role: SELECT, INSERT e UPDATE; sem DELETE.
 - Sem participação no Trigger Hub ou trigger próprio.
 - Migration aplicada: 20261007153217_e10_12_account_context_attendance.sql.
+- A extensão criativa está em `20261129210000_d23_creative_dialogue.sql`; a criação direta acrescenta `claim_landing_page_creative_generation_v1` e ajusta a guarda de autorização em `20261130132644_d23_creative_direct_generation.sql`, sem criar tabelas nem reescrever registros anteriores. As novas RPCs usam SECURITY INVOKER e EXECUTE restrito a service_role. A abertura reaproveita a RPC de identidade e sua auditoria na mesma transação.
+- A migration `20261130144500_d23_creative_background.sql` acrescenta snapshot E21, ID da resposta e terminal financeiro sanitizado aos diálogos criativos. A RPC `claim_landing_page_creative_background_v1`, exclusiva de `service_role`, registra o snapshot na mesma transação da reserva existente. Índices únicos impedem reutilizar UUID de geração assíncrona ou ID de resposta. O UUID da geração identifica a versão, a operação e a execução em suas respectivas tabelas. Os campos novos ficam nulos nos registros anteriores, inclusive nas tentativas indeterminadas.
+- A migration `20261201194147_d23_creative_input_snapshot.sql` acrescenta `creative_input_snapshot` à reserva da Alternativa C. A RPC `claim_landing_page_creative_brief_v1`, exclusiva de `service_role`, valida conta, autor e briefing e grava a projeção da Base e os paths/digests dos originais privados no mesmo lock da reserva. As reservas anteriores conservam o campo nulo. A migration `20261202141112_d23_decouple_creative_prompt_version.sql` mantém `promptVersion` como texto não vazio na configuração da geração, com o identificador fornecido pelo runtime. A constraint e a RPC preservam as validações do contexto.
 
 1.19D account_context_summaries
 
@@ -943,6 +948,7 @@
 - Unidades mutáveis de taxon_input_catalog_sufficiency_evaluation e landing_page_dynamic_market_research removidas; revisões/ativações históricas preservadas inertes. Quatro unidades antigas de drafts também permanecem inertes, fora da allowlist corrente do runtime.
 
 1.28.2 Colunas
+- `candidate_image_model text null`: somente para `landing_page_creative`, vinculado à candidata textual; qualidade/size seguem seleção automática da ferramenta.
 - environment text not null
 - workload text not null
 - modality text not null (`responses_text | image_generation`, derivada pelo workload)
@@ -977,6 +983,7 @@
 1.29 openai_workload_configuration_revisions
 1.29.1 Função e colunas
 - Snapshots validados e append-only da configuração operacional por unidade.
+- `image_model text null`: obrigatório no snapshot `landing_page_creative`, nulo nas demais unidades. Revisions anteriores permanecem inalteradas.
 - id uuid primary key default gen_random_uuid()
 - environment text not null
 - workload text not null
@@ -1007,6 +1014,8 @@
 - public, anon, authenticated e ai_readonly: sem grants.
 - service_role: SELECT e INSERT; sem UPDATE, DELETE ou TRUNCATE.
 - O trigger `openai_workload_configuration_revisions_append_only` rejeita UPDATE e DELETE inclusive quando houver privilégio superior ao grant operacional.
+
+- D23A/E21 (migration `20261129181000_e21_lp_creative_image_model.sql`, a aplicar antes do runtime): adiciona o workload `landing_page_creative` a sete allowlists sem alterar as outras unidades; bootstrap GPT-6.2-Sol/high/Standard com `gpt-image-2.6-sunburst` em Preview/Production. Candidate v3, promoção v2 e descarte v2 preservam as RPCs anteriores, revalidam o modelo de imagem contra o catálogo e usam as ativações e rollback existentes. Proof metadata do bootstrap não substitui QA real da ferramenta.
 
 1.30 openai_workload_configuration_activations
 1.30.1 Função e colunas
@@ -1179,6 +1188,7 @@
 1.38.3 Gravação integral do Agente Base
 - `commit_generated_communication_intelligence_v1(uuid,integer,jsonb,jsonb,jsonb)` → conjunto de linhas de `account_communication_bases`. Migration `20261119111600_d14f_agent_base_atomic_save.sql`; SECURITY INVOKER, EXECUTE apenas service_role.
 - A transação reutiliza o advisory lock do catálogo, bloqueia alterações concorrentes do nicho e da Base, valida catálogo/nicho/versão e substitui exclusivamente as chaves vigentes de intelligence. Conflito cancela a operação; demais categorias permanecem.
+- P03: a RPC `commit_generated_communication_intelligence_v2` usa a v1 para a primeira gravação e registra o comprovante na mesma transação. `communication_intelligence_commit_receipts` identifica a geração por `generation_id` e vincula conta, ambiente, versão esperada e hash ordenado das provas verificadas pelo servidor. Reenvio reconhecido devolve `replayed` sem alterar a Base. A tabela usa RLS com SELECT/INSERT exclusivos de service_role, e a v2 conserva SECURITY INVOKER e EXECUTE exclusivo de service_role. Migration `20261203124951_d14f_p03_category_three_commit_receipt.sql`.
 
 1.39 communication_base_sections
 1.39.1 Função, colunas e constraints
@@ -1200,6 +1210,25 @@
 1.39.4 Storage dos materiais
 - Bucket communication-base-assets privado, aplicado pela mesma migration, com file_size_limit de 4194304 bytes e MIME permitido image/png, image/jpeg e image/webp.
 - Nenhuma policy de cliente foi criada para o bucket. Upload e acesso aos objetos passam pelo boundary server-side autorizado por conta e material; a identidade persistida usa bucket/path, sem URL assinada persistente.
+
+1.40 account_landing_page_records — D23, Etapa 1
+1.40.1 Identidade e versões
+- Uma linha de identidade usa `id = landing_page_id`, `version_number` nulo e estado inicial `draft`. A primeira entrega preenche o nome gerencial se ainda estiver vazio. Versões têm UUID próprio, número positivo e conteúdo imutável. Autor e data da última edição de conteúdo vêm da versão de maior número.
+- A chave gerada `identity_id` existe somente nas linhas de identidade. A FK para `(account_id, identity_id)` na mesma tabela restringe cada versão à identidade da mesma conta. A unicidade cobre `(account_id, landing_page_id, version_number)`.
+- Cada versão preserva nome sugerido, nicho textual histórico, tarefas e contexto como objetos JSON, origem, entrada HTML, caminhos relativos dos arquivos, autor e data. A guarda vigente de redefinição de nicho continua consultando `account_landing_pages` (1.13.5–1.13.6).
+
+1.40.2 Acesso, salvamento e auditoria
+- RLS habilitado e sem policies de cliente. `service_role` tem SELECT e execução exclusiva das RPCs `create_account_landing_page_identity_v1` e `append_account_landing_page_version_v1`. As RPCs usam SECURITY DEFINER, search_path vazio e revalidam conta ativa e vínculo ativo com papel de edição. O adapter server-only deriva o ator do Auth e verifica Access Context e elegibilidade comercial.
+- O append bloqueia a identidade, confere a presença do conjunto de arquivos no Storage e atribui o próximo número em transação. Reenvio da mesma entrega com o mesmo UUID e autor retorna a versão já gravada; divergência falha. As gravações registram `landing_page_created` e `landing_page_version_saved` em `audit_logs`, com o ator explícito e, para versão, a origem e o indicador de execução por IA.
+
+1.40.3 Storage
+- O bucket privado `landing-page-version-files` usa `<conta>/<lp>/<versão>/<caminho relativo>`. O RLS de Storage bloqueia o acesso direto de anon e authenticated na ausência de policy que conceda acesso ao bucket. O adapter grava com upsert desabilitado e só reutiliza um objeto existente com conteúdo e tipo iguais. Leituras conferem a versão da conta e seu manifesto. Arquivos de um salvamento interrompido podem ficar no prefixo privado e são reutilizáveis em retry idêntico.
+- Migration `supabase/migrations/20261129130700_d23_landing_page_persistence.sql`. Aplicação hospedada segue o fluxo pós-merge de Platform Config 2.3.
+
+1.40.4 Alternativa C — definição das tarefas e nome gerencial
+- A coluna `creation_brief` fica na identidade e contém `tasks` e `officialNiche` com descrição e revisão registradas na confirmação. As tarefas guardam as escolhas, complementos aplicáveis e orientações adicionais. A identidade da jornada anterior conserva a coluna nula.
+- `create_account_landing_page_brief_v1` grava nome, briefing e autoria em conjunto, com reenvio idêntico pelo mesmo UUID. `rename_account_landing_page_v1` altera o nome na identidade e registra autoria e data em `audit_logs` no evento `landing_page_renamed`. As duas RPCs seguem os controles de 1.40.2. A renomeação preserva o briefing, as versões e os arquivos.
+- Migration `supabase/migrations/20261201184647_d23_landing_page_task_definition.sql`. As mutações de criação e renomeação dependem da aplicação oficial. A gestão preserva a leitura das LPs anteriores enquanto a migration está pendente.
 
 2. Views
 
@@ -1527,6 +1556,7 @@
 - A consulta D10D usa `occurrence_id` exato, informado diretamente ou obtido pelo vínculo de uma execução. Após autorizar `platform_admin`, lê `closed_at` antes de paginar as execuções e operações de toda a ocorrência com `service_role`. O total de uma ocorrência encerrada inclui somente snapshots de todas as admissões comprovadas e calculáveis. Pendências, custos indisponíveis e ausência de valor comprovado ficam explícitos. Esse detalhe não participa dos agregados do período nem da reconciliação.
 - A migration proposta `20261122124310_d10d_occurrence_cost_dimensions.sql` acrescenta `product_type`, `product_instance_id` e `action_kind` ao lifecycle, com inserção por `start_openai_cost_execution_v4` e atualização restrita a `closed_at`. V4 serializa a abertura pelo mesmo lock de v3 e confirma apenas dimensões persistidas e coincidentes antes de delegar o escopo e o replay a v3. Ocorrências anteriores sem dimensões mantêm essa condição e são rejeitadas por v4.
 - `read_openai_active_cost_rows_v3` usa intervalo UTC semiaberto e keyset `(operation.started_at, execution_id, sequence)` com precisão de microssegundos. Execuções sem operação permanecem consultáveis pela data da execução. `read_openai_product_cost_v1` soma o custo histórico da Base por UUID da conta, com contagens de pendências e indisponibilidade e estado de abertura.
+- D23/D10D: a migration `20261129181100_d10d_landing_page_occurrence.sql` estende o CHECK do lifecycle para `landing_page` + `landing_page_create`, conservando `communication_base` e as ações sem produto. A RPC `start_openai_cost_execution_v5` (`SECURITY INVOKER`, `service_role`) valida a identidade permanente na tabela `account_landing_page_records`, seu vínculo à conta e a ausência dos quatro campos econômicos da LP legada, antes de abrir a mesma ocorrência sob o lock transacional vigente e delegar a v3. A v4 da Base permanece disponível; as consultas v3 recebem as dimensões pelo lifecycle. O custeio de `tool_usage.image_gen` permanece dentro do snapshot financeiro do terminal v2, sem nova tabela nem duplicação da operação; estados incompletos não viram zero.
 - Os três novos contratos da Etapa 5 usam `SECURITY INVOKER` e são restritos a `service_role`. A ausência de v4 bloqueia novos envios com dimensões declaradas. A ausência exata do leitor v3 mantém a leitura anterior e a consulta por produto fica indisponível. No rollout canônico, validar a migration e as permissões no ambiente alvo antes de promover o runtime. A cobertura de produto começa prospectivamente.
 - As tabelas do ledger ativo usam RLS sem policies diretas. `anon`, `authenticated` e `ai_readonly` não possuem acesso; `service_role` recebe somente leitura, inserção e atualização terminal necessárias, sem DELETE ou TRUNCATE.
 - Triggers preservam identidade e impedem DELETE, segunda finalização e mutação posterior dos cortes de cobertura.

@@ -73,7 +73,8 @@ export async function validateDialogueCosts() {
 async function validateAdapter(execs: Record<string,unknown>[],ops: Record<string,unknown>[]) {
   const tables: Record<string,Record<string,unknown>[]> = {
     accounts: [{ id: account, name: "Conta QA Principal", private_email: "PRIVATE_EMAIL" }, { id: otherAccount, name: "Conta QA Sem Operações" }],
-    account_dialogues:[metadata(),metadata(2,"account_niche"), { ...metadata(3), account_id: otherAccount, started_at: stamp }, { ...metadata(4), started_at: stamp, ended_at: null }],
+    account_dialogues:[metadata(),metadata(2,"account_niche"), { ...metadata(3), account_id: otherAccount, started_at: stamp }, { ...metadata(4), started_at: stamp, ended_at: null },
+      { ...metadata(5), origin: "landing_page_creative" }],
     openai_cost_executions:[...execs,execution(12,2),execution(13,900),{...execution(14),account_id:otherAccount},
       { ...execution(15,4,"2026-11-18T00:00:00.000Z"), workload:"niche_resolution", finished_at:"2026-11-18T00:01:00.000Z" }],
     openai_cost_operations:[...ops,operation(103,12,"100"),operation(104,13,"200"),operation(105,14,"300")] };

@@ -20,6 +20,12 @@ export type SectionDetailControls = Readonly<{
 }>;
 type DetailRenderer = (definition: CommunicationSectionDefinition, controls: SectionDetailControls) => ReactNode;
 
+const sectionStatuses = {
+  filled: { label: "Com conteúdo", mark: "m3 8 3 3 7-7" },
+  empty: { label: "Ainda não preenchida", mark: null },
+  suggestion: { label: "Sugestão disponível", mark: "M8 4v8M4 8h8" },
+} as const;
+
 export function CommunicationSectionCollection({ definitions, base, suggestedKeys = [], pilotKeys = [], renderDetail, showGuidance = false, hideEditorClose = false }: Readonly<{
   definitions: readonly CommunicationSectionDefinition[];
   base: CommunicationBase;
@@ -108,6 +114,9 @@ function SectionRow({ definition, hasContent, hasSuggestion, hasPilot, renderDet
     return () => { window.removeEventListener("beforeunload", beforeUnload); window.removeEventListener("popstate", onBack); };
   }, []);
 
+  const { label: statusLabel, mark: statusMark } = hasSuggestion
+    ? sectionStatuses.suggestion : hasContent ? sectionStatuses.filled : sectionStatuses.empty;
+
   return <tr>
     <th scope="row" className="py-1 font-normal leading-5 sm:pr-3">
       <button ref={triggerRef} type="button" className="flex min-h-11 w-full flex-col justify-center py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
@@ -117,8 +126,16 @@ function SectionRow({ definition, hasContent, hasSuggestion, hasPilot, renderDet
           dialogRef.current?.showModal();
           dialogRef.current?.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
           setDetailOpen(true);
-        }}><span className="break-words font-medium text-brand-700 hover:underline dark:text-primary">{definition.label}</span>
-        <span className="text-xs leading-5 text-muted-foreground sm:hidden">{hasSuggestion ? "Sugestão disponível" : hasContent ? "Com conteúdo" : "Ainda não preenchida"}{hasPilot ? <span className="block text-xs text-muted-foreground">Gerado pelo Agente Base</span> : null}</span>
+        }}>
+        <span className="flex min-w-0 max-w-full items-start gap-1">
+          <span className="min-w-0 break-words text-[0.9375rem] font-medium text-brand-700 hover:underline dark:text-primary sm:text-sm">{definition.label}</span>
+          {statusMark ? <svg aria-hidden="true" viewBox="0 0 16 16" className="mt-1 size-3.5 shrink-0 text-state-success sm:hidden"
+            fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d={statusMark} />
+          </svg> : null}
+          <span className="sr-only sm:hidden">, {statusLabel}</span>
+        </span>
+        {hasPilot ? <span className="text-xs leading-5 text-muted-foreground sm:hidden">Gerado pelo Agente Base</span> : null}
       </button>
       <dialog ref={dialogRef} aria-labelledby={titleId}
         className="m-auto h-[min(42rem,calc(100dvh-1rem))] max-h-[calc(100dvh-1rem)] w-[calc(100dvw-1rem)] max-w-3xl overflow-hidden rounded-xl border border-border bg-background p-0 text-left text-foreground shadow-xl backdrop:bg-black/40 open:flex open:flex-col"
@@ -170,7 +187,7 @@ function SectionRow({ definition, hasContent, hasSuggestion, hasPilot, renderDet
         </div>
       </dialog>
     </th>
-    <td className="hidden py-1 text-xs leading-5 text-muted-foreground sm:table-cell">{hasSuggestion ? "Sugestão disponível" : hasContent ? "Com conteúdo" : "Ainda não preenchida"}{hasPilot ? <span className="block text-xs text-muted-foreground">Gerado pelo Agente Base</span> : null}</td>
+    <td className="hidden py-1 text-xs leading-5 text-muted-foreground sm:table-cell">{statusLabel}{hasPilot ? <span className="block text-xs text-muted-foreground">Gerado pelo Agente Base</span> : null}</td>
   </tr>;
 }
 

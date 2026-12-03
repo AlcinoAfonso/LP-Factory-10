@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { preparePreviewText, validatePreviewReferences } from "./preview-document";
+import { renderPreviewFrame } from "./preview-frame";
+import { previewFrameConnect, type PreviewRequest, type PreviewTemplate } from "./preview-protocol";
+
+const file = (path: string, content: string | Buffer) => ({ path, data: typeof content === "string" ? Buffer.from(content) : content });
+const entryFile = "pages/index.html";
+const html = (content: string) => file(entryFile, `<!doctype html><html>${content}</html>`);
+
+test("prepares HTML, CSS and modules independently with associated file references", async () => {
+  const entry = await preparePreviewText(`<!doctype html><head><link rel="stylesheet" href="../css/main.css"></head>
+    <body><picture><source srcset="../img/visual.png 1x, ../img/visual.png 2x">
+    <img src="../img/visual.png" style="background-image:url(../img/visual.png)"></picture>
+    <template><img src="../img/visual.png"></template>
+    <script src="../js/regular.js" defer></script>
+    <script type="module" src="../js/main.js"></script></body>`, entryFile, "entry");
+  assert.match(entry.text, /<!DOCTYPE html>/);
+  assert.match(entry.text, /srcset="__D23_[^"]+ 1x, __D23_[^"]+ 2x"/);
+  assert.match(entry.text, /<template><img src="__D23_[^"]+"><\/template>/);
+  assert.match(entry.text, /<script src="__D23_[^"]+" defer=""><\/script>/);
+  assert.ok(entry.importMapMarker && entry.text.includes(entry.importMapMarker));
+  assert.deepEqual(entry.references.map(({ kind, path }) => [kind, path]), [
+    ["style", "css/main.css"], ...Array.from({ length: 5 }, () => ["asset", "img/visual.png"]),
+    ["script", "js/regular.js"], ["module", "js/main.js"],
+  ]);
+
+  const css = await preparePreviewText(
+    '@import "other.css"; @font-face { font-family: demo; src: url(../font/visual.woff2); }',
+    "css/main.css", "style",
+  );
+  assert.deepEqual(new Set(css.references.map(({ kind, path }) => kind + ":" + path)),
+    new Set(["style:css/other.css", "asset:font/visual.woff2"]));
+  const moduleTemplate = await preparePreviewText(
+    'import { mark } from "./mark.js"; await import("./mark.js"); mark();', "js/main.js", "module",
+  );
+  assert.match(moduleTemplate.text, /from "@d23\/js\/mark.js"; await import\("@d23\/js\/mark.js"\)/);
+  assert.deepEqual(moduleTemplate.imports, [{ specifier: "@d23/js/mark.js", path: "js/mark.js" }]);
+});
+
+test("keeps an opaque preview, local fragment links and scripts with no content in the outer frame", async () => {
+  const entry = await preparePreviewText(`<head><base href="https://example.invalid"><meta http-equiv="refresh" content="0; url=/a/home">
+    <link rel="prefetch" href="/a/home"></head><body>
+    <iframe src="https://example.invalid"></iframe><object data="/a/home"></object>
+    <a href="https://example.invalid" target="_blank" ping="/a/home">External</a>
+    <a href="#contact">Local</a><script>window.localFixture = true;</script></body>`, entryFile, "entry");
+  assert.doesNotMatch(entry.text, /example\.invalid|http-equiv|prefetch|<iframe|<object|target=|ping=/);
+  assert.match(entry.text, /<a>External<\/a>\s*<a href="about:srcdoc#contact">Local<\/a>/);
+  assert.match(entry.text, /window\.localFixture = true/);
+  const frame = renderPreviewFrame();
+  assert.match(frame, /<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Landing Page" srcdoc="&lt;!doctype html&gt;/);
+  assert.doesNotMatch(frame, /allow-same-origin|window\.localFixture|data:text\/html/);
+});
+
+test("validates the original references without composing a bundled preview or applying its former budgets", async () => {
+  const original = Buffer.alloc(5 * 1024 * 1024, 42);
+  const files = [html('<img src="../large.png">'.repeat(4) + 'a'.repeat(4_000_001)),
+    file("large.png", original), ...Array.from({ length: 129 }, (_, index) => file("extra/" + index, "unused"))];
+  await validatePreviewReferences(entryFile, files);
+  assert.deepEqual(files[1].data, original);
+
+  await assert.rejects(validatePreviewReferences(entryFile, [file(entryFile, " \n")]), /invalid_entry_file/);
+  await assert.rejects(validatePreviewReferences(entryFile, [html('<img src="../missing.png">')]), /file_missing/);
+  await assert.rejects(validatePreviewReferences(entryFile, [html('<script src="https://example.invalid/server.js"></script>')]), /external_resource/);
+  await assert.rejects(validatePreviewReferences(entryFile, [
+    html('<link rel="stylesheet" href="theme.css">'), file("pages/theme.css", '@import "theme.css";'),
+  ]), /cyclic_stylesheet/);
+  await assert.rejects(validatePreviewReferences(entryFile, [html(""), html("")]), /invalid_manifest/);
+});
+
+test("permits module cycles while requiring all literal imports in the version", async () => {
+  const files = [html('<script type="module" src="main.js"></script>'),
+    file("pages/main.js", 'import "./another.js";'), file("pages/another.js", 'import "./main.js";')];
+  await validatePreviewReferences(entryFile, files);
+  await assert.rejects(validatePreviewReferences(entryFile, files.slice(0, -1)), /file_missing/);
+});
+
+async function runFrame(templates: Map<string, PreviewTemplate>) {
+  const escaped = renderPreviewFrame().match(/srcdoc="([^"]+)"/)?.[1];
+  assert.ok(escaped);
+  const source = escaped.replaceAll("&lt;", "<").replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"').replaceAll("&amp;", "&").match(/<script>([\s\S]+)<\/script>/)?.[1];
+  assert.ok(source);
+  const reads: string[] = [];
+  const events: string[] = [];
+  const handlers = new Map<string, (event: unknown) => void | Promise<void>>();
+  let written = "";
+  const parent = {};
+  const port = {
+    onmessage: (_event: unknown) => {},
+    postMessage(message: { type: string; id: number; request: PreviewRequest }) {
+      if (message.type !== "file") {
+        events.push(message.type);
+        return;
+      }
+      const key = message.request.kind === "entry" ? "entry" : message.request.path;
+      reads.push(key);
+      const template = templates.get(key);
+      queueMicrotask(() => port.onmessage({ data: { id: message.id, template, failed: !template } }));
+    },
+    close() {},
+  };
+  runInNewContext(source, {
+    parent,
+    addEventListener: handlers.set.bind(handlers),
+    removeEventListener: handlers.delete.bind(handlers),
+    Blob,
+    URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
+    document: { open() {}, write(value: string) { written = value; }, close() {}, querySelector: () => ({}) },
+  });
+  const connect = handlers.get("message");
+  assert.ok(connect);
+  await connect({ source: parent, data: previewFrameConnect, ports: [port] });
+  return { reads, events, written };
+}
+
+test("expands a shared stylesheet once even when every ancestor imports it twice", async () => {
+  const templates = new Map([["entry", await preparePreviewText('<link rel="stylesheet" href="0.css">', "index.html", "entry")]]);
+  const expansions = new Map<number, number>();
+  for (let depth = 0; depth < 17; depth++) {
+    const source = depth === 16 ? "body { color: red }" : `@import "${depth + 1}.css";`.repeat(2);
+    const template = await preparePreviewText(source, depth + ".css", "style");
+    const references = template.references;
+    templates.set(depth + ".css", { ...template, get references() {
+      expansions.set(depth, (expansions.get(depth) ?? 0) + 1);
+      return references;
+    } });
+  }
+  const result = await runFrame(templates);
+  assert.deepEqual(result.events, ["ready"]);
+  assert.equal(result.reads.length, 18);
+  assert.equal(expansions.size, 17);
+  assert.ok([...expansions.values()].every(count => count === 1));
+  assert.match(result.written, /href="blob:test"/);
+});
+
+test("fails closed instead of waiting on a shared in-flight stylesheet cycle", async () => {
+  const templates = new Map([
+    ["entry", await preparePreviewText('<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css">', "index.html", "entry")],
+    ["a.css", await preparePreviewText('@import "b.css";', "a.css", "style")],
+    ["b.css", await preparePreviewText('@import "a.css";', "b.css", "style")],
+  ]);
+  const result = await runFrame(templates);
+  assert.deepEqual(result.events, ["failed"]);
+  assert.equal(result.written, "");
+});

@@ -7,10 +7,14 @@ import { FeedbackMessage } from "@/components/ui/feedback-message";
 import { FormField, FormFieldHint, FormFieldLabel } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { AssistantMessageText } from "./AssistantMessageText";
 
 type Message = Readonly<{ id: string; role: "user" | "assistant"; content: string }>;
 type Submission = Readonly<{ account: string; dialogueId: string | null; version: number; requestId: string; content: string }>;
+
+export const nicheConversationHeaderClass = "bg-brand-dark-900 px-4 py-3 text-white sm:px-6";
+export const nicheConversationFieldClass = "!border-muted-foreground/80";
 
 export function formatWhatsApp(raw: string) {
   const digits = raw.replace(/\D/g, "").slice(0, 11);
@@ -21,6 +25,7 @@ export function formatWhatsApp(raw: string) {
 
 export function NicheConversation({
   account, dialogueId, version, messages, retry, introductoryMessage, label, ended, whatsappMode, focusOnOpen, submit,
+  branded = false,
 }: {
   account: string;
   dialogueId: string | null;
@@ -32,6 +37,7 @@ export function NicheConversation({
   ended?: boolean;
   whatsappMode?: "correction";
   focusOnOpen?: boolean;
+  branded?: boolean;
   submit: (input: Submission) => Promise<{ ok: true } | { ok: false; message: string }>;
 }) {
   const router = useRouter();
@@ -134,21 +140,36 @@ export function NicheConversation({
     });
   }
 
+  const assistantBubble = cn("max-w-[92%] rounded-xl border border-border px-4 py-3 sm:max-w-[85%]",
+    branded && "w-fit rounded-bl-sm bg-background");
+  const userBubble = cn("ml-auto max-w-[92%] rounded-xl px-4 py-3 sm:max-w-[85%]",
+    branded ? "w-fit rounded-br-sm bg-accent" : "bg-muted");
+  const authorClass = "mb-1 text-xs font-semibold text-muted-foreground";
+
   return (
-    <div className="space-y-4">
-      <div ref={log} className="max-h-[55vh] space-y-4 overflow-y-auto pr-1" role="log"
+    <div className={branded ? "space-y-3" : "space-y-4"}>
+      <div ref={log} className={cn("overflow-y-auto",
+        branded ? "max-h-[min(48dvh,26rem)] space-y-3 rounded-xl bg-surface-app p-3 dark:bg-muted"
+          : "max-h-[55vh] space-y-4 pr-1")} role="log"
         aria-label="Histórico da conversa" tabIndex={0}
         onScroll={event => {
           const view = event.currentTarget;
           follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 60;
         }}>
-        {!messages.length ? <p className="text-sm text-foreground">{introductoryMessage}</p> : null}
+        {!messages.length ? branded ? (
+          <div className={assistantBubble}>
+            <p className={authorClass}>LP Factory</p>
+            <p className="text-sm text-foreground [overflow-wrap:anywhere]">{introductoryMessage}</p>
+          </div>
+        ) : <p className="text-sm text-foreground">{introductoryMessage}</p> : null}
         {messages.map(message => (
-          <div key={message.id} className={message.role === "user"
-            ? "ml-auto max-w-[92%] rounded-xl bg-muted px-4 py-3 sm:max-w-[85%]"
-            : "max-w-[92%] rounded-xl border border-border px-4 py-3 sm:max-w-[85%]"}>
-            <p className="mb-1 text-xs font-semibold text-muted-foreground">{message.role === "user" ? "Você" : "LP Factory"}</p>
-            <p className="whitespace-pre-wrap break-words text-sm text-foreground [overflow-wrap:anywhere]">
+          <div key={message.id} className={message.role === "user" ? userBubble : assistantBubble}>
+            <p className={cn("mb-1 text-xs font-semibold",
+              branded && message.role === "user" ? "text-accent-foreground" : "text-muted-foreground")}>
+              {message.role === "user" ? "Você" : "LP Factory"}
+            </p>
+            <p className={cn("whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]",
+              branded && message.role === "user" ? "text-accent-foreground" : "text-foreground")}>
               {message.role === "assistant" ? <AssistantMessageText text={message.content} /> : message.content}
             </p>
           </div>
@@ -156,7 +177,7 @@ export function NicheConversation({
       </div>
       {ended ? null : (
         <form onSubmit={send} className="space-y-3">
-          {error ? <FeedbackMessage tone="error">{error}</FeedbackMessage> : null}
+          {error ? <FeedbackMessage tone="error" className={branded ? "!text-foreground" : undefined}>{error}</FeedbackMessage> : null}
           {pendingMessage && !error && !pending ? <p role="status" className="text-sm text-muted-foreground">
             A conversa tem uma mensagem aguardando resposta.
           </p> : null}
@@ -164,23 +185,27 @@ export function NicheConversation({
           {!pendingMessage ? <FormField>
             <FormFieldLabel htmlFor="niche-message">{label}</FormFieldLabel>
             <Textarea ref={input} id="niche-message" value={draft} onChange={event => setDraft(event.target.value)}
-              maxLength={4000} rows={3} readOnly={pending} />
+              maxLength={4000} rows={3} readOnly={pending} className={branded ? nicheConversationFieldClass : undefined} />
           </FormField> : null}
           {showWhatsApp && !pendingMessage ? <FormField>
             <FormFieldLabel htmlFor="niche-whatsapp">WhatsApp para contato com a LP Factory (opcional)</FormFieldLabel>
             <Input ref={contactInput} id="niche-whatsapp" type="tel" inputMode="numeric" autoComplete="tel"
               placeholder="(99) 99999-9999" maxLength={15} value={whatsApp}
               aria-describedby={whatsApp && !whatsAppComplete ? "niche-whatsapp-hint" : undefined}
-              onChange={event => setWhatsApp(formatWhatsApp(event.target.value))} disabled={pending} />
+              onChange={event => setWhatsApp(formatWhatsApp(event.target.value))} disabled={pending}
+              className={branded ? cn("min-h-11", nicheConversationFieldClass) : undefined} />
             {whatsApp && !whatsAppComplete ? <FormFieldHint id="niche-whatsapp-hint">
               Número incompleto. A conversa pode continuar sem ele.
             </FormFieldHint> : null}
           </FormField> : null}
-          <Button ref={retryButton} className="min-h-11" type="submit" disabled={pending || (!pendingMessage && !draft.trim() && !whatsAppComplete)}>
+          <Button ref={retryButton} className={cn("min-h-11",
+            branded && "w-full !bg-brand-700 !text-white hover:!bg-brand-700/90")}
+            type="submit" disabled={pending || (!pendingMessage && !draft.trim() && !whatsAppComplete)}>
             {pendingMessage ? "Tentar novamente" : "Enviar mensagem"}
           </Button>
           {whatsappMode === "correction" && !showWhatsApp && !pendingMessage ? (
-            <Button variant="secondary" className="ml-2 min-h-11" disabled={pending} onClick={() => setCorrectingWhatsApp(true)}>
+            <Button variant="secondary" className={cn("min-h-11", branded ? "!text-foreground hover:!bg-accent" : "ml-2")}
+              disabled={pending} onClick={() => setCorrectingWhatsApp(true)}>
               Corrigir WhatsApp
             </Button>
           ) : null}

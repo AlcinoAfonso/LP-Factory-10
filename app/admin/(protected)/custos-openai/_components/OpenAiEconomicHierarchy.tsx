@@ -222,6 +222,12 @@ function OperationDetails({ operation }: Readonly<{ operation: OpenAiActiveCostO
         <Detail label="Reasoning tokens" value={numberOrUnavailable(operation.reasoningTokens)} />
         <Detail label="Total tokens" value={numberOrUnavailable(operation.totalTokens)} />
         <Detail label="Web Search" value={numberOrUnavailable(operation.webSearchCallCount)} />
+        {operation.imageGeneration ? <>
+          <Detail label="Modelo de imagem" value={operation.imageGeneration.model ?? "Não identificado"} code />
+          <Detail label="Chamadas de imagem" value={numberOrUnavailable(operation.imageGeneration.callCount)} />
+          <Detail label="Custo de imagens" value={operation.imageGeneration.calculatedCostUsd === null
+            ? "Indisponível" : formatUsd(operation.imageGeneration.calculatedCostUsd)} />
+        </> : null}
         <Detail label="Versão de preço" value={operation.pricingVersion ?? "Indisponível"} code={Boolean(operation.pricingVersion)} />
       </dl>
       {operation.costUnavailableReason ? (
@@ -279,6 +285,7 @@ export function workloadLabel(workload: OpenAiActiveCostExecution["workload"]) {
     communication_base_stage1_assistance: "Assistência da Base — Etapa 1",
     communication_base_stage2_intelligence: "Inteligência da Base — Etapa 2",
     communication_base_agent: "Agente Base",
+    landing_page_creative: "Agente LP — Especialista Criativo",
     landing_page_dynamic_market_research: "Pesquisa dinâmica de mercado",
     supabase_inspect: "Supabase Inspect",
   };

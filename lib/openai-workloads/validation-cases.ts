@@ -595,6 +595,31 @@ const cases = [
     },
   },
   {
+    name: "Creative workload resolves its text and image models together and fails closed when image evidence is missing",
+    run: async () => {
+      const baseline = await resolveOpenAiProductWorkload("landing_page_creative", "development");
+      assert.equal(baseline.ok, true);
+      if (!baseline.ok) return;
+      assert.equal(baseline.value.model, "gpt-6.2-sol");
+      assert.equal(baseline.value.reasoningEffort, "high");
+      assert.equal(baseline.value.imageModel, "gpt-image-2.6-sunburst");
+      const missing = await resolveOpenAiProductWorkload("landing_page_creative", "preview", {
+        readOperationalConfiguration: async (input) => ({ ok: true, value: {
+          ...input, apiKind: "responses_text", model: "gpt-6.2-sol",
+          reasoningEffort: "high", serviceTier: "default", revision: "1",
+        } }),
+      });
+      assert.equal(missing.ok, false);
+      const correct = await resolveOpenAiProductWorkload("landing_page_creative", "preview", {
+        readOperationalConfiguration: async (input) => ({ ok: true, value: {
+          ...input, apiKind: "responses_text", model: "gpt-6.2-sol", imageModel: "gpt-image-2.6-sunburst",
+          reasoningEffort: "high", serviceTier: "default", revision: "1",
+        } }),
+      });
+      assert.equal(correct.ok && correct.value.imageModel, "gpt-image-2.6-sunburst");
+    },
+  },
+  {
     name: "unknown environment fails closed before operational read",
     run: async () => {
       let reads = 0;
@@ -1386,6 +1411,7 @@ function administrativeConfigurationFixture(): Readonly<{
         reasoning_effort: baselineReasoning,
         ...(agentBase ? { service_tier: "default" } : {}),
         quality: null,
+        image_model: null,
         validated_by: null,
         validated_at: "2026-08-20T12:00:00.000Z",
       });
@@ -1420,6 +1446,7 @@ function administrativeConfigurationFixture(): Readonly<{
             model: "gpt-5.6-luna",
             reasoning_effort: "low",
             quality: null,
+            image_model: null,
             validated_by: administrativeActorId,
             validated_at: "2026-08-20T12:30:00.000Z",
           },
@@ -1432,6 +1459,7 @@ function administrativeConfigurationFixture(): Readonly<{
             model: "gpt-5.4-mini",
             reasoning_effort: "high",
             quality: null,
+            image_model: null,
             validated_by: administrativeActorId,
             validated_at: "2026-08-20T14:00:00.000Z",
           },
@@ -1459,6 +1487,7 @@ function administrativeConfigurationFixture(): Readonly<{
         candidate_model: null,
         candidate_reasoning_effort: null,
         candidate_quality: null,
+        candidate_image_model: null,
         candidate_saved_by: null,
         candidate_saved_at: null,
         configuration_version: configurationVersion,

@@ -7,6 +7,14 @@ export function pilotTraceId(value: unknown): string | null {
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : null;
 }
 
+export function newPilotTraceId(generate = () => globalThis.crypto?.randomUUID?.()): string | null {
+  try {
+    return pilotTraceId(generate());
+  } catch {
+    return null;
+  }
+}
+
 export function pilotClientFailureKind(error: unknown): PilotClientFailureKind {
   try {
     if (!error || typeof error !== "object") return "unexpected";

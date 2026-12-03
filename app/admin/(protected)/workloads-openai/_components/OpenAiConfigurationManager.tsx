@@ -142,7 +142,9 @@ export function OpenAiConfigurationManager({
                       <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                         <ConfigurationSummary units={group.units} />
                         <span className="text-xs text-muted-foreground">Recorte: {group.roadmapReference}</span>
-                        <span className="text-xs text-muted-foreground">Imagem: Não</span>
+                        <span className="text-xs text-muted-foreground">
+                          Imagem: {group.units.some((unit) => Boolean(unit.activeRevision.imageModel)) ? "Sim" : "Não"}
+                        </span>
                       </div>
 
                       <button
@@ -226,7 +228,7 @@ function ExpandedGroup({
             key={`${unit.environment}-${unit.workload}-${unit.configurationVersion}`}
             onDirtyChange={onDirtyChange}
             unit={unit}
-            label={grouped ? (unit.apiKind === "responses_text" ? "Texto" : "Imagem") : "Lifecycle técnico"}
+            label={group.key === "landing_page" ? unit.displayName : grouped ? (unit.apiKind === "responses_text" ? "Texto" : "Imagem") : "Lifecycle técnico"}
             options={configurationOptions.find((candidate) => candidate.workload === unit.workload)}
             catalogAvailable={catalogAvailable}
           />
@@ -281,7 +283,7 @@ function groupUnits(
 
 function configurationLabel(unit: OpenAiAdministrativeConfigurationUnit) {
   const revision = unit.activeRevision;
-  return `${revision.model} · ${revision.reasoningEffort} · ${openAiServiceTierLabel(revision.serviceTier)}`;
+  return `${revision.model} · ${revision.reasoningEffort} · ${openAiServiceTierLabel(revision.serviceTier)}${revision.imageModel ? ` · Imagens: ${revision.imageModel}` : ""}`;
 }
 
 function safeId(value: string) {

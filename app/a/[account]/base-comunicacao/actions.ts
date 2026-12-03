@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { clientOpenAiCostContext, closeOpenAiCostOccurrence } from "../../../../lib/openai-costs";
-import { pilotProof, resolveAgentBaseGenerationId, verifiedPilotProof } from "../../../../lib/communication-base/agent-base/generation-proof";
+import { pilotProof, resolveAgentBaseGenerationId, verifiedAgentBaseSave, verifiedPilotProof } from "../../../../lib/communication-base/agent-base/generation-proof";
 import { pilotTraceId } from "../../../../lib/communication-base/agent-base/pilot-trace";
 import { createClient } from "../../../../lib/supabase/server";
 import { generateAgentBasePilotSection } from "../../../../lib/communication-base/adapters/agentBasePilotAdapter";
@@ -332,52 +332,49 @@ export async function saveAgentBasePilotAction(input: Readonly<{
   account: string; version: number; sections: readonly AgentBasePilotSection[];
   catalogState: string; nicheRevision: string;
 }>) {
-  const fail = (message: string) => ({ ok: false as const, message });
+  const fail = (message: string, unconfirmed = false) => ({ ok: false as const, message, unconfirmed });
+  const unconfirmed = () => fail("Não foi possível confirmar o salvamento da Categoria 3. Atualize a página para conferir o conteúdo antes de gerar novamente.", true);
   const environment = resolveAgentBaseEnvironment();
   if (!environment) return fail("A geração da Categoria 3 não está disponível.");
   if (!input || typeof input.account !== "string" || !Number.isSafeInteger(input.version) || input.version <= 0 ||
+      typeof input.catalogState !== "string" || typeof input.nicheRevision !== "string" ||
       !Array.isArray(input.sections)) return fail("Solicitação inválida.");
   const access = await requireCommunicationBaseAccess(input.account, true);
-  if (!access.ok) return fail("O acesso à Base mudou. Nada foi salvo.");
-  const definitions = await readCommunicationDefinitions();
-  const order = definitions.ok ? agentBasePilotOrder(definitions.value) : null;
-  if (!definitions.ok || !order || input.catalogState !== agentBasePilotCatalogState(definitions.value)) {
-    return fail("O catálogo mudou durante a geração. Nada foi salvo.");
-  }
-  if (input.sections.length !== order.length || !input.sections.some(section => section.researched) ||
-      input.sections.some((section, index) => !section ||
-        section.key !== order[index].key ||
-        section.basis !== (section.key === "about" ? "confirmed_business_fact" : "strategic_hypothesis"))) {
-    return fail("A geração não foi concluída integralmente. Nada foi salvo.");
-  }
-  const generated = input.sections.map(({ key, value }) => ({ key, value }));
-  if (!withGeneratedIntelligence({}, generated, definitions.value)) return fail("Conteúdo inválido. Nada foi salvo.");
-  const [base, niche] = await Promise.all([
-    readCommunicationBase(access.value.accountId, definitions.value),
-    readOfficialNicheContext({ accountId: access.value.accountId }),
+  if (!access.ok) return access.error === "read_failed" ? unconfirmed() : fail("Seu acesso à Base não permite confirmar o salvamento.");
+
+  const accountId = access.value.accountId;
+  const identity = verifiedAgentBaseSave(process.env.OPENAI_API_KEY, environment, accountId, input.version,
+    input.catalogState, input.nicheRevision, input.sections);
+  if (!identity) return fail("Não foi possível autenticar a solicitação de salvamento.");
+
+  const [definitions, niche] = await Promise.all([
+    readCommunicationDefinitions(), readOfficialNicheContext({ accountId }),
   ]);
-  if (!base.ok || !base.value || base.value.version !== input.version ||
-      !niche.ok || !niche.niche?.confirmed || input.nicheRevision !== niche.niche.revision) {
-    if (base.ok && base.value && base.value.version > input.version) {
-      await closeSupersededAgentBaseGeneration({ ...input, accountId: access.value.accountId, environment });
-    }
-    return fail("A Base ou o nicho mudou durante a geração. Nada foi salvo.");
-  }
-  if (input.sections.some(section => section.generationId !== input.sections[0].generationId || !verifiedPilotProof(process.env.OPENAI_API_KEY, environment, access.value.accountId, input.version,
-    input.catalogState, input.nicheRevision, section))) {
-    return fail("Uma etapa da geração não pôde ser autenticada. Nada foi salvo.");
-  }
+  const order = definitions.ok ? agentBasePilotOrder(definitions.value) : null;
+  const catalogMatches = definitions.ok && order !== null && input.catalogState === agentBasePilotCatalogState(definitions.value);
+  const complete = order && input.sections.length === order.length && input.sections.some(section => section.researched) &&
+    input.sections.every((section, index) => section.key === order[index].key &&
+      section.basis === (section.key === "about" ? "confirmed_business_fact" : "strategic_hypothesis"));
+  const generated = input.sections.map(({ key, value }) => ({ key, value }));
+  const validContent = catalogMatches && complete && withGeneratedIntelligence({}, generated, definitions.value);
+  const base = validContent ? await readCommunicationBase(accountId, definitions.value) : null;
+  const replacement = validContent && base?.ok && base.value?.version === input.version &&
+    niche.ok && niche.niche?.confirmed && niche.niche.revision === input.nicheRevision
+    ? { definitions: definitions.value, sections: generated, niche: niche.niche } : null;
+
   const saved = await saveGeneratedIntelligence({
-    accountId: access.value.accountId, expectedVersion: input.version,
-    definitions: definitions.value, sections: generated,
-    catalogState: input.catalogState, niche: niche.niche,
+    ...identity, accountId, environment, expectedVersion: input.version, catalogState: input.catalogState, replacement,
   });
-  const occurrenceId = input.sections[0].generationId;
-  if (occurrenceId && (saved.ok || saved.terminalGenerationFailure)) {
-    await closeAgentBaseGenerationCost(occurrenceId, access.value.accountId, environment);
+  if (saved.ok || saved.terminalGenerationFailure ||
+      (saved.error === "no_receipt" && base?.ok && base.value && base.value.version > input.version)) {
+    await closeAgentBaseGenerationCost(identity.generationId, accountId, environment);
   }
-  if (!saved.ok) return fail(saved.error === "conflict" ? "A Base foi editada durante a geração. Nada foi salvo." :
-    "Não foi possível salvar a Categoria 3. O conteúdo anterior foi preservado.");
-  revalidatePath(`/a/${access.value.accountSubdomain}/base-comunicacao`);
-  return { ok: true as const };
+  if (!saved.ok) {
+    if (saved.error === "unconfirmed" ||
+        (saved.error === "no_receipt" && (!definitions.ok || !niche.ok || base?.ok === false))) return unconfirmed();
+    if (saved.error === "invalid" || (catalogMatches && !validContent)) return fail("A solicitação de salvamento é incompatível com a geração.");
+    return fail("A Base, o nicho ou o catálogo mudou durante a geração. Atualize a página para conferir o conteúdo atual.");
+  }
+  if (!saved.replayed) revalidatePath(`/a/${access.value.accountSubdomain}/base-comunicacao`);
+  return { ok: true as const, replayed: saved.replayed };
 }

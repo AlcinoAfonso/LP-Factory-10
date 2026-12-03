@@ -19,6 +19,9 @@ function isPrefetch(request: NextRequest) {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (request.method === "POST" && pathname === "/api/landing-pages/creative-webhook") {
+    return NextResponse.next();
+  }
   const isProd = process.env.NODE_ENV === "production";
 
   // Clear last_account_subdomain cookie and update session when requested

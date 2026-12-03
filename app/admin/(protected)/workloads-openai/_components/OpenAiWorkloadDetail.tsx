@@ -186,7 +186,8 @@ function CandidateForm({
   const [discardTarget, setDiscardTarget] = useState<string | null>(null);
   const router = useRouter();
   const dirty = draft.model !== initialValue.model || draft.reasoningEffort !== initialValue.reasoningEffort ||
-    (draft.serviceTier ?? null) !== (initialValue.serviceTier ?? null);
+    (draft.serviceTier ?? null) !== (initialValue.serviceTier ?? null) ||
+    (draft.imageModel ?? null) !== (initialValue.imageModel ?? null);
   const valid = configurationIsEligible(options, draft);
   useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
   useEffect(() => {
@@ -258,7 +259,7 @@ function TextFields({
   const models = useMemo(() => Array.from(new Set(options.options.map((option) => option.model))), [options]);
   const efforts = useMemo(() => Array.from(new Set(options.options.filter((option) => option.model === value.model)
     .map((option) => option.reasoningEffort))), [options, value.model]);
-  const isAgentBase = options.workload === "communication_base_agent";
+  const requiresTier = options.workload === "communication_base_agent" || options.workload === "landing_page_creative";
   const tiers = listOpenAiServiceTiers(value.model, options.workload);
   const tier = value.serviceTier ?? "";
   const financialCoverage = openAiFinancialCoverage(value.model, value.serviceTier);
@@ -269,7 +270,7 @@ function TextFields({
         <select id={idPrefix + "-model"} name="model" value={value.model} disabled={disabled} className={selectClassName}
           onChange={(event) => {
             const model = event.target.value;
-            onChange({ ...value, model, reasoningEffort: isAgentBase ? value.reasoningEffort : options.options.find((option) => option.model === model)?.reasoningEffort ?? value.reasoningEffort,
+            onChange({ ...value, model, reasoningEffort: requiresTier ? value.reasoningEffort : options.options.find((option) => option.model === model)?.reasoningEffort ?? value.reasoningEffort,
               serviceTier: value.serviceTier });
           }}>
           {!models.includes(value.model) ? <option value={value.model}>{value.model} (indisponível)</option> : null}
@@ -290,7 +291,7 @@ function TextFields({
           disabled={disabled || !tierSupported || (tiers.length === 0 && tier === "")}
           className="min-h-11" aria-describedby={`${idPrefix}-tier-hint ${idPrefix}-financial-hint`}
           onChange={(event) => onChange({ ...value, serviceTier: event.target.value === "" ? null : event.target.value as OpenAiServiceTier })}>
-          <option value="" disabled={isAgentBase}>{isAgentBase ? "Selecione um nível" : "Legado — sem nível explícito"}</option>
+          <option value="" disabled={requiresTier}>{requiresTier ? "Selecione um nível" : "Legado — sem nível explícito"}</option>
           {tier && !isEligibleOpenAiServiceTier(value.model, tier, options.workload) ? <option value={tier} disabled>{openAiServiceTierLabel(value.serviceTier)} (incompatível)</option> : null}
           {tiers.map((choice) => <option key={choice} value={choice}>{openAiServiceTierLabel(choice)}</option>)}
         </Select>
@@ -305,6 +306,17 @@ function TextFields({
             "Cobertura financeira não confirmada para este modelo e serviço. O custo poderá ficar indisponível; este aviso não altera a ativação."}
         </FormFieldHint>
       </FormField>
+      {options.imageModels ? <FormField>
+        <FormFieldLabel htmlFor={idPrefix + "-image-model"}>Modelo especializado de imagens</FormFieldLabel>
+        <Select id={idPrefix + "-image-model"} name="imageModel" value={value.imageModel ?? ""}
+          disabled={disabled} className="min-h-11"
+          onChange={(event) => onChange({ ...value, imageModel: event.target.value })}>
+          {!options.imageModels.includes(value.imageModel ?? "") && value.imageModel ?
+            <option value={value.imageModel} disabled>{value.imageModel} (indisponível)</option> : null}
+          {options.imageModels.map((model) => <option key={model} value={model}>{model}</option>)}
+        </Select>
+        <FormFieldHint>Qualidade e dimensões: automáticas por decisão criativa do agente.</FormFieldHint>
+      </FormField> : null}
     </div>
   );
 }
@@ -442,6 +454,7 @@ function ConfigurationValue({ value }: Readonly<{ value: OpenAiAdministrativeCon
         <dd className="mt-1">{effortLabels[value.reasoningEffort] ?? value.reasoningEffort}</dd>
       </div>
       <div><dt className="text-xs font-medium uppercase opacity-70">Nível de serviço</dt><dd className="mt-1">{openAiServiceTierLabel(value.serviceTier)}</dd></div>
+      {value.imageModel ? <div><dt className="text-xs font-medium uppercase opacity-70">Modelo de imagens</dt><dd className="mt-1 break-all font-mono text-xs">{value.imageModel} · qualidade automática</dd></div> : null}
       <div><dt className="text-xs font-medium uppercase opacity-70">Cobertura financeira</dt><dd className="mt-1">{financialCoverage.covered ? "Tarifas disponíveis; depende da evidência de uso." : "Não confirmada; custo poderá ficar indisponível. Aviso sem bloqueio de ativação."}</dd></div>
     </dl>
   );
@@ -488,7 +501,8 @@ function configurationIsEligible(
   options: OpenAiWorkloadConfigurationOptions,
   value: OpenAiAdministrativeConfigurationValue,
 ) {
-  return isValidOpenAiServiceTierSnapshot(value.model, value.serviceTier, options.workload) && options.options.some(
+  return (options.imageModels ? options.imageModels.includes(value.imageModel ?? "") : value.imageModel == null) &&
+    isValidOpenAiServiceTierSnapshot(value.model, value.serviceTier, options.workload) && options.options.some(
     (option) => option.model === value.model && option.reasoningEffort === value.reasoningEffort,
   );
 }

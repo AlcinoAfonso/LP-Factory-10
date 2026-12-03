@@ -158,7 +158,7 @@ Atualizado em 2026-08-03
 
 Unified Logs reúne, em uma única visão pesquisável, eventos do API Gateway, Postgres, Auth, Storage, PostgREST, Realtime e poolers. A open beta inclui filtros combináveis, busca, live tail, histograma por nível e detalhamento do percurso da requisição.
 
-Em 10/11/2026, o [Correlated Logs](https://supabase.com/changelog/53230-correlated-logs) entrou em beta. O Studio correlaciona eventos pelos identificadores disponíveis de requisição, trace ou usuário autenticado. Priorizar leitura manual sob demanda na próxima investigação real. A disponibilidade no projeto e o custo de uso recorrente seguem pendentes. A correlação via trace do aplicativo depende de `supa#69`.
+Em 10/11/2026, o [Correlated Logs](https://supabase.com/changelog/53230-correlated-logs) entrou em beta. O Studio correlaciona eventos pelos identificadores disponíveis de requisição, trace ou usuário autenticado. Priorizar leitura manual sob demanda na próxima investigação real. A disponibilidade no projeto e o custo de uso recorrente seguem pendentes. A correlação via trace do aplicativo depende de `supa#69`. Desde 25/11, [Saved Views](https://supabase.com/changelog/unified-logs-saved-views) em beta permite reaplicar filtros. Os presets de erros, requisições com falha e saúde do banco estão disponíveis mesmo para membros com acesso de leitura. Conferir a disponibilidade no projeto durante o próximo diagnóstico manual.
 
 O recurso não deve ser descrito como AI Debugging e não substitui os logs estruturados do aplicativo nem Log Drains para retenção externa.
 
@@ -1966,10 +1966,10 @@ Catalogado em 2026-09-05
 
 ### Status no Projeto
 
-- Status: não implementado; o projeto mantém inspeção SQL read-only via GitHub Actions e o Supabase Plugin preservado, mas não possui monitor agendado que use `query_logs`, `get_advisors` e `execute_sql` pelo Supabase MCP.
+- Status: não implementado; o workflow manual Supabase Inspect está desativado pelo PR #1186. O Supabase Plugin permanece disponível para inspeções autorizadas e não há monitor agendado que use `query_logs`, `get_advisors` e `execute_sql` pelo Supabase MCP.
 - Evidência: `docs/roadmap.md` 17.1 e 22.3, `docs/automations.md` 3.1 e 3.3, `docs/platform-config.md` 4.7 e busca semântica no repositório no SHA inicial da rodada.
 - Natureza de uso: observabilidade operacional transversal.
-- Relação com a stack: complementar a `supa#5`, `supa#33`, `supa#46` e `supa#59`, mas sobreposto ao `pipeline-supabase-inspect` para verificações que a automação atual já consiga executar com menor custo e complexidade.
+- Relação com a stack: complementar a `supa#5`, `supa#33`, `supa#46` e `supa#59`, com avaliação de ganho sobre a inspeção manual autorizada no Supabase e os recursos nativos do Studio.
 - Horizonte: indefinido; depende de avaliação técnica ou operacional própria, não de plano comercial.
 
 ### Descrição
@@ -1990,7 +1990,7 @@ Para projetos pequenos, a orientação oficial é começar com um único monitor
 Avaliar somente quando houver:
 
 1. necessidade recorrente comprovada de detectar incidente, regressão, risco de segurança ou aproximação de limite;
-2. comparação com o `pipeline-supabase-inspect` atual, demonstrando ganho mensurável de cobertura, tempo de diagnóstico ou redução de SQL manual;
+2. comparação com a inspeção manual autorizada, demonstrando ganho mensurável de cobertura, tempo de diagnóstico ou redução de SQL manual;
 3. acesso Supabase MCP project-scoped e read-only validado, com minimização e redação de dados sensíveis;
 4. execução inicial sob demanda e revisão humana dos primeiros resultados, limiares e falsos positivos;
 5. decisão entre um Generalist diário ou semanal e monitores especializados, preferindo um único fluxo enquanto o projeto permanecer pequeno.
@@ -2296,6 +2296,17 @@ Conferido em 2026-11-07
 - Ação e prioridade: avaliar na próxima manutenção aprovada do SDK, ou diante de falha concreta de integridade nas operações de Storage. Conferir Node.js 22 ou posterior nos ambientes consumidores, compatibilidade com `@supabase/ssr`, Auth e operações de arquivos existentes. A nota da release não informa severidade ou impacto específico no projeto.
 - Horizonte Starter. Permanece por reforçar o SDK em uso. Encerrar com atualização compatível validada nos fluxos consumidores e documentação reconciliada, ou inaplicabilidade fundamentada. A avaliação fica condicionada a custo incremental zero.
 - Fontes: [release 2.119.2](https://github.com/supabase/supabase-js/releases/tag/v2.119.2) e [política de suporte a Node.js](https://supabase.com/changelog/45715-deprecation-notice-dropping-support-for-node-js-20).
+
+---
+
+## 82 — Verificação ES256 mais rápida na Data API *(🟦 Disponível; transversal condicional)*
+
+2026-11-27
+
+- Estado: a Supabase disponibilizou PostgREST v17.1 em todas as regiões para projetos hospedados elegíveis a upgrade. O ganho publicado, cerca de 89% no tempo de verificação ES256, mede a validação do token e não a latência total da aplicação. A versão efetiva da Data API e a assinatura predominante do projeto não foram confirmadas.
+- Ação e prioridade: horizonte Starter, condicional à próxima revisão aprovada da Data API ou a um gargalo medido de validação JWT. Confirmar versão, algoritmo, impacto de upgrade no ambiente e custo incremental zero antes de propor mudança.
+- Permanece como referência de latência para uma API já usada pelo Core. Encerrar com benefício e compatibilidade demonstrados no ambiente alvo e documentação reconciliada, ou inaplicabilidade comprovada.
+- Fonte: [changelog da Data API](https://supabase.com/changelog/data-api-faster-jwt-verification).
 
 ---
 

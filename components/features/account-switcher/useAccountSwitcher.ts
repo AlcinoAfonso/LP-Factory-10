@@ -161,7 +161,15 @@ export function useAccountSwitcher() {
 
   // ----- teclado no contêiner -----
   const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!open || loading || error || list.length === 0) return;
+    if (!open) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      btnRef.current?.focus();
+      return;
+    }
+    if (e.target === btnRef.current || loading || error || list.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       const next = focusIndex < 0 ? findNextEnabled(-1, 1) : findNextEnabled(focusIndex, 1);
@@ -173,10 +181,6 @@ export function useAccountSwitcher() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (focusIndex >= 0 && !isDisabledAt(focusIndex)) handleSelect(focusIndex);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      setOpen(false);
-      btnRef.current?.focus();
     }
   };
 
