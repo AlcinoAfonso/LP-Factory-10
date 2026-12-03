@@ -3,17 +3,22 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NicheConversation, nicheConversationHeaderClass } from "./NicheConversation";
-import { converseBaseNicheAction, converseHomeNicheAction, type loadBaseNicheConversationAction } from "../niche-resolution-actions";
+import {
+  converseBaseNicheAction, converseHomeNicheAction, transcribeBaseNichePreviewAction, type loadBaseNicheConversationAction,
+} from "../niche-resolution-actions";
+import type { VoicePreviewControl } from "./useNicheVoicePreview";
 
 const blockedMessage = "A redefinição está indisponível porque a conta tem um produto cadastrado.";
 
-export function AccountNicheConversation({ account, state, home }: {
+export function AccountNicheConversation({ account, state, home, voicePreview }: {
   account: string;
   state: NonNullable<Awaited<ReturnType<typeof loadBaseNicheConversationAction>>>;
   home?: boolean;
+  voicePreview?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const voiceControl = useRef<VoicePreviewControl>(null);
   const [hiddenDialogue, setHiddenDialogue] = useState<string | null>(null);
   const [opened, setOpened] = useState(Boolean(home && state.dialogue && !state.dialogue.ended));
   const [focus, setFocus] = useState(false);
@@ -39,6 +44,8 @@ export function AccountNicheConversation({ account, state, home }: {
   }
 
   function closeConversation() {
+    if (voiceControl.current?.hasAudio() && !window.confirm("Fechar a conversa e descartar esta gravação?")) return;
+    voiceControl.current?.cancel();
     dialogRef.current?.close();
     setFocus(false);
     triggerRef.current?.focus();
@@ -49,7 +56,9 @@ export function AccountNicheConversation({ account, state, home }: {
       <NicheConversation key={dialogue?.ended ? "ended" : "open"} account={account} dialogueId={dialogue?.id ?? null}
         version={dialogue?.version ?? 0} messages={dialogue?.messages ?? []} retry={dialogue?.retry}
         ended={state.blocked || dialogue?.ended} introductoryMessage={introduction} focusOnOpen={focus}
-        label="Sua mensagem" branded={!home} submit={home ? converseHomeNicheAction : converseBaseNicheAction} />
+        label="Sua mensagem" branded={!home} submit={home ? converseHomeNicheAction : converseBaseNicheAction}
+        voiceAction={!home && voicePreview ? transcribeBaseNichePreviewAction : undefined}
+        voiceControl={!home && voicePreview ? voiceControl : undefined} />
       {state.blocked ? <p className="text-sm text-muted-foreground">{blockedMessage}</p> : dialogue?.ended ? (
         <Button variant="secondary" className="min-h-11" type="button" onClick={() => {
           setFocus(true);

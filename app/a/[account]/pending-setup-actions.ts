@@ -5,9 +5,13 @@ import { getAccountOfficialNiche } from "../../../lib/onboarding/niche-resolutio
 
 import { revalidatePath } from "next/cache";
 import { getAccessContext } from "@/lib/access/getAccessContext";
+import { createServiceClient } from "@/lib/supabase/service";
 import { getConfirmedOperationalNicheResolutionLabel } from "../../../lib/onboarding/niche-resolution/adapters/accountNicheResolutionUserAdapter";
 import { validateBusinessDisplayName } from "../../../lib/onboarding/pending-setup";
-import { conversationalMessage, requestNicheAgent } from "../../../lib/onboarding/niche-agent/runtime";
+import { conversationalMessage, dialogueState, requestNicheAgent } from "../../../lib/onboarding/niche-agent/runtime";
+import {
+  canUseVoicePreview, parseVoicePreviewUpload, simulateVoicePreview, voicePreviewDenied, voicePreviewStale,
+} from "../../../lib/onboarding/niche-agent/voice-preview";
 import { displayedOffer, nicheHistory, nicheSummaryContext } from "../../../lib/onboarding/niche-agent/dialogue";
 import { readAccountOfficialNiche } from "../../../lib/onboarding/niche-resolution/adapters/accountOfficialNicheAdapter";
 import { readActivePrimaryAccountTaxon } from "../../../lib/onboarding/niche-resolution/adapters/accountTaxonomyAdapter";
@@ -155,6 +159,30 @@ export async function savePendingSetupBusinessDisplayNameAction(
   }
   revalidatePath(actor.route);
   return { ok: true };
+}
+
+export async function transcribePendingSetupPreviewAction(form: FormData) {
+  const input = parseVoicePreviewUpload(form);
+  if (!input?.dialogueId || !isE1012AttendanceEnabled()) return voicePreviewDenied;
+  const actor = await getPendingSetupActor(input.account);
+  if (!actor.ok || !canUseVoicePreview(actor.accountId)) return voicePreviewDenied;
+
+  const service = createServiceClient();
+  const [conversation, dialogue] = await Promise.all([
+    service.from("account_pending_setup_conversations").select("version,stage,business_display_name")
+      .eq("id", input.dialogueId).eq("account_id", actor.accountId).eq("user_id", actor.userId).maybeSingle(),
+    service.from("account_dialogues").select("niche_state")
+      .eq("id", input.dialogueId).eq("account_id", actor.accountId).eq("user_id", actor.userId)
+      .eq("origin", "pending_setup").is("ended_at", null).is("pending_turn_token", null).maybeSingle(),
+  ]);
+  const state = dialogueState.safeParse(dialogue.data?.niche_state);
+  if (conversation.error || dialogue.error || !conversation.data || !state.success) return voicePreviewStale;
+  const { version, stage, business_display_name } = conversation.data;
+  const ready = stage === "ready_to_complete" && (!isE1011PassageEnabled() || Boolean(business_display_name));
+  if (Number(version) !== input.version || ready || stage === "completed" ||
+    (state.data.requestId && state.data.requestId !== state.data.lastRequestId)) return voicePreviewStale;
+
+  return simulateVoicePreview(input.file);
 }
 
 export async function conversePendingSetupAction(raw: unknown) {

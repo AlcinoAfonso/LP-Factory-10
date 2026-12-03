@@ -9,6 +9,10 @@ import { conversationalMessage, requestNicheAgent } from "../../../lib/onboardin
 import { displayedOffer, nicheHistory, nicheSummaryContext } from "../../../lib/onboarding/niche-agent/dialogue";
 import { readBusinessContextForNiche } from "../../../lib/communication-base/adapters/communicationBaseAdapter";
 import { getAccessContext } from "@/lib/access/getAccessContext";
+import { requireCommunicationBaseAccess } from "../../../lib/communication-base/access";
+import {
+  canUseVoicePreview, parseVoicePreviewUpload, simulateVoicePreview, voicePreviewDenied, voicePreviewStale,
+} from "../../../lib/onboarding/niche-agent/voice-preview";
 import type { MemberInfo } from "@/lib/access/adapters/accountAdapter";
 import { isAccountNicheEditingEnabled, readAccountNicheProductGuard } from "../../../lib/onboarding/niche-resolution/adapters/accountTaxonomyAdapter";
 import {
@@ -58,6 +62,21 @@ export async function loadBaseNicheConversationAction(account: string) {
 
 export async function loadHomeNicheConversationAction(account: string) {
   return loadAccountNicheConversation(account, true);
+}
+
+export async function transcribeBaseNichePreviewAction(form: FormData) {
+  const input = parseVoicePreviewUpload(form);
+  if (!input) return voicePreviewDenied;
+  const access = await requireCommunicationBaseAccess(input.account, true);
+  if (!access.ok || !canUseVoicePreview(access.value.accountId)) return voicePreviewDenied;
+
+  const state = await loadBaseNicheConversationAction(input.account);
+  if (!state || state.blocked) return voicePreviewDenied;
+  const current = state.dialogue?.ended ? null : state.dialogue;
+  if ((current?.id ?? null) !== input.dialogueId || (current?.version ?? 0) !== input.version || current?.retry) {
+    return voicePreviewStale;
+  }
+  return simulateVoicePreview(input.file);
 }
 
 export async function converseBaseNicheAction(raw: unknown) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, useTransition, type FormEvent, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FeedbackMessage } from "@/components/ui/feedback-message";
@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { AssistantMessageText } from "./AssistantMessageText";
+import { useNicheVoicePreview, type VoicePreviewControl } from "./useNicheVoicePreview";
+import type { VoicePreviewAction } from "@/onboarding/niche-agent/voice-preview-contract";
 
 type Message = Readonly<{ id: string; role: "user" | "assistant"; content: string }>;
 type Submission = Readonly<{ account: string; dialogueId: string | null; version: number; requestId: string; content: string }>;
@@ -25,7 +27,7 @@ export function formatWhatsApp(raw: string) {
 
 export function NicheConversation({
   account, dialogueId, version, messages, retry, introductoryMessage, label, ended, whatsappMode, focusOnOpen, submit,
-  branded = false,
+  branded = false, voiceAction, voiceControl,
 }: {
   account: string;
   dialogueId: string | null;
@@ -38,6 +40,8 @@ export function NicheConversation({
   whatsappMode?: "correction";
   focusOnOpen?: boolean;
   branded?: boolean;
+  voiceAction?: VoicePreviewAction;
+  voiceControl?: Ref<VoicePreviewControl>;
   submit: (input: Submission) => Promise<{ ok: true } | { ok: false; message: string }>;
 }) {
   const router = useRouter();
@@ -53,6 +57,7 @@ export function NicheConversation({
   const [failed, setFailed] = useState<Pick<Submission, "requestId" | "content"> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const voiceButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusOnOpen) (input.current ?? retryButton.current)?.focus();
   }, [focusOnOpen]);
@@ -101,6 +106,15 @@ export function NicheConversation({
   const whatsAppComplete = showWhatsApp && /^\(\d{2}\) 9\d{4}-\d{4}$/u.test(whatsApp);
   const pendingMessage = retry ? { requestId: retry.id, content: retry.content } : failed;
   const composing = !pendingMessage && !ended;
+  const voice = useNicheVoicePreview({
+    account, dialogueId, version, action: composing && !pending ? voiceAction : undefined,
+    onText: text => setDraft(current => current ? current + "\n" + text : text),
+  });
+  useImperativeHandle(voiceControl, () => ({ cancel: voice.cancel, hasAudio: voice.hasAudio }));
+  const voiceBusy = voice.phase !== "idle";
+  const voiceStatus = voice.phase === "permission" ? "Aguardando acesso ao microfone…"
+    : voice.phase === "recording" ? "Gravando"
+    : voice.phase === "transcribing" ? "Transcrevendo…" : voice.notice?.error ? null : voice.notice?.text;
   useEffect(() => {
     if (composing && restoreFocus.current) {
       input.current?.focus();
@@ -110,7 +124,7 @@ export function NicheConversation({
 
   function send(event: FormEvent) {
     event.preventDefault();
-    if (pending || ended || (!pendingMessage && !draft.trim() && !whatsAppComplete)) return;
+    if (pending || ended || voice.isBusy() || (!pendingMessage && !draft.trim() && !whatsAppComplete)) return;
     const content = [draft.trim(), whatsAppComplete && "WhatsApp para contato: " + whatsApp].filter(Boolean).join("\n");
     if (!pendingMessage && content.length > 4000) {
       setError("Reduza a mensagem para continuar.");
@@ -186,6 +200,32 @@ export function NicheConversation({
             <FormFieldLabel htmlFor="niche-message">{label}</FormFieldLabel>
             <Textarea ref={input} id="niche-message" value={draft} onChange={event => setDraft(event.target.value)}
               maxLength={4000} rows={3} readOnly={pending} className={branded ? nicheConversationFieldClass : undefined} />
+            {voiceAction ? <>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Button ref={voiceButton} type="button" variant="secondary"
+                  className="min-h-11 px-2 !text-foreground hover:!bg-accent" disabled={pending}
+                  onClick={voice.phase === "idle" ? voice.start : voice.phase === "recording" ? voice.stop : voice.cancel}>
+                  {voice.phase === "idle" ? <>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      <rect x="9" y="2" width="6" height="13" rx="3" />
+                      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6" />
+                    </svg>
+                    Gravar áudio
+                  </> : voice.phase === "recording" ? "Parar e transcrever" : "Cancelar"}
+                </Button>
+                {voice.phase === "recording" ? (
+                  <Button type="button" variant="secondary" className="min-h-11 px-2 !text-foreground hover:!bg-accent"
+                    onClick={() => { voiceButton.current?.focus(); voice.cancel(); }}>Cancelar</Button>
+                ) : null}
+                <span role="status" className="text-sm text-muted-foreground">{voiceStatus}</span>
+                {voice.phase === "recording" ? <span aria-hidden="true" className="text-sm tabular-nums text-muted-foreground">
+                  {String(Math.floor(voice.elapsed / 60)).padStart(2, "0")}:{String(voice.elapsed % 60).padStart(2, "0")}
+                </span> : null}
+              </div>
+              {voice.notice?.error ? <FeedbackMessage tone="error">{voice.notice.text}</FeedbackMessage> : null}
+              {draft.length > 4000 ? <FormFieldHint>Reduza a mensagem para até 4.000 caracteres antes de enviar.</FormFieldHint> : null}
+            </> : null}
           </FormField> : null}
           {showWhatsApp && !pendingMessage ? <FormField>
             <FormFieldLabel htmlFor="niche-whatsapp">WhatsApp para contato com a LP Factory (opcional)</FormFieldLabel>
@@ -200,7 +240,7 @@ export function NicheConversation({
           </FormField> : null}
           <Button ref={retryButton} className={cn("min-h-11",
             branded && "w-full !bg-brand-700 !text-white hover:!bg-brand-700/90")}
-            type="submit" disabled={pending || (!pendingMessage && !draft.trim() && !whatsAppComplete)}>
+            type="submit" disabled={pending || voiceBusy || (!pendingMessage && !draft.trim() && !whatsAppComplete)}>
             {pendingMessage ? "Tentar novamente" : "Enviar mensagem"}
           </Button>
           {whatsappMode === "correction" && !showWhatsApp && !pendingMessage ? (
