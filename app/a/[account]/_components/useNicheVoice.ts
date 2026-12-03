@@ -17,6 +17,8 @@ type Capture = {
 };
 
 const formats = ["audio/webm;codecs=opus", "audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm"];
+// Leave room for the timer tick and the final encoded packet under the server cap.
+const autoStopAtMs = (nicheVoiceMaxSeconds - 1) * 1000;
 const unavailable = "O microfone não está disponível. Você pode continuar digitando.";
 const interrupted = "A gravação foi interrompida. Grave novamente ou continue digitando.";
 const failed = "Não foi possível transcrever. Tente novamente ou continue digitando.";
@@ -170,9 +172,10 @@ export function useNicheVoice({
       const started = performance.now();
       setPhase("recording");
       capture.timer = window.setInterval(() => {
-        const seconds = Math.floor((performance.now() - started) / 1000);
+        const recordingMs = performance.now() - started;
+        const seconds = Math.floor(recordingMs / 1000);
         setElapsed(Math.min(seconds, nicheVoiceMaxSeconds));
-        if (seconds >= nicheVoiceMaxSeconds) stop();
+        if (recordingMs >= autoStopAtMs) stop();
       }, 250);
     } catch (error) {
       if (active.current !== capture) return;

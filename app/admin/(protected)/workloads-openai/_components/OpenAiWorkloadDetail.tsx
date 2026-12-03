@@ -4,7 +4,7 @@ import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { openAiFinancialCoverage } from "@/openai-costs/pricing";
+import { hasOpenAiTranscriptionTariff, openAiFinancialCoverage } from "@/openai-costs/pricing";
 import { FormField, FormFieldLabel, FormFieldHint } from "@/components/ui/form-field";
 import { listOpenAiServiceTiers, isEligibleOpenAiServiceTier, isValidOpenAiServiceTierSnapshot, openAiServiceTierLabel } from "@/openai-workloads/service-tier";
 
@@ -306,8 +306,8 @@ function TextFields({
             "A escolha será validada por prova e só entrará em uso após ativação humana."}
         </FormFieldHint>
         <FormFieldHint id={idPrefix + "-financial-hint"}>
-          {financialCoverage.covered ? "Cobertura financeira disponível para este modelo e serviço; o custo depende da evidência de uso de cada operação." :
-            "Cobertura financeira não confirmada para este modelo e serviço. O custo poderá ficar indisponível; este aviso não altera a ativação."}
+          {financialCoverage.covered ? "Tarifa do modelo textual disponível. O cálculo depende da evidência de uso." :
+            "Tarifa textual não confirmada. O custo poderá ficar indisponível."}
         </FormFieldHint>
       </FormField>
       {options.imageModels ? <FormField>
@@ -324,12 +324,16 @@ function TextFields({
       {options.transcriptionModels ? <FormField>
         <FormFieldLabel htmlFor={idPrefix + "-transcription-model"}>Modelo de transcrição</FormFieldLabel>
         <Select id={idPrefix + "-transcription-model"} name="transcriptionModel" value={value.transcriptionModel ?? ""}
+          aria-describedby={value.transcriptionModel ? idPrefix + "-transcription-cost" : undefined}
           disabled={disabled} onChange={(event) => onChange({ ...value, transcriptionModel: event.target.value || null })}>
           <option value="">Transcrição desativada</option>
           {value.transcriptionModel && !options.transcriptionModels.includes(value.transcriptionModel) ?
             <option value={value.transcriptionModel} disabled>{value.transcriptionModel} (indisponível)</option> : null}
           {options.transcriptionModels.map((model) => <option key={model} value={model}>{model}</option>)}
         </Select>
+        {value.transcriptionModel ? <FormFieldHint id={idPrefix + "-transcription-cost"}>
+          {transcriptionCoverageLabel(value.transcriptionModel)}
+        </FormFieldHint> : null}
       </FormField> : null}
     </div>
   );
@@ -482,9 +486,16 @@ function ConfigurationValue({ value }: Readonly<{ value: OpenAiAdministrativeCon
       <div><dt className="text-xs font-medium uppercase opacity-70">Nível de serviço</dt><dd className="mt-1">{openAiServiceTierLabel(value.serviceTier)}</dd></div>
       {value.imageModel ? <div><dt className="text-xs font-medium uppercase opacity-70">Modelo de imagens</dt><dd className="mt-1 break-all font-mono text-xs">{value.imageModel} · qualidade automática</dd></div> : null}
       {value.transcriptionModel ? <div><dt className="text-xs font-medium uppercase opacity-70">Modelo de transcrição</dt><dd className="mt-1 break-all font-mono text-xs">{value.transcriptionModel}</dd></div> : null}
-      <div><dt className="text-xs font-medium uppercase opacity-70">Cobertura financeira</dt><dd className="mt-1">{financialCoverage.covered ? "Tarifas disponíveis; depende da evidência de uso." : "Não confirmada; custo poderá ficar indisponível. Aviso sem bloqueio de ativação."}</dd></div>
+      <div><dt className="text-xs font-medium uppercase opacity-70">Cobertura financeira textual</dt><dd className="mt-1">{financialCoverage.covered ? "Tarifa disponível. O cálculo depende da evidência de uso." : "Indisponível para este modelo e serviço."}</dd></div>
+      {value.transcriptionModel ? <div><dt className="text-xs font-medium uppercase opacity-70">Cobertura financeira de áudio</dt>
+        <dd className="mt-1">{transcriptionCoverageLabel(value.transcriptionModel)}</dd></div> : null}
     </dl>
   );
+}
+
+function transcriptionCoverageLabel(model: string) {
+  return hasOpenAiTranscriptionTariff(model) ? "Tarifa de áudio disponível. O cálculo depende da duração faturável."
+    : "Tarifa de áudio indisponível para este modelo.";
 }
 
 function ActorDate({ actor, date, verb }: Readonly<{ actor: string | null; date: string; verb: string }>) {

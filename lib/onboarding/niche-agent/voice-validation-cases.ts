@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { before, test } from "node:test";
 import nodeModule from "node:module";
 import { BlobSource, Input, MP4, WEBM } from "mediabunny";
-import { calculateOpenAiOperationCost, clientOpenAiCostContext, createOpenAiCostRecorder,
+import { calculateOpenAiOperationCost, clientOpenAiCostContext, createOpenAiCostRecorder, hasOpenAiTranscriptionTariff,
   type OpenAiCostExecutionContext, type OpenAiCostOperationTerminal } from "../../openai-costs";
 import { readWithOpenAiTranscriptionCompatibility } from "../../openai-workloads/adapters/operationalConfigurationAdapterCore";
+import { translateOpenAiActiveCostRows } from "../../openai-costs/adapters/activeCostReadModelAdapterCore";
 import { nicheVoiceMaxBytes } from "./voice-contract";
 
 let requestOpenAiTranscription: typeof import("../../openai-audio/transcriptions").requestOpenAiTranscription;
@@ -82,11 +83,47 @@ test("transcrição admite uma única operação por captura, separada do diálo
   assert.equal(new Set([executions[0].executionId, executions[0].occurrenceId, terminals[0].operationId]).size, 3);
   assert.equal(executions[0].occurrenceId, executions[1].occurrenceId);
   assert.equal((await requestOpenAiTranscription(input, dependencies)).ok, false);
+  assert.equal((await requestOpenAiTranscription({ ...input, captureId: input.captureId.toUpperCase() }, dependencies)).ok, false);
+  assert.equal(bodies.length, 1);
+  assertPersistedAudioIsReadable(executions[0], terminals[0]);
   const linked = clientOpenAiCostContext(account, { kind: "niche_resolution", eventId: dialogueId });
   await requestOpenAiTranscription({ ...input, captureId: crypto.randomUUID(), economicContext: linked }, dependencies);
   assert.equal(executions.at(-1)?.economicContext.event?.eventId, dialogueId);
   assert.notEqual(executions.at(-1)?.occurrenceId, dialogueId);
 });
+
+function assertPersistedAudioIsReadable(execution: OpenAiCostExecutionContext, operation: OpenAiCostOperationTerminal) {
+  const started = "2026-12-04T12:00:00.000Z";
+  const finished = "2026-12-04T12:00:01.000Z";
+  const model = "gpt-transcribe";
+  const price = calculateOpenAiOperationCost({ ...operation, model, startedAt: started });
+  const startTime = Date.parse(started) / 1000;
+  const read = translateOpenAiActiveCostRows({
+    period: { startTime, endTime: startTime + 60 }, coverageRows: [], economicDimensionStatus: "v3_operation_period",
+    rows: [{
+      cursor_started_at: started, execution_started_at: started, execution_finished_at: finished,
+      execution_id: execution.executionId, operation_id: operation.operationId, operation_sequence: 1,
+      occurrence_id: execution.occurrenceId, occurrence_closed_at: finished,
+      action_kind: null, product_type: null, product_instance_id: null,
+      workload: execution.workload, environment: execution.environment, execution_origin: execution.executionOrigin,
+      universe: execution.economicContext.universe, attribution_status: execution.economicContext.attributionStatus,
+      account_id: execution.economicContext.accountId, account_name: "QA", economic_event_id: null,
+      economic_event_kind: null, landing_page_id: null, landing_page_name: null, taxon_id: null, taxon_name: null,
+      execution_result: "success", execution_failure_category: null, baseline_reference: null, baseline_version: null,
+      operation_started_at: started, operation_finished_at: finished, operation_result: operation.result,
+      operation_failure_category: null, retry_of_operation_id: null, model, reasoning_effort: "not_applicable",
+      configuration_source: "supabase_operational", configuration_revision: "3", prompt_version: null, contract_version: null,
+      input_tokens: null, output_tokens: null, total_tokens: null, reasoning_tokens: null, cached_input_tokens: null,
+      cache_write_tokens: null, web_search_call_count: null, web_search_tool_version: null, web_search_price_per_call_usd: null,
+      pricing_version: price.pricingVersion, pricing_effective_at: price.pricingEffectiveAt, pricing_snapshot: price.pricingSnapshot,
+      cost_status: price.costStatus, cost_usd: price.costUsd, cost_unavailable_reason: price.costUnavailableReason,
+    }],
+  });
+  assert.ok(read.ok);
+  assert.equal(read.value.executions[0].occurrence?.id, execution.occurrenceId);
+  assert.equal(read.value.executions[0].operations[0].operationId, operation.operationId);
+  assert.equal(read.value.executions[0].calculatedCostUsd, "0.00018");
+}
 
 test("timeout de admissão e reenvio tardio falham fechados antes do transporte", async () => {
   const { recorder, terminals } = recorderFixture(true);
@@ -109,6 +146,9 @@ test("falha após consumo preserva duração comprovada e tokens sem tarifa fica
   const priced = calculateOpenAiOperationCost({ ...priceInput, ...terminals[0] });
   assert.equal(priced.costUsd, "0.00018");
   assert.equal(priced.costStatus, "calculated");
+  assert.equal(hasOpenAiTranscriptionTariff(priceInput.model), true);
+  assert.equal(hasOpenAiTranscriptionTariff("other-audio"), false);
+  assert.equal(calculateOpenAiOperationCost({ ...priceInput, ...terminals[0], model: "other-audio" }).costUsd, null);
   await requestOpenAiTranscription({ ...input, captureId: crypto.randomUUID() }, {
     recorder, fetch: async () => Response.json({ text: "Pode entrar no rascunho", usage: { type: "tokens", input_tokens: 7 } }),
   });
@@ -200,6 +240,8 @@ test("reconhece Opus e AAC produzidos pelo MediaRecorder sem duração útil no 
         media.dispose();
       }
       assert.equal((await validateNicheVoiceAudio(file))?.name, `audio.${extension}`, `${browser} ${extension}`);
+      assert.equal(await validateNicheVoiceAudio(file.slice(0, -1, file.type)), null, `${browser} ${extension} truncated`);
+      assert.equal(await validateNicheVoiceAudio(new Blob([file, file], { type: file.type })), null, `${browser} ${extension} concatenated`);
     }
   }
 });

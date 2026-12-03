@@ -437,6 +437,10 @@ const transcriptionRate = {
   source: "https://developers.openai.com/api/docs/models/gpt-transcribe",
 } as const;
 
+export function hasOpenAiTranscriptionTariff(model: string | null) {
+  return model === transcriptionRate.model;
+}
+
 function calculateTranscriptionCost(input: PricingInput): OpenAiCostFinancialTerminal {
   const model = safeModel(input.model);
   const appliedModel = safeModel(input.appliedModel);
@@ -445,7 +449,7 @@ function calculateTranscriptionCost(input: PricingInput): OpenAiCostFinancialTer
   const transcriptionUsage: OpenAiTranscriptionUsage = duration
     ? { type: "duration", seconds: formatDecimal(duration) }
     : { type: rawUsage?.type === "tokens" ? "tokens" : "unavailable" };
-  const applicable = model === transcriptionRate.model && (!appliedModel || appliedModel === model) &&
+  const applicable = hasOpenAiTranscriptionTariff(model) && (!appliedModel || appliedModel === model) &&
     (timestamp(input.startedAt) ?? "") >= transcriptionRate.effectiveAt;
   const pricingSnapshot = {
     modality: "audio_transcription", model, appliedModel, transcriptionUsage,

@@ -20,6 +20,7 @@ type TranscriptionResult = Readonly<
   { ok: true; text: string; providerRequestId: string | null } |
   { ok: false; reason: "configuration" | "admission" | "provider" }
 >;
+const captureNamespace = Buffer.from("2d93a91e57a64b0aa15898079c589084", "hex");
 
 export async function requestOpenAiTranscription(input: Readonly<{
   audio: Readonly<{ file: Blob; name: string }>;
@@ -34,7 +35,9 @@ export async function requestOpenAiTranscription(input: Readonly<{
   const apiKey = input.apiKey.trim();
   if (!apiKey || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(model)) return { ok: false, reason: "configuration" };
   const recorder = dependencies.recorder ?? openAiCostRecorder;
-  const scope = [environment, input.executionOrigin, input.economicContext.accountId, input.actorId, input.captureId];
+  const captureId = input.captureId.toLowerCase();
+  const scope = [environment, input.executionOrigin, input.economicContext.accountId?.toLowerCase() ?? null,
+    input.actorId.toLowerCase(), captureId];
   const occurrence = {
     occurrenceId: captureIdentity(scope, "occurrence"), environment,
     executionOrigin: input.executionOrigin, economicContext: input.economicContext,
@@ -47,7 +50,7 @@ export async function requestOpenAiTranscription(input: Readonly<{
   }, {
     operationId, executionId, sequence: 1, model, reasoningEffort: "not_applicable",
     configurationSource: "supabase_operational", configurationRevision: revision,
-    requestId: input.captureId, startedAt,
+    requestId: captureId, startedAt,
   });
   if (!admitted) return { ok: false, reason: "admission" };
 
@@ -68,8 +71,13 @@ export async function requestOpenAiTranscription(input: Readonly<{
 }
 
 function captureIdentity(scope: readonly (string | null)[], purpose: "occurrence" | "execution" | "operation") {
-  const hex = createHash("sha256").update(JSON.stringify(["pending_setup_conversation", "audio_transcription", purpose, ...scope])).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  const bytes = createHash("sha1").update(captureNamespace)
+    .update(JSON.stringify(["pending_setup_conversation", "audio_transcription", purpose, ...scope])).digest();
+  // RFC 9562 UUIDv5, compatible with the ID contracts of all D10D readers.
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 type ProviderResult = Readonly<{
