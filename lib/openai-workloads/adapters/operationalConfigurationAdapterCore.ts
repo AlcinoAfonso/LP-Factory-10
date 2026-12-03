@@ -411,6 +411,7 @@ function parseRevision(
     row.quality,
     row.service_tier,
     row.image_model,
+    row.transcription_model,
   );
   return configuration
     ? {
@@ -500,7 +501,9 @@ function parseCandidate(
     row.candidate_saved_by,
     row.candidate_saved_at,
   ];
-  if (fields.every((field) => field === null)) return row.candidate_service_tier == null ? null : undefined;
+  if (fields.every((field) => field === null)) {
+    return row.candidate_service_tier == null && row.candidate_transcription_model == null ? null : undefined;
+  }
 
   const savedByUserId = uuid(row.candidate_saved_by);
   const savedAt = timestamp(row.candidate_saved_at);
@@ -511,6 +514,7 @@ function parseCandidate(
     row.candidate_quality,
     row.candidate_service_tier,
     row.candidate_image_model,
+    row.candidate_transcription_model,
   );
   return savedByUserId && savedAt && configuration
     ? { ...configuration, savedByUserId, savedAt }
@@ -524,10 +528,13 @@ function configurationValue(
   rawQuality: unknown,
   serviceTier: unknown,
   rawImageModel: unknown,
+  rawTranscriptionModel: unknown,
 ): OpenAiAdministrativeConfigurationValue | null {
   const model = technicalModel(rawModel);
   const imageModel = rawImageModel == null ? null : technicalModel(rawImageModel);
   if (projection.workload === "landing_page_creative" ? !imageModel : rawImageModel != null) return null;
+  const transcriptionModel = rawTranscriptionModel == null ? null : technicalModel(rawTranscriptionModel);
+  if (rawTranscriptionModel != null && (projection.workload !== "pending_setup_conversation" || !transcriptionModel)) return null;
   if (!model || !isValidOpenAiServiceTierSnapshot(model, serviceTier, projection.workload)) return null;
   const reasoningEffort = reasoningEffortValue(rawReasoningEffort);
   if (
@@ -536,7 +543,9 @@ function configurationValue(
   ) {
     return null;
   }
-  return { apiKind: "responses_text", model, imageModel, reasoningEffort, serviceTier: (serviceTier ?? null) as OpenAiAdministrativeConfigurationValue["serviceTier"] };
+  return { apiKind: "responses_text", model, imageModel, reasoningEffort,
+    ...(transcriptionModel ? { transcriptionModel } : {}),
+    serviceTier: (serviceTier ?? null) as OpenAiAdministrativeConfigurationValue["serviceTier"] };
 }
 
 function validActivationSequence(
@@ -698,5 +707,15 @@ export async function readWithOpenAiTierCompatibility<T extends { error: unknown
     /does not exist|could not find/i.test(message)) {
     return await read(false);
   }
+  return result;
+}
+
+export async function readWithOpenAiTranscriptionCompatibility<T extends { error: unknown }>(
+  read: (includeTranscription: boolean) => Promise<T>,
+): Promise<T> {
+  const result = await read(true);
+  const error = isRecord(result.error) ? result.error : null;
+  if ((error?.code === "42703" || error?.code === "PGRST204") && typeof error.message === "string" &&
+    /\b(?:candidate_transcription_model|transcription_model)\b/.test(error.message)) return await read(false);
   return result;
 }

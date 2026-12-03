@@ -12,6 +12,8 @@ import {
 } from "@/openai-workloads/adapters/modelCatalogAdapter";
 import { confirmOpenAiModelIdentity } from "./openAiModelIdentity";
 import { openAiImageQualities, openAiReasoningEfforts } from "@/openai-workloads";
+import { addNicheTranscriptionCatalogModel, setNicheTranscriptionCatalogAvailability }
+  from "@/openai-workloads/adapters/nicheTranscriptionConfigurationAdapter";
 
 const ADMIN_PATH = "/admin/workloads-openai";
 
@@ -20,6 +22,35 @@ export type OpenAiModelCatalogActionState = Readonly<{
   code: string | null;
   message: string;
 }>;
+
+export async function manageNicheTranscriptionCatalogAction(
+  _previous: OpenAiModelCatalogActionState, formData: FormData,
+): Promise<OpenAiModelCatalogActionState> {
+  const actor = await authorizedActor();
+  if (!actor.ok) return actor.state;
+  const model = parseExactTechnicalValue(formData.get("model"), 128);
+  if (!model) return validationFailure("Informe o identificador exato do modelo de transcrição.");
+  const intent = formData.get("intent");
+  if (intent === "add") {
+    const identity = await confirmOpenAiModelIdentity(model, process.env.OPENAI_API_KEY);
+    if (!identity.ok) return failure("identity", "A OpenAI não confirmou o identificador para este projeto.");
+    const { error } = await addNicheTranscriptionCatalogModel(model, actor.actorUserId);
+    if (error) return databaseFailure(error);
+    revalidatePath(ADMIN_PATH);
+    return success("Modelo cadastrado. Libere a seleção para usá-lo numa candidata.");
+  }
+  const expectedVersion = Number(formData.get("expectedVersion"));
+  if ((intent !== "enable" && intent !== "disable") || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+    return validationFailure("Atualize o catálogo e tente novamente.");
+  }
+  const { data, error } = await setNicheTranscriptionCatalogAvailability({
+    model, actorUserId: actor.actorUserId, expectedVersion, available: intent === "enable",
+  });
+  if (error) return databaseFailure(error);
+  if (!data) return failure("concurrency", "O modelo mudou em outra sessão. Recarregue antes de editar.");
+  revalidatePath(ADMIN_PATH);
+  return success("Disponibilidade atualizada para novas escolhas.");
+}
 
 export async function addOpenAiModelCatalogModelAction(
   _previous: OpenAiModelCatalogActionState,

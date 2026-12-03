@@ -8,6 +8,8 @@ import { parseSectionValue } from "@/communication-base/policy";
 import { getCommunicationSection } from "@/communication-base/registry";
 
 export type OpenAiCandidateProofMetadata = Readonly<{
+  transcription_model?: string;
+  transcription_provider_request_id?: string;
   schema_version: 1;
   proof_kind: "operational";
   proof_result: "approved";

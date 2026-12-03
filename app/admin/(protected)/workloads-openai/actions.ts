@@ -27,6 +27,10 @@ import {
   rollbackOpenAiConfigurationRevision,
   saveOpenAiConfigurationCandidate,
 } from "@/openai-workloads/adapters/operationalConfigurationAdapter";
+import { readNicheTranscriptionCatalog } from "@/openai-workloads/adapters/nicheTranscriptionConfigurationAdapter";
+import { requestOpenAiTranscription } from "@/openai-audio/transcriptions";
+import { lpFactoryOpenAiCostContext } from "@/openai-costs";
+import { validateNicheVoiceAudio } from "@/onboarding/niche-agent/voice-audio";
 import { applyOpenAiConfigurationCore } from "./applyCore";
 import { runOpenAiTechnicalConfigurationProof } from "./serviceTierProof";
 
@@ -71,6 +75,7 @@ export async function saveOpenAiConfigurationCandidateAction(
     reasoningEffort: candidate.reasoningEffort,
     quality: candidate.quality,
     imageModel: candidate.imageModel,
+    transcriptionModel: candidate.transcriptionModel,
     serviceTier: candidate.serviceTier,
     actorUserId: authorized.actorUserId,
     expectedVersion: authorized.unit.expectedVersion,
@@ -94,11 +99,10 @@ export async function saveAndApplyOpenAiConfigurationAction(
   try {
     const result = await applyOpenAiConfigurationCore({
       expectedVersion: unit.expectedVersion,
-      prove: () => runOpenAiTechnicalConfigurationProof(candidate.configuration, unit.environment,
-        process.env.OPENAI_API_KEY ?? "", crypto.randomUUID()),
+      prove: () => proveCandidate(candidate, unit, formData.get("transcriptionProofAudio")),
       save: expectedVersion => saveOpenAiConfigurationCandidate({ ...unit, expectedVersion,
         model: candidate.model, reasoningEffort: candidate.reasoningEffort, quality: candidate.quality,
-        imageModel: candidate.imageModel, serviceTier: candidate.serviceTier }),
+        imageModel: candidate.imageModel, transcriptionModel: candidate.transcriptionModel, serviceTier: candidate.serviceTier }),
       promote: (expectedVersion, proofMetadata) => promoteOpenAiConfigurationCandidate({ ...unit, expectedVersion, proofMetadata }),
       activate: (expectedVersion, targetRevisionId) => activateOpenAiConfigurationRevision({ ...unit, expectedVersion, targetRevisionId }),
     });
@@ -172,15 +176,13 @@ export async function proveAndPromoteOpenAiConfigurationCandidateAction(
     );
   }
 
-  const proof = await runOpenAiTechnicalConfigurationProof(
-    candidate.configuration, authorized.unit.environment,
-    process.env.OPENAI_API_KEY ?? "", crypto.randomUUID(),
-  );
+  const proof = await proveCandidate(candidate, { ...authorized.unit, actorUserId: authorized.actorUserId },
+    formData.get("transcriptionProofAudio"));
   if (!proof.ok) {
     return failure(
       "proof",
       proof.code === "configuration"
-        ? "A prova não pôde iniciar por configuração server-side inválida."
+        ? "A prova requer configuração válida e, para transcrição, uma gravação compatível."
         : "A prova operacional falhou; a candidata permaneceu sem efeito no runtime.",
     );
   }
@@ -284,13 +286,14 @@ type ParsedCandidate = Readonly<{
   reasoningEffort: OpenAiReasoningEffort | null;
   quality: null;
   imageModel: string | null;
+  transcriptionModel: string | null;
   serviceTier: OpenAiServiceTier | null;
   configuration: ResolvedOpenAiProductWorkload;
 }>;
 
 async function candidateIsEligibleForSave(candidate: ParsedCandidate) {
   const catalog = await readOpenAiModelCatalog();
-  return catalog.ok && (candidate.imageModel == null || catalog.value.some((entry) =>
+  return await transcriptionIsEligible(candidate.transcriptionModel) && catalog.ok && (candidate.imageModel == null || catalog.value.some((entry) =>
     entry.apiKind === "image_generation" && entry.model === candidate.imageModel && entry.availableForSelection &&
     entry.parameters.some((parameter) => parameter.kind === "quality" && parameter.availableForSelection))) &&
     isOpenAiModelCatalogConfigurationAvailable(catalog.value, {
@@ -314,7 +317,7 @@ async function candidateIsStillEligible(
   const imageAllowed = candidate.imageModel == null || (imageCatalog.ok && imageCatalog.value.some((entry) =>
     entry.apiKind === "image_generation" && entry.model === candidate.imageModel && entry.availableForSelection &&
     entry.parameters.some((parameter) => parameter.kind === "quality" && parameter.availableForSelection)));
-  return imageAllowed && current.ok &&
+  return await transcriptionIsEligible(candidate.transcriptionModel) && imageAllowed && current.ok &&
     current.value.apiKind === candidate.configuration.apiKind &&
     current.value.model === candidate.model &&
     current.value.reasoningEffort === candidate.reasoningEffort &&
@@ -331,11 +334,17 @@ async function parseCandidate(
       reasoningEffort: OpenAiReasoningEffort | null;
       quality: null;
       imageModel: string | null;
+      transcriptionModel: string | null;
       serviceTier: OpenAiServiceTier | null;
       configuration: ResolvedOpenAiProductWorkload;
     }>
   | Readonly<{ ok: false; state: OpenAiOperationalActionState }>
 > {
+  const audioField = formData.get("transcriptionModel");
+  const transcriptionModel = parseTechnicalValue(audioField, 128);
+  if (audioField !== null && audioField !== "" && (!transcriptionModel || unit.workload !== "pending_setup_conversation")) {
+    return { ok: false, state: validationFailure("Modelo de transcrição inválido para este workload.") };
+  }
   const imageModel = parseTechnicalValue(formData.get("imageModel"), 128);
   if ((unit.workload === "landing_page_creative" && !imageModel) ||
       (unit.workload !== "landing_page_creative" && formData.get("imageModel") != null)) {
@@ -388,6 +397,7 @@ async function parseCandidate(
     reasoningEffort,
     quality: null,
     imageModel,
+    transcriptionModel,
     serviceTier,
     configuration: resolved.value,
   };
@@ -397,16 +407,45 @@ function candidateFormData(value: Readonly<{
   model: string;
   reasoningEffort: OpenAiReasoningEffort | null;
   imageModel: string | null;
+  transcriptionModel?: string | null;
   serviceTier: OpenAiServiceTier | null;
 }>) {
   const formData = new FormData();
   formData.set("model", value.model);
   if (value.imageModel) formData.set("imageModel", value.imageModel);
+  if (value.transcriptionModel) formData.set("transcriptionModel", value.transcriptionModel);
   formData.set("serviceTier", value.serviceTier ?? "");
   if (value.reasoningEffort) {
     formData.set("reasoningEffort", value.reasoningEffort);
   }
   return formData;
+}
+
+async function transcriptionIsEligible(model: string | null) {
+  return model === null || Boolean((await readNicheTranscriptionCatalog())?.some((entry) =>
+    entry.model === model && entry.available_for_selection));
+}
+
+async function proveCandidate(candidate: ParsedCandidate, unit: UnitInput & { actorUserId: string }, file: FormDataEntryValue | null) {
+  const apiKey = process.env.OPENAI_API_KEY ?? "";
+  const runTextProof = () => runOpenAiTechnicalConfigurationProof(
+    candidate.configuration, unit.environment, apiKey, crypto.randomUUID(),
+  );
+  const model = candidate.transcriptionModel;
+  if (model === null) return runTextProof();
+  const audio = file instanceof Blob ? await validateNicheVoiceAudio(file) : null;
+  if (!audio || !await transcriptionIsEligible(model)) return { ok: false, code: "configuration" } as const;
+  const proof = await requestOpenAiTranscription({
+    audio, apiKey, captureId: crypto.randomUUID(), actorId: unit.actorUserId,
+    configuration: { environment: unit.environment, model, revision: candidate.configuration.revision },
+    executionOrigin: "administrative_proof", economicContext: lpFactoryOpenAiCostContext,
+  });
+  if (!proof.ok || !proof.providerRequestId) return { ok: false, code: "provider" } as const;
+  const text = await runTextProof();
+  return text.ok ? {
+    ok: true as const,
+    metadata: { ...text.metadata, transcription_model: model, transcription_provider_request_id: proof.providerRequestId },
+  } : text;
 }
 
 function parseEnvironment(value: FormDataEntryValue | null) {

@@ -55,6 +55,19 @@ export async function commitNicheConversation(input: TurnFence & {
   return !error;
 }
 
+export async function isAccountNicheDialogueAvailableForVoice(input: Readonly<{
+  accountId: string; userId: string; dialogueId: string | null; version: number;
+}>): Promise<boolean> {
+  const { data, error } = await createServiceClient().from("account_dialogues")
+    .select("id,version,niche_state,pending_turn_token").eq("account_id", input.accountId)
+    .eq("user_id", input.userId).eq("origin", "account_niche").is("ended_at", null).maybeSingle();
+  if (error) return false;
+  if (!data) return input.dialogueId === null && input.version === 0;
+  const state = dialogueState.safeParse(data.niche_state);
+  return data.id === input.dialogueId && Number(data.version) === input.version && data.pending_turn_token === null &&
+    state.success && (!state.data.requestId || state.data.requestId === state.data.lastRequestId);
+}
+
 export async function readNicheConversation(accountId: string, userId: string) {
   const service = createServiceClient();
   const { data, error } = await service.from("account_dialogues").select("id,version,niche_state,ended_at")

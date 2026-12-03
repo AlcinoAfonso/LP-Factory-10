@@ -496,6 +496,8 @@ function parseOperation(row: Record<string, unknown>, sequence: number): OpenAiA
   const searchCount = nullableNonNegativeInteger(row.web_search_call_count);
   const snapshot = record(row.pricing_snapshot);
   const imageGeneration = imageGenerationProjection(snapshot?.imageGeneration);
+  const audioUsage = record(snapshot?.transcriptionUsage);
+  const audioDuration = audioUsage?.type === "duration" ? decimal(audioUsage.seconds) : null;
   if (imageGeneration === undefined || !operationId || retry === undefined || !model || !effort || !source || !revision || !startedAt ||
       finishedAt === undefined || result === undefined || failure === undefined || !costStatus ||
       cost === undefined || unavailableReason === undefined || pricingVersion === undefined ||
@@ -522,7 +524,11 @@ function parseOperation(row: Record<string, unknown>, sequence: number): OpenAiA
     appliedServiceTier: financialTier(snapshot?.appliedServiceTier),
     appliedModel: technicalText(snapshot?.appliedModel),
     pricingModel: costStatus === "calculated" ? technicalText(snapshot?.model) : null,
-    modality: snapshot?.modality === "responses_text" ? "responses_text" : null,
+    modality: oneOf(snapshot?.modality, ["responses_text", "audio_transcription"] as const) ?? null,
+    ...(snapshot?.modality === "audio_transcription" ? {
+      transcriptionUsage: audioDuration != null ? { type: "duration" as const, seconds: audioDuration }
+        : { type: audioUsage?.type === "tokens" ? "tokens" as const : "unavailable" as const },
+    } : {}),
     contextBand: snapshot?.contextBand === "long" || snapshot?.contextBand === "short" ? snapshot.contextBand : null,
     cacheWriteTokens30m: nonNegativeInteger(snapshot?.cacheWriteTokens30m),
     cacheWriteTokens12h: nonNegativeInteger(snapshot?.cacheWriteTokens12h),

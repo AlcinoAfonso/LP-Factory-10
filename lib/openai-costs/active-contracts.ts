@@ -113,6 +113,7 @@ export type OpenAiCostOperationTerminal = Readonly<{
   appliedServiceTier?: string | null;
   appliedModel?: string | null;
   modality?: string | null;
+  transcriptionUsage?: OpenAiTranscriptionUsage;
   cacheWriteTokens30m?: number | null;
   cacheWriteTokens12h?: number | null;
   webSearchCallCount?: number | null;
@@ -120,6 +121,10 @@ export type OpenAiCostOperationTerminal = Readonly<{
   imageGeneration?: OpenAiImageGenerationEvidence | null;
   finishedAt: string;
 }>;
+
+export type OpenAiTranscriptionUsage = Readonly<
+  { type: "duration"; seconds: string } | { type: "tokens" } | { type: "unavailable" }
+>;
 
 export type OpenAiCostExecutionTerminal = Readonly<{
   executionId: string;
@@ -146,6 +151,7 @@ export type OpenAiCostTrackingAdapter = Readonly<{
 export type OpenAiCostRecorder = OpenAiCostTrackingAdapter;
 
 export type OpenAiActiveCostOperation = Readonly<{
+  transcriptionUsage?: OpenAiTranscriptionUsage | null;
   imageGeneration?: Readonly<{
     model: string | null;
     callCount: number | null;

@@ -1,5 +1,6 @@
 import type { OpenAiWorkloadUsage } from "../openai-workloads";
-import type { OpenAiImageGenerationEvidence } from "./active-contracts";
+import type { OpenAiImageGenerationEvidence, OpenAiTranscriptionUsage } from "./active-contracts";
+import { OPENAI_ACTIVE_CONFIGURATION_MISMATCH } from "./provider-error-metadata";
 import {
   addDecimal,
   decimalFromNonNegativeString,
@@ -162,6 +163,7 @@ export const OPENAI_COST_PRICING_CATALOGS = Object.freeze([
 type PricingInput = Readonly<{
   model: string;
   startedAt: string;
+  providerErrorCode?: string | null;
   requestedServiceTier?: string | null;
   appliedServiceTier?: string | null;
   appliedModel?: string | null;
@@ -172,10 +174,12 @@ type PricingInput = Readonly<{
   webSearchCallCount?: number | null;
   webSearchRequested?: boolean;
   imageGeneration?: OpenAiImageGenerationEvidence | null;
+  transcriptionUsage?: OpenAiTranscriptionUsage;
 }>;
 
 export function calculateOpenAiOperationCost(input: PricingInput,
   catalog: OpenAiCostPricingCatalog = selectPricingCatalog(input.startedAt, input.appliedModel)): OpenAiCostFinancialTerminal {
+  if (input.modality === "audio_transcription") return calculateTranscriptionCost(input);
   const evidence = Object.freeze({
     requestedServiceTier: safeTier(input.requestedServiceTier),
     appliedServiceTier: safeTier(input.appliedServiceTier),
@@ -425,6 +429,47 @@ function rule(
       outputPerMillionUsd: longContext[4],
     }) : undefined,
   });
+}
+
+const transcriptionRate = {
+  version: "2026-12-03-gpt-transcribe-duration-v1",
+  effectiveAt: "2026-12-03T22:30:00.000Z",
+  model: "gpt-transcribe",
+  usdPerSecond: "0.000075",
+  source: "https://developers.openai.com/api/docs/models/gpt-transcribe",
+} as const;
+
+export function hasOpenAiTranscriptionTariff(model: string | null) {
+  return model === transcriptionRate.model;
+}
+
+function calculateTranscriptionCost(input: PricingInput): OpenAiCostFinancialTerminal {
+  const model = safeModel(input.model);
+  const appliedModel = safeModel(input.appliedModel);
+  const rawUsage = input.transcriptionUsage;
+  const duration = rawUsage?.type === "duration" ? decimalFromNonNegativeString(rawUsage.seconds) : null;
+  const transcriptionUsage: OpenAiTranscriptionUsage = duration
+    ? { type: "duration", seconds: formatDecimal(duration) }
+    : { type: rawUsage?.type === "tokens" ? "tokens" : "unavailable" };
+  const modelMismatch = input.providerErrorCode === OPENAI_ACTIVE_CONFIGURATION_MISMATCH;
+  const applicable = !modelMismatch && hasOpenAiTranscriptionTariff(model) && (!appliedModel || appliedModel === model) &&
+    (timestamp(input.startedAt) ?? "") >= transcriptionRate.effectiveAt;
+  const pricingSnapshot = {
+    modality: "audio_transcription", model, appliedModel, transcriptionUsage,
+    ...(applicable ? { rate: transcriptionRate } : {}),
+  };
+  const fail = (reason: string) => ({ ...unavailable(reason), pricingSnapshot });
+  if (modelMismatch) return fail("transcription_model_incompatible");
+  if (!applicable) return fail("transcription_tariff_unavailable");
+  if (!duration) return fail("transcription_duration_usage_unavailable");
+  const rate = decimalFromNonNegativeString(transcriptionRate.usdPerSecond);
+  if (!rate) return fail("transcription_tariff_unavailable");
+  const amount = formatDecimal({ coefficient: duration.coefficient * rate.coefficient, scale: duration.scale + rate.scale });
+  if ((amount.split(".")[1]?.length ?? 0) > 12) return fail("transcription_cost_precision_unsupported");
+  return {
+    ...unavailable("pricing_not_evaluated"), pricingSnapshot, costStatus: "calculated", costUnavailableReason: null,
+    costUsd: amount, pricingVersion: transcriptionRate.version, pricingEffectiveAt: transcriptionRate.effectiveAt,
+  };
 }
 
 function perMillionCost(tokens: number, price: string): DecimalValue | null {

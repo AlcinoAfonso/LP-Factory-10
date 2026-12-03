@@ -8,6 +8,9 @@ import { getAccessContext } from "@/lib/access/getAccessContext";
 import { getConfirmedOperationalNicheResolutionLabel } from "../../../lib/onboarding/niche-resolution/adapters/accountNicheResolutionUserAdapter";
 import { validateBusinessDisplayName } from "../../../lib/onboarding/pending-setup";
 import { conversationalMessage, requestNicheAgent } from "../../../lib/onboarding/niche-agent/runtime";
+import {
+  parseNicheVoiceUpload, transcribeNicheVoice, nicheVoiceDenied, nicheVoiceStale,
+} from "../../../lib/onboarding/niche-agent/voice";
 import { displayedOffer, nicheHistory, nicheSummaryContext } from "../../../lib/onboarding/niche-agent/dialogue";
 import { readAccountOfficialNiche } from "../../../lib/onboarding/niche-resolution/adapters/accountOfficialNicheAdapter";
 import { readActivePrimaryAccountTaxon } from "../../../lib/onboarding/niche-resolution/adapters/accountTaxonomyAdapter";
@@ -15,6 +18,7 @@ import {
   claimPendingNicheTurn,
   commitPendingNicheTurn,
   completePendingSetup,
+  isPendingSetupDialogueAvailableForVoice,
   loadPendingSetupConversation,
   releasePendingNicheTurn,
   setPendingSetupBusinessDisplayName,
@@ -155,6 +159,19 @@ export async function savePendingSetupBusinessDisplayNameAction(
   }
   revalidatePath(actor.route);
   return { ok: true };
+}
+
+export async function transcribePendingSetupAction(form: FormData) {
+  const input = parseNicheVoiceUpload(form);
+  const dialogueId = input?.dialogueId;
+  if (!input || !dialogueId) return nicheVoiceDenied;
+  return transcribeNicheVoice(input, async () => {
+    if (!isE1012AttendanceEnabled()) return nicheVoiceDenied;
+    const actor = await getPendingSetupActor(input.account);
+    if (!actor.ok) return nicheVoiceDenied;
+    return await isPendingSetupDialogueAvailableForVoice({ ...actor, dialogueId, version: input.version })
+      ? { ok: true, actor } : nicheVoiceStale;
+  });
 }
 
 export async function conversePendingSetupAction(raw: unknown) {

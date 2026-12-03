@@ -3,6 +3,8 @@ export type OpenAiProviderErrorMetadata = Readonly<{
   providerErrorType: string | null;
 }>;
 
+export const OPENAI_ACTIVE_CONFIGURATION_MISMATCH = "active_configuration_mismatch";
+
 const CREDIT_FAILURE_CODES = new Set([
   "credit_balance_exhausted",
   "organization_spend_limit_exceeded",

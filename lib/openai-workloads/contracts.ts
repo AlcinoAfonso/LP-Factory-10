@@ -180,6 +180,7 @@ export type OpenAiTextWorkloadConfigurationOptions = Readonly<{
   displayName: string;
   apiKind: "responses_text";
   imageModels?: readonly string[];
+  transcriptionModels?: readonly string[];
   options: readonly Readonly<{
     model: string;
     reasoningEffort: OpenAiReasoningEffort;
@@ -232,6 +233,7 @@ export type OpenAiAdministrativeConfigurationValue = Readonly<{
   apiKind: "responses_text";
   model: string;
   imageModel?: string | null;
+  transcriptionModel?: string | null;
   reasoningEffort: OpenAiReasoningEffort;
   serviceTier?: OpenAiServiceTier | null;
 }>;

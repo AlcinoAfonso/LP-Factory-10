@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Select } from "@/components/ui/select";
-import { openAiFinancialCoverage } from "@/openai-costs/pricing";
+import { Input } from "@/components/ui/input";
+import { hasOpenAiTranscriptionTariff, openAiFinancialCoverage } from "@/openai-costs/pricing";
 import { FormField, FormFieldLabel, FormFieldHint } from "@/components/ui/form-field";
 import { listOpenAiServiceTiers, isEligibleOpenAiServiceTier, isValidOpenAiServiceTierSnapshot, openAiServiceTierLabel } from "@/openai-workloads/service-tier";
 
@@ -140,6 +141,7 @@ export function OpenAiWorkloadDetail({
               pendingLabel="Executando prova…"
               disabled={!catalogAvailable || !candidateEligible}
               disabledReason="A combinação da candidata não está elegível no catálogo vigente."
+              transcriptionProof={Boolean(unit.candidate.transcriptionModel)}
               primary
             />
           </div>
@@ -187,7 +189,8 @@ function CandidateForm({
   const router = useRouter();
   const dirty = draft.model !== initialValue.model || draft.reasoningEffort !== initialValue.reasoningEffort ||
     (draft.serviceTier ?? null) !== (initialValue.serviceTier ?? null) ||
-    (draft.imageModel ?? null) !== (initialValue.imageModel ?? null);
+    (draft.imageModel ?? null) !== (initialValue.imageModel ?? null) ||
+    (draft.transcriptionModel ?? null) !== (initialValue.transcriptionModel ?? null);
   const valid = configurationIsEligible(options, draft);
   useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
   useEffect(() => {
@@ -216,6 +219,7 @@ function CandidateForm({
       <input type="hidden" name="confirmApply" value="true" />
       <TextFields idPrefix={unit.environment + "-" + unit.workload} options={options}
         value={draft} onChange={setDraft} disabled={pending} tierSupported={unit.serviceTierSupported === true} />
+      {draft.transcriptionModel ? <TranscriptionProofField id={`${unit.environment}-audio-apply`} disabled={pending} /> : null}
       <div className="flex flex-wrap gap-3">
         <button ref={applyButton} type="submit" name="intent" value="apply" className={primaryButtonClassName}
           disabled={pending || (!dirty && !unit.candidate) || !valid}>
@@ -302,8 +306,8 @@ function TextFields({
             "A escolha será validada por prova e só entrará em uso após ativação humana."}
         </FormFieldHint>
         <FormFieldHint id={idPrefix + "-financial-hint"}>
-          {financialCoverage.covered ? "Cobertura financeira disponível para este modelo e serviço; o custo depende da evidência de uso de cada operação." :
-            "Cobertura financeira não confirmada para este modelo e serviço. O custo poderá ficar indisponível; este aviso não altera a ativação."}
+          {financialCoverage.covered ? "Tarifa do modelo textual disponível. O cálculo depende da evidência de uso." :
+            "Tarifa textual não confirmada. O custo poderá ficar indisponível."}
         </FormFieldHint>
       </FormField>
       {options.imageModels ? <FormField>
@@ -316,6 +320,20 @@ function TextFields({
           {options.imageModels.map((model) => <option key={model} value={model}>{model}</option>)}
         </Select>
         <FormFieldHint>Qualidade e dimensões: automáticas por decisão criativa do agente.</FormFieldHint>
+      </FormField> : null}
+      {options.transcriptionModels ? <FormField>
+        <FormFieldLabel htmlFor={idPrefix + "-transcription-model"}>Modelo de transcrição</FormFieldLabel>
+        <Select id={idPrefix + "-transcription-model"} name="transcriptionModel" value={value.transcriptionModel ?? ""}
+          aria-describedby={value.transcriptionModel ? idPrefix + "-transcription-cost" : undefined}
+          disabled={disabled} onChange={(event) => onChange({ ...value, transcriptionModel: event.target.value || null })}>
+          <option value="">Transcrição desativada</option>
+          {value.transcriptionModel && !options.transcriptionModels.includes(value.transcriptionModel) ?
+            <option value={value.transcriptionModel} disabled>{value.transcriptionModel} (indisponível)</option> : null}
+          {options.transcriptionModels.map((model) => <option key={model} value={model}>{model}</option>)}
+        </Select>
+        {value.transcriptionModel ? <FormFieldHint id={idPrefix + "-transcription-cost"}>
+          {transcriptionCoverageLabel(value.transcriptionModel)}
+        </FormFieldHint> : null}
       </FormField> : null}
     </div>
   );
@@ -330,6 +348,7 @@ function SimpleActionForm({
   primary = false,
   disabled = false,
   disabledReason,
+  transcriptionProof = false,
 }: Readonly<{
   action: OperationalAction;
   unit: OpenAiAdministrativeConfigurationUnit;
@@ -339,11 +358,13 @@ function SimpleActionForm({
   primary?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  transcriptionProof?: boolean;
 }>) {
   const [state, formAction, pending] = useActionState(action, initialState);
   return (
     <form action={formAction} className="space-y-2">
       <UnitFields unit={unit} />
+      {transcriptionProof ? <TranscriptionProofField id={`${unit.environment}-audio-proof`} disabled={pending || disabled} required /> : null}
       <button type="submit" className={`${primary ? primaryButtonClassName : secondaryButtonClassName} w-full`} disabled={pending || disabled}>
         {pending ? pendingLabel : label}
       </button>
@@ -351,6 +372,15 @@ function SimpleActionForm({
       <ActionFeedback state={state} context={context} />
     </form>
   );
+}
+
+function TranscriptionProofField({ id, disabled, required }: Readonly<{ id: string; disabled: boolean; required?: boolean }>) {
+  return <FormField>
+    <FormFieldLabel htmlFor={id}>Gravação sintética para a prova de transcrição</FormFieldLabel>
+    <Input id={id} name="transcriptionProofAudio" type="file" accept="audio/webm,audio/mp4,.webm,.mp4"
+      aria-describedby={`${id}-hint`} disabled={disabled} required={required} />
+    <FormFieldHint id={`${id}-hint`}>Use um arquivo WebM/Opus ou MP4/AAC sem dados pessoais, com até 2 minutos e 3 MB.</FormFieldHint>
+  </FormField>;
 }
 
 function PendingRevision({ unit }: Readonly<{ unit: OpenAiAdministrativeConfigurationUnit }>) {
@@ -455,9 +485,17 @@ function ConfigurationValue({ value }: Readonly<{ value: OpenAiAdministrativeCon
       </div>
       <div><dt className="text-xs font-medium uppercase opacity-70">Nível de serviço</dt><dd className="mt-1">{openAiServiceTierLabel(value.serviceTier)}</dd></div>
       {value.imageModel ? <div><dt className="text-xs font-medium uppercase opacity-70">Modelo de imagens</dt><dd className="mt-1 break-all font-mono text-xs">{value.imageModel} · qualidade automática</dd></div> : null}
-      <div><dt className="text-xs font-medium uppercase opacity-70">Cobertura financeira</dt><dd className="mt-1">{financialCoverage.covered ? "Tarifas disponíveis; depende da evidência de uso." : "Não confirmada; custo poderá ficar indisponível. Aviso sem bloqueio de ativação."}</dd></div>
+      {value.transcriptionModel ? <div><dt className="text-xs font-medium uppercase opacity-70">Modelo de transcrição</dt><dd className="mt-1 break-all font-mono text-xs">{value.transcriptionModel}</dd></div> : null}
+      <div><dt className="text-xs font-medium uppercase opacity-70">Cobertura financeira textual</dt><dd className="mt-1">{financialCoverage.covered ? "Tarifa disponível. O cálculo depende da evidência de uso." : "Indisponível para este modelo e serviço."}</dd></div>
+      {value.transcriptionModel ? <div><dt className="text-xs font-medium uppercase opacity-70">Cobertura financeira de áudio</dt>
+        <dd className="mt-1">{transcriptionCoverageLabel(value.transcriptionModel)}</dd></div> : null}
     </dl>
   );
+}
+
+function transcriptionCoverageLabel(model: string) {
+  return hasOpenAiTranscriptionTariff(model) ? "Tarifa de áudio disponível. O cálculo depende da duração faturável."
+    : "Tarifa de áudio indisponível para este modelo.";
 }
 
 function ActorDate({ actor, date, verb }: Readonly<{ actor: string | null; date: string; verb: string }>) {
@@ -502,6 +540,7 @@ function configurationIsEligible(
   value: OpenAiAdministrativeConfigurationValue,
 ) {
   return (options.imageModels ? options.imageModels.includes(value.imageModel ?? "") : value.imageModel == null) &&
+    (value.transcriptionModel == null || options.transcriptionModels?.includes(value.transcriptionModel) === true) &&
     isValidOpenAiServiceTierSnapshot(value.model, value.serviceTier, options.workload) && options.options.some(
     (option) => option.model === value.model && option.reasoningEffort === value.reasoningEffort,
   );
