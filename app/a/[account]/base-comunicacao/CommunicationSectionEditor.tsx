@@ -377,7 +377,7 @@ export function CommunicationStageOne({ account, base, canEdit, structured = fal
       current={base.sections[definition.key as CommunicationSectionKey]} canEdit={canEdit} structured={structured} />} />;
 }
 
-export function CommunicationStageTwo({ account, base, canEdit, canGenerate = false, structured = false, definitions = communicationSections, pilotEnabled = false, pilotCatalogKey = "" }: Readonly<{
+type CommunicationStageTwoProps = Readonly<{
   account: string;
   base: CommunicationBase;
   canEdit: boolean;
@@ -386,13 +386,30 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
   pilotCatalogKey?: string;
   structured?: boolean;
   definitions?: readonly CommunicationSectionDefinition[];
-}>) {
+}>;
+
+type CategoryThreeSaveFeedback = Readonly<{ tone: "success" | "error"; message: string }>;
+
+export function CommunicationStageTwo({ inputStateKey, ...props }: CommunicationStageTwoProps & Readonly<{ inputStateKey: string }>) {
+  // Refreshing a changed niche or confirmed input resets the editor, but the save outcome still belongs to this account.
+  const [saveFeedback, setSaveFeedback] = useState<CategoryThreeSaveFeedback | null>(null);
+  return (
+    <section aria-label="Inteligência de comunicação" className="space-y-2">
+      {saveFeedback ? <FeedbackMessage tone={saveFeedback.tone}>{saveFeedback.message}</FeedbackMessage> : null}
+      <CommunicationStageTwoContent key={inputStateKey} {...props} onSaveFeedback={setSaveFeedback} />
+    </section>
+  );
+}
+
+function CommunicationStageTwoContent({
+  account, base, canEdit, canGenerate = false, structured = false, definitions = communicationSections,
+  pilotEnabled = false, pilotCatalogKey = "", onSaveFeedback,
+}: CommunicationStageTwoProps & Readonly<{ onSaveFeedback: (feedback: CategoryThreeSaveFeedback | null) => void }>) {
   const router = useRouter();
   const [pilotPending, startPilotTransition] = useTransition();
   const [pilotSources, setPilotSources] = useState<Readonly<{ version: number; catalogKey: string; sections: readonly AgentBasePilotSection[] }> | null>(null);
   const [pilotProgress, setPilotProgress] = useState("");
   const [pilotMessage, setPilotMessage] = useState("");
-  const [pilotError, setPilotError] = useState(false);
   const [saveInFlightCount, setSaveInFlightCount] = useState(0);
   const [generationInFlight, setGenerationInFlight] = useState(false);
   const generationGateRef = useRef(createStageTwoGenerationGate());
@@ -423,7 +440,6 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
     const requestedVersion = base.version;
     const requestSaveRevision = saveRevisionRef.current;
     setPilotMessage("");
-    setPilotError(false);
     setPilotSources(null);
     setPilotProgress("Preparando a Categoria 3…");
     startPilotTransition(async () => {
@@ -437,12 +453,12 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
           const result = await runAgentBasePilotAction({
             account, version: requestedVersion, previous: sections, catalogState, nicheRevision,
           });
-          if (!result.ok) { setPilotError(true); setPilotMessage(result.message); return; }
+          if (!result.ok) { setPilotMessage(result.message); return; }
           if (result.section.key !== definition.key ||
               !canInstallGeneralSuggestion(requestedVersion, currentVersionRef.current,
                 requestSaveRevision, saveRevisionRef.current) ||
               pilotCatalogKey !== currentCatalogKeyRef.current) {
-            setPilotError(true); setPilotMessage("A Base ou o catálogo mudou. Nada foi salvo."); return;
+            setPilotMessage("A Base ou o catálogo mudou. Nada foi salvo."); return;
           }
           sections.push(result.section);
           catalogState = result.catalogState;
@@ -456,19 +472,21 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
         let saved = await save().catch(() => null);
         if (!saved || (!saved.ok && saved.unconfirmed)) saved = await save();
         if (!saved.ok) {
-          setPilotError(true);
-          setPilotMessage(saved.message);
+          onSaveFeedback({ tone: "error", message: saved.message });
           router.refresh();
           return;
         }
         if (!saved.replayed) setPilotSources({ version: requestedVersion + 1, catalogKey: pilotCatalogKey, sections });
-        setPilotMessage(saved.replayed ? "O salvamento anterior da Categoria 3 foi confirmado." :
-          "Categoria 3 atualizada e salva. Você pode editar cada seção.");
+        onSaveFeedback({ tone: "success", message: saved.replayed ? "O salvamento anterior da Categoria 3 foi confirmado." :
+          "Categoria 3 atualizada e salva. Você pode editar cada seção." });
         router.refresh();
       } catch {
-        setPilotError(true);
-        setPilotMessage(saveStarted ? PILOT_SAVE_UNCONFIRMED : "Não foi possível concluir a geração. O conteúdo salvo foi preservado.");
-        if (saveStarted) router.refresh();
+        if (saveStarted) {
+          onSaveFeedback({ tone: "error", message: PILOT_SAVE_UNCONFIRMED });
+          router.refresh();
+        } else {
+          setPilotMessage("Não foi possível concluir a geração. O conteúdo salvo foi preservado.");
+        }
       } finally {
         setPilotProgress("");
         finishStageTwoGeneration();
@@ -478,6 +496,7 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
 
   function requestPilotGeneration() {
     if (pilotBlocked || !canStartGeneralGeneration(pendingSavesRef.current)) return;
+    onSaveFeedback(null);
     if (!hasSavedPilotContent) {
       startPilotGeneration();
       return;
@@ -500,7 +519,6 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
     cancelPilotConfirmation();
     if (confirmed.catalogKey !== currentCatalogKeyRef.current ||
         !canInstallGeneralSuggestion(confirmed.version, currentVersionRef.current, confirmed.saveRevision, saveRevisionRef.current)) {
-      setPilotError(true);
       setPilotMessage("A Base mudou. Confira o conteúdo atual antes de gerar novamente.");
       return;
     }
@@ -508,7 +526,7 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
   }
 
   return (
-    <section aria-label="Inteligência de comunicação" className="space-y-2">
+    <>
       {canEdit && !canGenerate ? <div className="rounded-lg border border-border px-3 py-2">
         <p className="text-sm text-muted-foreground">Defina e confirme um nicho oficial para gerar sugestões com IA. A edição manual continua disponível.</p>
       </div> : null}
@@ -527,7 +545,7 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
             </p>
           </div>
           <p role="status" className="text-sm text-muted-foreground empty:sr-only">{pilotProgress}</p>
-          {!pilotPending && pilotMessage ? <FeedbackMessage tone={pilotError ? "error" : "success"}>{pilotMessage}</FeedbackMessage> : null}
+          {!pilotPending && pilotMessage ? <FeedbackMessage tone="error">{pilotMessage}</FeedbackMessage> : null}
           <dialog ref={pilotConfirmationDialog} aria-labelledby={pilotEffectId + "-title"} aria-describedby={pilotEffectId + "-confirmation"}
             className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-border bg-background p-4 text-left text-foreground shadow-xl backdrop:bg-black/40"
             onCancel={(event) => { event.preventDefault(); cancelPilotConfirmation(); }}
@@ -574,7 +592,7 @@ export function CommunicationStageTwo({ account, base, canEdit, canGenerate = fa
             pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
             setSaveInFlightCount(pendingSavesRef.current);
           }} /></>} />
-    </section>
+    </>
   );
 }
 

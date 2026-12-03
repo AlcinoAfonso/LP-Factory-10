@@ -114,7 +114,8 @@ export default async function CommunicationBasePage({ params }: PageProps) {
             ) : null}
             <CommunicationBaseTabs stageOne={<CommunicationStageOne account={access.value.accountSubdomain}
               base={base} canEdit={access.value.canEdit} structured={structured} definitions={definitions.ok ? definitions.value : []} />}
-              stageTwo={<CommunicationStageTwo key={`${stageTwoInputStateKey(base)}:${taxonomy.ok ? taxonomy.niche?.taxonId ?? "" : "error"}:${taxonomy.ok ? taxonomy.niche?.revision ?? "" : ""}`} account={access.value.accountSubdomain}
+              stageTwo={<CommunicationStageTwo key={base.accountId} account={access.value.accountSubdomain}
+                inputStateKey={`${stageTwoInputStateKey(base)}:${taxonomy.ok ? taxonomy.niche?.taxonId ?? "" : "error"}:${taxonomy.ok ? taxonomy.niche?.revision ?? "" : ""}`}
                 base={base} canEdit={access.value.canEdit} canGenerate={canGenerate}
                 structured={structured} definitions={definitions.ok ? definitions.value : []} pilotEnabled={resolveAgentBaseEnvironment() !== null} pilotCatalogKey={pilotCatalogKey} />}
               materials={structured ? <CommunicationMaterials account={access.value.accountSubdomain} base={base} canEdit={access.value.canEdit} definitions={definitions.ok ? definitions.value : []} /> : undefined} />
