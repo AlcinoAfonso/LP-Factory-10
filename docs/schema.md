@@ -1188,6 +1188,7 @@
 1.38.3 Gravação integral do Agente Base
 - `commit_generated_communication_intelligence_v1(uuid,integer,jsonb,jsonb,jsonb)` → conjunto de linhas de `account_communication_bases`. Migration `20261119111600_d14f_agent_base_atomic_save.sql`; SECURITY INVOKER, EXECUTE apenas service_role.
 - A transação reutiliza o advisory lock do catálogo, bloqueia alterações concorrentes do nicho e da Base, valida catálogo/nicho/versão e substitui exclusivamente as chaves vigentes de intelligence. Conflito cancela a operação; demais categorias permanecem.
+- P03: a RPC `commit_generated_communication_intelligence_v2` usa a v1 para a primeira gravação e registra o comprovante na mesma transação. `communication_intelligence_commit_receipts` identifica a geração por `generation_id` e vincula conta, ambiente, versão esperada e hash ordenado das provas verificadas pelo servidor. Reenvio reconhecido devolve `replayed` sem alterar a Base. A tabela usa RLS com SELECT/INSERT exclusivos de service_role, e a v2 conserva SECURITY INVOKER e EXECUTE exclusivo de service_role. Migration `20261203124951_d14f_p03_category_three_commit_receipt.sql`.
 
 1.39 communication_base_sections
 1.39.1 Função, colunas e constraints
