@@ -81,23 +81,34 @@ function metric(value: unknown): number | null {
 }
 
 type RecorderPhase = keyof OpenAiCostTrackingAdapter;
+type RecorderEventContext = Readonly<{
+  phase: RecorderPhase;
+  executionId: string;
+  operationId: string | null;
+  occurrenceId?: string;
+}>;
+type RecorderFailure = RecorderEventContext & Readonly<{
+  event: "openai_cost_recording_failed";
+  code: "timeout" | "adapter_error";
+  elapsedMs?: number;
+}>;
+type FinalizationConfirmation = RecorderEventContext & Readonly<{
+  event: "openai_cost_finalization_confirmation";
+  status: "confirmed" | "confirmation_pending" | "confirmed_late";
+  elapsedMs: number;
+}>;
 type RecorderDependencies = Readonly<{
   adapter?: OpenAiCostTrackingAdapter;
   enabled?: typeof isOpenAiActiveCostTrackingEnabled;
   timeoutMs?: number;
-  emitFailure?: (event: Readonly<{
-    event: "openai_cost_recording_failed";
-    phase: RecorderPhase;
-    executionId: string;
-    operationId: string | null;
-    occurrenceId?: string;
-    code: "timeout" | "adapter_error";
-  }>) => void;
+  emitFailure?: (event: RecorderFailure) => void;
+  emitFinalization?: (event: FinalizationConfirmation) => void;
 }>;
 
 // Two sequential admission writes can add up to four seconds before transport.
 const ADMISSION_BUDGET_MS = 2_000;
 const FINALIZATION_BUDGET_MS = 350;
+const DEADLINE_EXPIRED = Symbol("deadline_expired");
 
 export function createOpenAiCostRecorder(
   dependencies: RecorderDependencies = {},
@@ -105,7 +116,21 @@ export function createOpenAiCostRecorder(
   const enabled = dependencies.enabled ?? isOpenAiActiveCostTrackingEnabled;
   const customEnabled = Boolean(dependencies.enabled);
   const emitFailure = dependencies.emitFailure ?? ((event) => console.warn(JSON.stringify(event)));
+  const emitFinalization = dependencies.emitFinalization ?? ((event) => {
+    const message = JSON.stringify(event);
+    if (event.status === "confirmation_pending") console.warn(message);
+    else console.info(message);
+  });
   let adapterPromise: Promise<OpenAiCostTrackingAdapter> | null = null;
+
+  function report(event: RecorderFailure | FinalizationConfirmation) {
+    try {
+      if (event.event === "openai_cost_recording_failed") emitFailure(event);
+      else emitFinalization(event);
+    } catch {
+      // Diagnostics must not affect a receipt or reject the late observer.
+    }
+  }
 
   async function adapter() {
     if (dependencies.adapter) return dependencies.adapter;
@@ -123,34 +148,65 @@ export function createOpenAiCostRecorder(
     if (environment && !enabled(environment)) return false;
     if (!environment && !customEnabled && process.env.OPENAI_ACTIVE_COST_TRACKING_ENABLED?.trim().toLowerCase() !== "true") return false;
 
-    const operationId = "operationId" in input ? input.operationId : null;
-    const executionId = "executionId" in input ? input.executionId : "unknown";
+    const context = {
+      phase,
+      executionId: "executionId" in input ? input.executionId : "unknown",
+      operationId: "operationId" in input ? input.operationId : null,
+      ...(phase === "closeOccurrence" && "occurrenceId" in input ? { occurrenceId: input.occurrenceId } : {}),
+    };
     const admission = phase === "startExecution" || phase === "startOperation";
+    const finalization = phase === "finishOperation" || phase === "finishExecution";
     const phaseBudget = admission ? ADMISSION_BUDGET_MS : FINALIZATION_BUDGET_MS;
     const override = dependencies.timeoutMs;
     const budget = override !== undefined && Number.isFinite(override)
       ? Math.max(25, Math.min(override, phaseBudget))
       : phaseBudget;
-    const deadline = performance.now() + budget;
+    const startedAt = performance.now();
+    const elapsed = () => performance.now() - startedAt;
+    const completion = adapter().then(async (value) => {
+      if (phase === "closeOccurrence") return value.closeOccurrence?.(input as OpenAiCostOccurrenceContext);
+      return value[phase](input as never);
+    });
+
+    function reportConfirmation(status: FinalizationConfirmation["status"]) {
+      report({ ...context, event: "openai_cost_finalization_confirmation", status, elapsedMs: Math.round(elapsed()) });
+    }
+
+    function reportFailure(code: RecorderFailure["code"]) {
+      report({
+        ...context, event: "openai_cost_recording_failed", code,
+        ...(finalization ? { elapsedMs: Math.round(elapsed()) } : {}),
+      });
+    }
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const confirmed = await Promise.race([
-        adapter().then(async (value) => (await value[phase]?.(input as never)) === true),
+      const receipt = await Promise.race([
+        completion,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("timeout")), budget);
+          timer = setTimeout(() => reject(DEADLINE_EXPIRED), budget);
         }),
       ]);
-      if (performance.now() >= deadline) throw new Error("timeout");
-      return confirmed;
+      if (elapsed() >= budget) throw DEADLINE_EXPIRED;
+      // A fulfilled void result confirms a terminal write; other phases require true.
+      if (finalization) reportConfirmation("confirmed");
+      return finalization || receipt === true;
     } catch (error) {
-      emitFailure({
-        event: "openai_cost_recording_failed",
-        phase,
-        executionId,
-        operationId,
-        ...(phase === "closeOccurrence" && "occurrenceId" in input ? { occurrenceId: input.occurrenceId } : {}),
-        code: error instanceof Error && error.message === "timeout" ? "timeout" : "adapter_error",
-      });
+      if (finalization) {
+        if (error === DEADLINE_EXPIRED || elapsed() >= budget) {
+          reportConfirmation("confirmation_pending");
+          // Observe the existing promise without extending the caller's wait.
+          void completion.then(
+            () => reportConfirmation("confirmed_late"),
+            () => reportFailure("adapter_error"),
+          );
+        } else {
+          reportFailure("adapter_error");
+        }
+      } else {
+        reportFailure(error === DEADLINE_EXPIRED || (error instanceof Error && error.message === "timeout")
+          ? "timeout" : "adapter_error");
+      }
       return false;
     } finally {
       if (timer) clearTimeout(timer);

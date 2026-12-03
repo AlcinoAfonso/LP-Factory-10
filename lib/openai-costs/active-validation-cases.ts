@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { createOpenAiCostRecorder, resolveOpenAiOccurrenceId } from "./recorder";
 import {
   executionStartRpc,
@@ -38,6 +39,16 @@ const failingAdapter: OpenAiCostTrackingAdapter = {
   finishOperation: async () => { throw new Error("secret database detail"); },
   finishExecution: async () => { throw new Error("secret database detail"); },
 };
+
+function deferredVoid() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
 
 async function main() {
   const dialogueContext = { ...execution.economicContext,
@@ -246,6 +257,7 @@ async function main() {
   assert.equal(sends, 4);
 
   const terminalFailures: string[] = [];
+  const terminalConfirmations: string[] = [];
   const slowAdmission = createOpenAiCostRecorder({
     adapter: {
       ...admitted,
@@ -257,12 +269,65 @@ async function main() {
     },
     enabled: () => true,
     emitFailure: ({ phase, code }) => terminalFailures.push(`${phase}:${code}`),
+    emitFinalization: ({ phase, status }) => terminalConfirmations.push(`${phase}:${status}`),
   });
   calls.length = 0;
   assert.deepEqual(await send(slowAdmission), { ok: true, value: "functional-result", responseId: "resp_test" });
   assert.deepEqual(calls, ["execution", "operation", "provider"]);
   assert.equal(sends, 5);
-  assert.deepEqual(terminalFailures, ["finishOperation:timeout", "finishExecution:adapter_error"]);
+  await nextTurn();
+  assert.deepEqual(terminalConfirmations, ["finishOperation:confirmation_pending"]);
+  assert.deepEqual(terminalFailures, ["finishExecution:adapter_error"]);
+
+  const lateOperation = deferredVoid();
+  const lateExecution = deferredVoid();
+  type RecorderOptions = NonNullable<Parameters<typeof createOpenAiCostRecorder>[0]>;
+  const lateEvents: Array<Parameters<NonNullable<RecorderOptions["emitFailure"] | RecorderOptions["emitFinalization"]>>[0]> = [];
+  let lateOperationId: string | undefined;
+  let lateExecutionId: string | undefined;
+  const lateRecorder = createOpenAiCostRecorder({
+    adapter: {
+      ...admitted,
+      finishOperation: ({ operationId }) => {
+        lateOperationId = operationId;
+        calls.push("operation_terminal");
+        return lateOperation.promise;
+      },
+      finishExecution: ({ executionId }) => {
+        lateExecutionId = executionId;
+        calls.push("execution_terminal");
+        return lateExecution.promise;
+      },
+    },
+    enabled: () => true,
+    timeoutMs: 25,
+    emitFinalization: (event) => lateEvents.push(event),
+    emitFailure: (event) => lateEvents.push(event),
+  });
+  calls.length = 0;
+  assert.deepEqual(await send(lateRecorder), { ok: true, value: "functional-result", responseId: "resp_test" });
+  assert.ok(lateOperationId && lateExecutionId);
+  const pendingEvents = [
+    ["finishOperation", "confirmation_pending", lateOperationId],
+    ["finishExecution", "confirmation_pending", lateExecutionId],
+  ];
+  const eventIdentities = () => lateEvents.map((event) => [
+    event.phase, "status" in event ? event.status : event.code, event.operationId ?? event.executionId,
+  ]);
+  assert.deepEqual(eventIdentities(), pendingEvents);
+  lateOperation.resolve();
+  lateExecution.reject(new Error("private detail"));
+  await nextTurn();
+  assert.deepEqual(eventIdentities(), [
+    ...pendingEvents,
+    ["finishOperation", "confirmed_late", lateOperationId],
+    ["finishExecution", "adapter_error", lateExecutionId],
+  ]);
+  assert.ok((lateEvents[2].elapsedMs ?? -1) >= (lateEvents[0].elapsedMs ?? Infinity));
+  assert.ok((lateEvents[3].elapsedMs ?? -1) >= (lateEvents[1].elapsedMs ?? Infinity));
+  assert.equal(JSON.stringify(lateEvents).includes("private detail"), false);
+  assert.deepEqual(calls, ["execution", "operation", "provider", "operation_terminal", "execution_terminal"]);
+  assert.equal(sends, 6);
 
   const closed = new Set<string>();
   const closureAdapter: OpenAiCostTrackingAdapter = {
@@ -273,13 +338,47 @@ async function main() {
     closeOccurrence: async ({ occurrenceId }) => { calls.push("closed"); closed.add(occurrenceId); return true; },
   };
   calls.length = 0;
-  assert.deepEqual(await send(closureAdapter, shared, true), { ok: true, value: "functional-result", responseId: "resp_test" });
+  const timelyRecorder = createOpenAiCostRecorder({
+    adapter: closureAdapter,
+    enabled: () => true,
+    emitFinalization: ({ phase, status }) => terminalConfirmations.push(`${phase}:${status}`),
+  });
+  terminalConfirmations.length = 0;
+  assert.deepEqual(await send(timelyRecorder, shared, true), { ok: true, value: "functional-result", responseId: "resp_test" });
+  assert.deepEqual(terminalConfirmations, ["finishOperation:confirmed", "finishExecution:confirmed"]);
   assert.deepEqual(calls, ["execution", "operation", "provider", "operation_terminal", "execution_terminal", "closed"]);
   const beforeBlocked = sends;
   assert.equal((await send(closureAdapter, shared)).ok, false);
   assert.equal(sends, beforeBlocked);
   assert.equal((await send(closureAdapter, undefined, true, 503)).ok, false);
   assert.ok(closed.has(admittedOccurrences.at(-1)!));
+  const closureContext = { ...execution, occurrenceId: shared };
+  const unconfirmedClosure = createOpenAiCostRecorder({
+    adapter: { ...closureAdapter, closeOccurrence: async () => false }, enabled: () => true,
+  });
+  assert.equal(await unconfirmedClosure.closeOccurrence?.(closureContext), false);
+  assert.equal(await timelyRecorder.closeOccurrence?.(closureContext), true);
+
+  const noisyOperation = deferredVoid();
+  const noisyRecorder = createOpenAiCostRecorder({
+    adapter: {
+      ...admitted,
+      finishOperation: () => noisyOperation.promise,
+      finishExecution: async () => { throw new Error("timeout"); },
+    },
+    enabled: () => true,
+    timeoutMs: 25,
+    emitFinalization: () => { throw new Error("logger failed"); },
+    emitFailure: (event) => {
+      terminalFailures.push(`${event.phase}:${event.code}`);
+      throw new Error("logger failed");
+    },
+  });
+  assert.deepEqual(await send(noisyRecorder), { ok: true, value: "functional-result", responseId: "resp_test" });
+  noisyOperation.resolve();
+  await nextTurn();
+  assert.equal(terminalFailures.at(-1), "finishExecution:adapter_error");
+
   const unavailableClosure = createOpenAiCostRecorder({
     adapter: { ...admitted, closeOccurrence: () => new Promise(() => undefined) },
     enabled: () => true, timeoutMs: 25, emitFailure: ({ phase, code }) => terminalFailures.push(`${phase}:${code}`),
