@@ -43,6 +43,11 @@ try{
   const r2=read('./d15e_official_niche.proof.mjs');let ddl=JSON.parse(r2.slice(r2.indexOf('=')+1,r2.indexOf(';\n')));
   ddl=ddl.replace(/create table account_context_summaries\([^;]+;\n/,'').replace(/create table account_dialogues\([^;]+;\n/,'');
   await db.query(ddl);
+  // Replace the fixture's conflict stub with the real helper, before the unrelated RPC patch blocks.
+  const conflictHelper = read('../migrations/20260827203000_postgrest_safe_application_conflicts.sql');
+  const conflictTargets = conflictHelper.indexOf('\ndo $migration$\ndeclare');
+  assert.ok(conflictTargets > 0);
+  await db.query(conflictHelper.slice(0, conflictTargets));
   const e10=read('../migrations/20261007153217_e10_12_account_context_attendance.sql');
   await db.query(e10.slice(e10.indexOf('create table public.account_dialogues'),e10.indexOf('do $$ begin')).replace('between 1 and 4000','between 1 and 6000'));
   await db.query("alter table account_pending_setup_messages alter column conversation_id set not null;alter table account_pending_setup_messages add column created_at timestamptz not null default now();");
@@ -126,6 +131,7 @@ try{
   await db.query(read('../migrations/20261121123500_d15e_pending_setup_contact_in_claim.sql'));
   await db.query(read('../migrations/20261123124000_d15e_confirm_legacy_niche_in_dialogue.sql'));
   await db.query(read('../migrations/20261123193555_d15e_whatsapp_after_confirmation.sql'));
+  await db.query(read('../migrations/20261203180002_d15e_pending_setup_postgrest_safe_conflict.sql'));
 
   await test('versioned RPCs are restricted to the server role',async()=>{
     const {rows}=await db.query(`select proname,
@@ -334,6 +340,43 @@ try{
         next,accept,null,revision,name,nameReaction,true,false,synthesis]);
     return Number(rows[0].result);
   }
+
+  await test('Pending Setup conflicts carry the HTTP 409 payload and allow the original request to resume', async () => {
+    const f = await pending();
+    const first = await reservePending(f);
+    const original = { request: first.request, content: first.content };
+    const conflict = 'pending_setup_request_conflict';
+    await assert.rejects(reservePending(f), { code: '40001', message: conflict });
+
+    const isPostgrestConflict = (error) => {
+      assert.equal(error.code, 'PGRST');
+      assert.deepEqual(JSON.parse(error.message), { code: '40001', message: conflict, details: null, hint: null });
+      assert.deepEqual(JSON.parse(error.detail), { status: 409, headers: {} });
+      return true;
+    };
+    await db.query("select set_config('request.method', 'POST', false)");
+    try {
+      await assert.rejects(reservePending(f), isPostgrestConflict);
+      await assert.rejects(reservePending(f, { ...original, content: 'Mensagem diferente.' }), isPostgrestConflict);
+      await db.query("update account_pending_setup_conversations set pending_turn_intent='clarify' where id=$1", [f.d]);
+      await assert.rejects(reservePending(f, original), isPostgrestConflict);
+      await db.query("update account_pending_setup_conversations set pending_turn_intent='message' where id=$1", [f.d]);
+    } finally {
+      await db.query("select set_config('request.method', '', false)");
+    }
+
+    await db.query('select release_account_pending_setup_turn_v2($1,$2,$3,$4,$5)',
+      [f.d, f.a, f.u, first.version, first.token]);
+    const retried = await reservePending(f, original);
+    const version = await writePending(f, retried);
+    assert.equal((await reservePending(f, original)).replay, true);
+    await reservePending(f, { version, content: 'Também atendemos prédios comerciais.' });
+    const { rows } = await db.query(
+      "select id from account_pending_setup_messages where conversation_id=$1 and role='user' order by ordinal", [f.d],
+    );
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].id, original.request);
+  });
   await test('WhatsApp do campo grava no claim autorizado, sem síntese nem IA, com retry e correção',async()=>{
     const f = await pending();
     const content = 'Revenda de carros seminovos.\nWhatsApp para contato: (21) 99999-1111';
