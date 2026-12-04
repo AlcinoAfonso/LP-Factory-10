@@ -32,6 +32,7 @@ import { requestOpenAiTranscription } from "@/openai-audio/transcriptions";
 import { lpFactoryOpenAiCostContext } from "@/openai-costs";
 import { validateNicheVoiceAudio } from "@/onboarding/niche-agent/voice-audio";
 import { applyOpenAiConfigurationCore } from "./applyCore";
+import { resolveSavedCandidateProofFile } from "./savedCandidateProofAudio";
 import { runOpenAiTechnicalConfigurationProof } from "./serviceTierProof";
 
 const ADMIN_PATH = "/admin/workloads-openai";
@@ -176,8 +177,10 @@ export async function proveAndPromoteOpenAiConfigurationCandidateAction(
     );
   }
 
-  const proof = await proveCandidate(candidate, { ...authorized.unit, actorUserId: authorized.actorUserId },
-    formData.get("transcriptionProofAudio"));
+  const proofFile = candidate.transcriptionModel
+    ? await resolveSavedCandidateProofFile(formData.get("transcriptionProofAudio"))
+    : null;
+  const proof = await proveCandidate(candidate, { ...authorized.unit, actorUserId: authorized.actorUserId }, proofFile);
   if (!proof.ok) {
     return failure(
       "proof",

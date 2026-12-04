@@ -3,6 +3,7 @@ import { applyOpenAiConfigurationCore } from "./applyCore";
 import { runOpenAiTechnicalConfigurationProof } from "./serviceTierProof";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { BlobSource, Input, MP4 } from "mediabunny";
 
 import {
   resolveOpenAiProductWorkload,
@@ -16,10 +17,61 @@ import {
 } from "./proofCore";
 import { parseCommercialProof } from "./commercialProof";
 import { confirmOpenAiModelIdentity } from "./openAiModelIdentity";
+import { resolveSavedCandidateProofFile } from "./savedCandidateProofAudio";
+import { omitUnselectedProofFile } from "./savedCandidateProofForm";
 
 type Case = Readonly<{ name: string; run: () => void | Promise<void> }>;
 
 const cases: readonly Case[] = [
+  {
+    name: "saved E21 proof uses the synthetic MP4 only when no audio was selected",
+    run: async () => {
+      const sample = await resolveSavedCandidateProofFile(null);
+      const emptyFile = await resolveSavedCandidateProofFile(new File([], ""));
+      assert.ok(sample instanceof File && emptyFile instanceof File);
+      assert.equal(sample.name, "e21-synthetic.mp4");
+      assert.equal(sample.type, "audio/mp4");
+      assert.deepEqual(await emptyFile.arrayBuffer(), await sample.arrayBuffer());
+      const media = new Input({ formats: [MP4], source: new BlobSource(sample) });
+      try {
+        const tracks = await media.getTracks();
+        assert.equal(tracks.length, 1);
+        const [track] = tracks;
+        assert.ok(track.isAudioTrack());
+        assert.equal(await track.getCodecParameterString(), "mp4a.40.2");
+        const duration = await media.computeDuration();
+        assert.ok(duration > 0 && duration < 5);
+      } finally {
+        media.dispose();
+      }
+
+      const explicitFile = new File([sample], "chosen.mp4", { type: "audio/mp4" });
+      const invalidFile = new File([], "empty.mp4", { type: "audio/mp4" });
+      assert.equal(await resolveSavedCandidateProofFile(explicitFile), explicitFile);
+      assert.equal(await resolveSavedCandidateProofFile(invalidFile), invalidFile);
+      assert.equal(await resolveSavedCandidateProofFile("not-a-file"), "not-a-file");
+    },
+  },
+  {
+    name: "saved E21 proof omits the unselected browser file before multipart serialization",
+    run: () => {
+      const field = "transcriptionProofAudio";
+      const form = new FormData();
+      form.set("workload", "pending_setup_conversation");
+      form.set(field, new File([], "", { type: "application/octet-stream" }));
+      omitUnselectedProofFile(form);
+      assert.equal(form.has(field), false);
+      assert.equal(form.get("workload"), "pending_setup_conversation");
+
+      const selectedFile = new File([new Uint8Array([1])], "chosen.mp4", { type: "audio/mp4" });
+      const namedEmptyFile = new File([], "undefined", { type: "application/octet-stream" });
+      for (const explicit of [selectedFile, namedEmptyFile, "invalid-value"]) {
+        form.set(field, explicit);
+        omitUnselectedProofFile(form);
+        assert.equal(form.get(field), explicit);
+      }
+    },
+  },
   {
     name: "apply validates before writing, stops on every failure and confirms activation before success",
     run: async () => {
@@ -330,6 +382,12 @@ const cases: readonly Case[] = [
       assert.equal(actions.includes("process.env.OPENAI_API_KEY"), true);
       assert.equal(actions.includes("runOpenAiTechnicalConfigurationProof"), true);
       assert.equal(actions.includes("runOpenAiCandidateProof"), false);
+      const savedProof = actions.split("function proveAndPromoteOpenAiConfigurationCandidateAction(")[1]
+        .split("function activateOpenAiConfigurationRevisionAction(")[0];
+      const proofFile = savedProof.indexOf("resolveSavedCandidateProofFile");
+      assert.ok(proofFile > savedProof.indexOf("candidateIsStillEligible"));
+      assert.ok(proofFile < savedProof.indexOf("await proveCandidate("));
+      assert.equal((actions.match(/resolveSavedCandidateProofFile\(/g) ?? []).length, 1);
       assert.equal(/formData\.get\(["']actor/i.test(actions), false);
       assert.equal(/OPENAI_API_KEY/.test(proof), false);
       for (const transport of [
