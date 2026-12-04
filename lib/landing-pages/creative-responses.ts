@@ -25,19 +25,15 @@ Utilize Web Search e geração de imagens quando considerar que esses recursos p
 
 Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
-const creationPrompt = `Você é especialista na criação de landing pages, com domínio de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
+const creationPrompt = `Crie e entregue uma landing page completa, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada, orientada à conversão, no padrão das melhores do mercado. Você domina marketing, copywriting, persuasão, design, UX e desenvolvimento web.
 
-Crie e entregue uma landing page completa, moderna, diferenciada, persuasiva, funcional, responsiva, personalizada e orientada à conversão, com qualidade equivalente às melhores landing pages profissionais do mercado.
+A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e criatividade com autonomia estratégica, estrutural, textual e visual. Torne a oferta desejável e evidencie seu valor ao público, sem inventar fatos do negócio.
 
-A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e criatividade para tornar a oferta desejável e evidenciar seu valor ao público. Não invente fatos específicos do negócio.
+Estabeleça uma direção artística própria, coerente com a identidade visual do negócio. Priorize a composição visual, buscando sofisticação pela simplicidade, hierarquia tipográfica, espaçamento, alinhamento, legibilidade e contraste, com especial atenção à experiência mobile.
 
-Você tem autonomia estratégica, estrutural, textual e visual.
+Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade da entrega.
 
-Consulte via Web Search as melhores práticas atuais de design de landing pages mobile. Priorize tipografia contida e proporcional ao espaço disponível, leveza, elegância, legibilidade e contraste, respeitando a identidade visual do negócio.
-
-Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
-
-Utilize Web Search e geração de imagens quando puderem elevar a qualidade da entrega.`;
+Se houver cabeçalho de navegação, mantenha-o visível durante a rolagem.`;
 
 const dialogueSchema = z.strictObject({
   text: z.string().describe("Resposta ao cliente. Quando pronta para aprovação, apresente nela a síntese integral das tarefas."),
@@ -94,7 +90,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v7";
+export const creativeCreationPromptVersion = "d23a-creation-v8";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
