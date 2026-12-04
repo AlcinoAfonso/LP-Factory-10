@@ -2,6 +2,47 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  .brand-wordmark {
+    display: inline-flex;
+  }
+
+  .dark .brand-wordmark {
+    --brand-logo-light-display: none;
+    --brand-logo-dark-display: block;
+  }
+
+  .brand-wordmark [data-brand-variant="light"] {
+    display: var(--brand-logo-light-display, block);
+  }
+
+  .brand-wordmark [data-brand-variant="dark"] {
+    display: var(--brand-logo-dark-display, none);
+  }
+
+  @supports (mix-blend-mode: difference) and (clip-path: inset(0)) {
+    .brand-wordmark {
+      display: inline-grid;
+    }
+
+    .brand-wordmark [data-brand-variant] {
+      display: block;
+      grid-area: 1 / 1;
+    }
+
+    /* The split falls in the transparent gap between the blue symbol and the lettering. */
+    .brand-wordmark [data-brand-variant="light"] {
+      clip-path: inset(0 72% 0 0);
+    }
+
+    /* White lettering blends against the painted background of the header. */
+    .brand-wordmark [data-brand-variant="dark"] {
+      clip-path: inset(0 0 0 28%);
+      mix-blend-mode: difference;
+    }
+  }
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;

@@ -59,10 +59,10 @@ function BrandWordmark() {
     <Link
       href="/a/home"
       aria-label="Ir para início"
-      className="inline-flex min-h-11 items-center rounded-md px-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="brand-wordmark min-h-11 items-center rounded-md px-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <Image src="/images/brand/lp-factory-light.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="h-auto w-[5.75rem] dark:hidden" data-brand-variant="light" />
-      <Image src="/images/brand/lp-factory-dark.png" alt="LP Factory" width={1668} height={497} sizes="92px" className="hidden h-auto w-[5.75rem] dark:block" data-brand-variant="dark" />
+      <Image src="/images/brand/lp-factory-light.png" alt="" width={1668} height={497} sizes="92px" className="h-auto w-[5.75rem]" data-brand-variant="light" />
+      <Image src="/images/brand/lp-factory-dark.png" alt="" width={1668} height={497} sizes="92px" className="h-auto w-[5.75rem]" data-brand-variant="dark" />
     </Link>
   );
 }
