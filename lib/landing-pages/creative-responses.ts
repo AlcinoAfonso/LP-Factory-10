@@ -33,6 +33,8 @@ A partir do nicho, das tarefas e das informações e materiais pertinentes da Ba
 
 Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
 
+Utilize a escala tipográfica do OpenAI Apps SDK UI como referência de proporcionalidade, legibilidade e elegância visual, especialmente em dispositivos móveis, adaptando-a à composição e à identidade visual do negócio.
+
 Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
 
 Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
@@ -94,7 +96,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v5";
+export const creativeCreationPromptVersion = "d23a-creation-v6";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
