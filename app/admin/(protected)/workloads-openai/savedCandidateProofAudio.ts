@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isUnselectedProofFile } from "./savedCandidateProofForm";
 
 export async function resolveSavedCandidateProofFile(
   file: FormDataEntryValue | null,
 ): Promise<FormDataEntryValue | null> {
-  // Browsers can submit an unselected file input as an unnamed empty File.
-  if (file !== null && !(file instanceof File && file.name === "" && file.size === 0)) return file;
+  if (file !== null && !isUnselectedProofFile(file)) return file;
 
   const bytes = await readFile(join(
     process.cwd(), "app/admin/(protected)/workloads-openai/fixtures/e21-synthetic.mp4",

@@ -25,6 +25,7 @@ import {
   saveOpenAiConfigurationCandidateAction,
   type OpenAiOperationalActionState,
 } from "../actions";
+import { omitUnselectedProofFile } from "../savedCandidateProofForm";
 
 type ActionContext = "save" | "discard" | "proof" | "activation" | "rollback";
 type OperationalAction = (
@@ -360,7 +361,13 @@ function SimpleActionForm({
   disabledReason?: string;
   transcriptionProof?: boolean;
 }>) {
-  const [state, formAction, pending] = useActionState(action, initialState);
+  const [state, formAction, pending] = useActionState(
+    transcriptionProof ? (previous: OpenAiOperationalActionState, formData: FormData) => {
+      omitUnselectedProofFile(formData);
+      return action(previous, formData);
+    } : action,
+    initialState,
+  );
   return (
     <form action={formAction} className="space-y-2">
       <UnitFields unit={unit} />

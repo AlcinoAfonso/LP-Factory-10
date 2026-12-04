@@ -18,6 +18,7 @@ import {
 import { parseCommercialProof } from "./commercialProof";
 import { confirmOpenAiModelIdentity } from "./openAiModelIdentity";
 import { resolveSavedCandidateProofFile } from "./savedCandidateProofAudio";
+import { omitUnselectedProofFile } from "./savedCandidateProofForm";
 
 type Case = Readonly<{ name: string; run: () => void | Promise<void> }>;
 
@@ -49,6 +50,26 @@ const cases: readonly Case[] = [
       assert.equal(await resolveSavedCandidateProofFile(explicitFile), explicitFile);
       assert.equal(await resolveSavedCandidateProofFile(invalidFile), invalidFile);
       assert.equal(await resolveSavedCandidateProofFile("not-a-file"), "not-a-file");
+    },
+  },
+  {
+    name: "saved E21 proof omits the unselected browser file before multipart serialization",
+    run: () => {
+      const field = "transcriptionProofAudio";
+      const form = new FormData();
+      form.set("workload", "pending_setup_conversation");
+      form.set(field, new File([], "", { type: "application/octet-stream" }));
+      omitUnselectedProofFile(form);
+      assert.equal(form.has(field), false);
+      assert.equal(form.get("workload"), "pending_setup_conversation");
+
+      const selectedFile = new File([new Uint8Array([1])], "chosen.mp4", { type: "audio/mp4" });
+      const namedEmptyFile = new File([], "undefined", { type: "application/octet-stream" });
+      for (const explicit of [selectedFile, namedEmptyFile, "invalid-value"]) {
+        form.set(field, explicit);
+        omitUnselectedProofFile(form);
+        assert.equal(form.get(field), explicit);
+      }
     },
   },
   {
