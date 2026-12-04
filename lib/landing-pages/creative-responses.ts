@@ -33,7 +33,7 @@ A partir do nicho, das tarefas e das informações e materiais pertinentes da Ba
 
 Você tem autonomia estratégica, estrutural, textual e visual.
 
-Priorize leveza, elegância, contraste e equilíbrio visual em qualquer tela. No celular, utilize como referência a escala tipográfica do OpenAI Apps SDK UI: título principal de 32 px, títulos de seção de 24 px e texto de 16 px, adaptando-a à composição e à identidade visual do negócio.
+Consulte via Web Search as melhores práticas atuais de design de landing pages mobile. Priorize tipografia contida e proporcional ao espaço disponível, leveza, elegância, legibilidade e contraste, respeitando a identidade visual do negócio.
 
 Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
 
