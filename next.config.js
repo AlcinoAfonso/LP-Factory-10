@@ -3,6 +3,9 @@
 const nextConfig = {
   experimental: { serverActions: { bodySizeLimit: "5mb" } },
   outputFileTracingIncludes: {
+    '/admin/workloads-openai': [
+      './app/admin/(protected)/workloads-openai/fixtures/e21-synthetic.mp4',
+    ],
     '/admin/taxonomia/[taxonId]': [
       './docs/pesquisas-brutas/**/end_customer/v*.md',
     ],

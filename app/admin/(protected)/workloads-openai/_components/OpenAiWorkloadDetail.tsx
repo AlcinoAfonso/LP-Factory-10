@@ -364,7 +364,7 @@ function SimpleActionForm({
   return (
     <form action={formAction} className="space-y-2">
       <UnitFields unit={unit} />
-      {transcriptionProof ? <TranscriptionProofField id={`${unit.environment}-audio-proof`} disabled={pending || disabled} required /> : null}
+      {transcriptionProof ? <TranscriptionProofField id={`${unit.environment}-audio-proof`} disabled={pending || disabled} defaultSample /> : null}
       <button type="submit" className={`${primary ? primaryButtonClassName : secondaryButtonClassName} w-full`} disabled={pending || disabled}>
         {pending ? pendingLabel : label}
       </button>
@@ -374,12 +374,15 @@ function SimpleActionForm({
   );
 }
 
-function TranscriptionProofField({ id, disabled, required }: Readonly<{ id: string; disabled: boolean; required?: boolean }>) {
+function TranscriptionProofField({ id, disabled, defaultSample }: Readonly<{ id: string; disabled: boolean; defaultSample?: boolean }>) {
   return <FormField>
     <FormFieldLabel htmlFor={id}>Gravação sintética para a prova de transcrição</FormFieldLabel>
     <Input id={id} name="transcriptionProofAudio" type="file" accept="audio/webm,audio/mp4,.webm,.mp4"
-      aria-describedby={`${id}-hint`} disabled={disabled} required={required} />
-    <FormFieldHint id={`${id}-hint`}>Use um arquivo WebM/Opus ou MP4/AAC sem dados pessoais, com até 2 minutos e 3 MB.</FormFieldHint>
+      aria-describedby={`${id}-hint`} disabled={disabled} />
+    <FormFieldHint id={`${id}-hint`}>
+      {defaultSample ? "Sem anexo, a prova usa a amostra sintética padrão. " : null}
+      Use um arquivo WebM/Opus ou MP4/AAC sem dados pessoais, com até 2 minutos e 3 MB.
+    </FormFieldHint>
   </FormField>;
 }
 
