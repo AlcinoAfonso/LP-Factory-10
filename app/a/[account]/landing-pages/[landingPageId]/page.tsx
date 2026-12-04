@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
+import { d23aPreviewEnabled, d23aV9LandingPage } from "@/landing-pages/agents-preview-preflight";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
@@ -118,6 +120,9 @@ export default async function LandingPageDetail({ params, searchParams }: {
               </label>
               <Button variant="secondary" type="submit" className="min-h-11 border border-border">Ver versão</Button>
             </form>
+          )}
+          {d23aPreviewEnabled() && identity.id === d23aV9LandingPage && (
+            <Link href={`${listHref}/${identity.id}/prova-d23a`} className={linkClass}>Prova da Agents API</Link>
           )}
           <LandingPagePreview
             src={`${listHref}/${identity.id}/visualizacao/${version.id}`}
