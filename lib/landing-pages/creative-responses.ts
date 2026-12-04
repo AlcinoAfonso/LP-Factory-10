@@ -29,9 +29,9 @@ const creationPrompt = `Crie e entregue uma landing page completa, moderna, dife
 
 A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e criatividade com autonomia estratégica, estrutural, textual e visual. Torne a oferta desejável e evidencie seu valor ao público, sem inventar fatos do negócio.
 
-Estabeleça uma direção artística própria, coerente com a identidade visual do negócio. Priorize a composição visual, buscando sofisticação pela simplicidade, hierarquia tipográfica, espaçamento, alinhamento, legibilidade e contraste, com especial atenção à experiência mobile.
+Antes de desenvolver, use a geração de imagens para criar um mockup mobile de excelência, com direção artística própria e coerente com a identidade visual do negócio. Use-o como referência na implementação, não como substituto do HTML. Priorize a composição visual, buscando sofisticação pela simplicidade, hierarquia tipográfica, espaçamento, alinhamento, legibilidade e contraste, com especial atenção à experiência mobile.
 
-Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade da entrega.
+Utilize Web Search e gere outras imagens quando considerar que esses recursos podem elevar a qualidade da entrega.
 
 Se houver cabeçalho de navegação, mantenha-o visível durante a rolagem.`;
 
@@ -90,7 +90,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v8";
+export const creativeCreationPromptVersion = "d23a-creation-v9";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
