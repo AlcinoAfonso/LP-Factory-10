@@ -901,6 +901,68 @@ const cases = [
     },
   },
   {
+    name: "administrative read model accepts E21 audio columns alongside service tiers and preserves legacy reads",
+    run: () => {
+      const fixture = administrativeConfigurationFixture();
+      const units = fixture.units.map<Record<string, unknown>>(unit => ({
+        candidate_service_tier: null, ...unit, candidate_transcription_model: null,
+      }));
+      const revisions = fixture.revisions.map<Record<string, unknown>>(revision => ({
+        service_tier: null, ...revision, transcription_model: null,
+      }));
+      const translate = (unitRows: Record<string, unknown>[], revisionRows: Record<string, unknown>[]) =>
+        translateOpenAiAdministrativeConfigurationRows(
+          { data: unitRows, error: null },
+          { data: revisionRows, error: null },
+          { data: fixture.activations, error: null },
+        );
+
+      const legacy = translate(fixture.units, fixture.revisions);
+      const migrated = translate(units, revisions);
+      assert.ok(legacy.ok);
+      assert.ok(migrated.ok);
+      assert.deepEqual(migrated.value.map(unit => ({ ...unit, serviceTierSupported: false })), legacy.value);
+      assert.ok(migrated.value.every(unit => unit.serviceTierSupported));
+
+      const productionUnit = units.find(unit =>
+        unit.environment === "production" && unit.workload === "pending_setup_conversation");
+      const previewUnit = units.find(unit =>
+        unit.environment === "preview" && unit.workload === "pending_setup_conversation");
+      const previewRevision = revisions.find(revision => revision.id === previewUnit?.active_revision_id);
+      assert.ok(productionUnit);
+      assert.ok(previewRevision);
+      Object.assign(productionUnit, {
+        candidate_model: "gpt-6.1-terra",
+        candidate_reasoning_effort: "low",
+        candidate_service_tier: "fast",
+        candidate_saved_by: administrativeActorId,
+        candidate_saved_at: "2026-12-03T23:56:35Z",
+        candidate_transcription_model: "gpt-transcribe",
+      });
+      Object.assign(previewRevision, {
+        model: "gpt-6.1-terra",
+        reasoning_effort: "low",
+        service_tier: "fast",
+        transcription_model: "gpt-transcribe",
+      });
+      const withAudio = translate(units, revisions);
+      assert.ok(withAudio.ok);
+      const pendingSetup = withAudio.value.filter(unit => unit.workload === "pending_setup_conversation");
+      assert.equal(pendingSetup.find(unit => unit.environment === "production")?.candidate?.transcriptionModel, "gpt-transcribe");
+      assert.equal(pendingSetup.find(unit => unit.environment === "preview")?.activeRevision.transcriptionModel, "gpt-transcribe");
+
+      const unexpected = translate(units, [{ ...revisions[0], unexpected: null }, ...revisions.slice(1)]);
+      assert.equal(unexpected.ok, false);
+      assert.equal(unexpected.error.code, "ADMINISTRATIVE_CONFIGURATION_INVALID");
+      const otherWorkload = revisions.find(revision => revision.workload === "communication_base_agent");
+      assert.ok(otherWorkload);
+      Object.assign(otherWorkload, { transcription_model: "gpt-transcribe" });
+      const misplaced = translate(units, revisions);
+      assert.equal(misplaced.ok, false);
+      assert.equal(misplaced.error.code, "ADMINISTRATIVE_CONFIGURATION_INVALID");
+    },
+  },
+  {
     name: "administrative translation fails closed on read errors and invalid rows",
     run: () => {
       const readFailureFixture = administrativeConfigurationFixture();

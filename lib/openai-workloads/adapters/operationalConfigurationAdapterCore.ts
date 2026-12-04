@@ -224,8 +224,8 @@ export function translateOpenAiAdministrativeConfigurationRows(
     return administrativeFailure("READ_FAILED", "Administrative configuration read failed");
   }
 
-  const units = exactRecords(unitRead.data, unitRowKeys, "candidate_service_tier");
-  const revisions = exactRecords(revisionRead.data, revisionRowKeys, "service_tier");
+  const units = exactRecords(unitRead.data, unitRowKeys, ["candidate_service_tier", "candidate_transcription_model"]);
+  const revisions = exactRecords(revisionRead.data, revisionRowKeys, ["service_tier", "transcription_model"]);
   const activations = exactRecords(activationRead.data, activationRowKeys);
   if (!units || !revisions || !activations) {
     return invalidAdministrativeConfiguration();
@@ -601,7 +601,7 @@ function publicActivation(activation: ParsedActivation): OpenAiAdministrativeAct
 function exactRecords(
   value: unknown,
   expectedKeys: readonly string[],
-  optionalKey?: string,
+  optionalKeys: readonly string[] = [],
 ): Record<string, unknown>[] | null {
   if (!Array.isArray(value)) return null;
   const records: Record<string, unknown>[] = [];
@@ -609,7 +609,7 @@ function exactRecords(
     if (!isRecord(candidate)) return null;
     const keys = Object.keys(candidate);
     if (
-      keys.length !== expectedKeys.length + (optionalKey && Object.hasOwn(candidate, optionalKey) ? 1 : 0) ||
+      keys.length !== expectedKeys.length + optionalKeys.filter((key) => Object.hasOwn(candidate, key)).length ||
       !expectedKeys.every((key) => Object.hasOwn(candidate, key))
     ) {
       return null;
