@@ -35,10 +35,10 @@ test("preserves the approved prompt texts and supplies only the authorized conte
   const dialogue = creativeDialogueRequest(niche, history);
   const hash = (value: unknown) => createHash("sha256").update(String(value), "utf8").digest("hex");
   assert.equal(hash(dialogue.request.instructions), "6fe4e630fe3720ad58f3b3ed457d9f6152cf7ababf6a506c11e1a0957c82c387");
-  assert.equal(hash(creation.request.instructions), "dbf92b1852441ed265352392611617c31a41f5e394145ed278226db91c928fd9");
+  assert.equal(hash(creation.request.instructions), "fa3eafabf98a88006a884a0ca5c30f0bd9f30d733b5f92a6ee48e127e225bbac");
   assert.equal(hash(legacy.request.instructions), "41838fc05172f42606e5edb6e13fdbb84798daa88ec3b911703953c9b6026369");
   assert.equal(dialogue.promptVersion, "d23a-dialogue-v1");
-  assert.equal(creation.promptVersion, "d23a-creation-v8");
+  assert.equal(creation.promptVersion, "d23a-creation-v9");
   assert.deepEqual(dialogue.request.input, [
     { role: "user", content: JSON.stringify({ nicho: niche }) },
     { role: "user", content: tasks },
