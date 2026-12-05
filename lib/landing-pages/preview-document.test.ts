@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { manualEditTextLimit, readManualEditFrameEvent } from "./manual-edit-protocol";
+import { installManualEdit } from "./manual-edit-frame";
+import {
+  manualEditTextLimit, readManualEditFrameEvent,
+  type ManualEditCommand, type ManualEditFrameEvent,
+} from "./manual-edit-protocol";
 import { preparePreviewText, validatePreviewReferences } from "./preview-document";
 import { renderPreviewFrame } from "./preview-frame";
 import { previewFrameConnect, type PreviewRequest, type PreviewTemplate } from "./preview-protocol";
@@ -145,7 +149,57 @@ test("exposes only bounded local editing events to the Dashboard", () => {
   assert.deepEqual(readManualEditFrameEvent(selection), selection);
   assert.equal(readManualEditFrameEvent({ ...selection, text: "a".repeat(manualEditTextLimit + 1) }), null);
   assert.equal(readManualEditFrameEvent({ ...selection, id: -1 }), null);
+  assert.equal(readManualEditFrameEvent({ type: "unavailable" }), null);
+  assert.deepEqual(readManualEditFrameEvent({ type: "unavailable", id: 1 }), { type: "unavailable", id: 1 });
   assert.equal(readManualEditFrameEvent({ type: "file", request: { kind: "entry" } }), null);
+});
+
+test("retires an edited target when the page replaces its text and selects it with the new original", () => {
+  const parentElement = {
+    closest: () => null,
+    scrollIntoView() {},
+    style: { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} },
+  };
+  const node = { data: "Original", isConnected: true, parentElement };
+  const events: ManualEditFrameEvent[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      assert.ok(event);
+      events.push(event);
+    },
+  };
+  let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port,
+    addEventListener() {},
+    document: {
+      body: { contains: () => true },
+      createTreeWalker: () => ({ nextNode: () => node }),
+    },
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class {
+      constructor(callback: () => void) { onMutation = callback; }
+      observe() {}
+    },
+  });
+
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  port.onmessage({ data: { type: "text", id: 1, text: "Rascunho" } });
+  assert.equal(node.data, "Rascunho");
+  node.data = "Texto atualizado pela página";
+  onMutation();
+  port.onmessage({ data: { type: "text", id: 1, text: "Edição obsoleta" } });
+  assert.equal(node.data, "Texto atualizado pela página");
+  port.onmessage({ data: { type: "select", direction: "next" } });
+
+  assert.deepEqual(events, [
+    { type: "ready" },
+    { type: "selection", id: 1, text: "Original", heading: false },
+    { type: "unavailable", id: 1 },
+    { type: "selection", id: 2, text: "Texto atualizado pela página", heading: false },
+  ]);
 });
 
 test("expands a shared stylesheet once even when every ancestor imports it twice", async () => {

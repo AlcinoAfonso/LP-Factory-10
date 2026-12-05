@@ -10,6 +10,7 @@ export const installManualEdit = String.raw`
     const ids = new WeakMap();
     const targets = new Map();
     const edited = new Set();
+    let nextTargetId = 0;
     let selected = null;
     let clearOutline = () => {};
 
@@ -24,10 +25,16 @@ export const installManualEdit = String.raw`
 
     function select(node, scroll) {
       let id = ids.get(node);
+      if (id && !valid(targets.get(id))) {
+        invalidate(id);
+        id = undefined;
+      }
       if (!id) {
-        id = targets.size + 1;
+        const text = node.data.trim();
+        if (!text || text.length > limit) return;
+        id = ++nextTargetId;
         ids.set(node, id);
-        targets.set(id, { node, original: node.data, text: node.data.trim(), expected: node.data });
+        targets.set(id, { node, original: node.data, text, expected: node.data });
       }
       selected = node;
       const element = node.parentElement;
@@ -102,12 +109,21 @@ export const installManualEdit = String.raw`
       return target.node.isConnected && target.node.data === target.expected;
     }
 
-    const observer = new MutationObserver(() => {
-      for (const target of edited) {
-        if (valid(target)) continue;
-        edited.delete(target);
-        post({ type: "unavailable" });
+    function invalidate(id) {
+      const { node } = targets.get(id);
+      targets.delete(id);
+      edited.delete(id);
+      ids.delete(node);
+      if (selected === node) {
+        selected = null;
+        clearOutline();
+        clearOutline = () => {};
       }
+      post({ type: "unavailable", id });
+    }
+
+    const observer = new MutationObserver(() => {
+      for (const id of edited) if (!valid(targets.get(id))) invalidate(id);
     });
     observer.observe(document, { subtree: true, childList: true, characterData: true });
 
@@ -115,17 +131,19 @@ export const installManualEdit = String.raw`
       if (data?.type === "select" && (data.direction === "next" || data.direction === "previous")) {
         selectByOrder(data.direction);
       } else if (data?.type === "text" && Number.isSafeInteger(data.id) && typeof data.text === "string" && data.text.length <= limit) {
-        const target = targets.get(data.id);
-        if (!target || !valid(target) || target.node.parentElement?.closest(excluded)) {
-          post({ type: "unavailable" });
+        const id = data.id;
+        const target = targets.get(id);
+        if (!target) return;
+        if (!valid(target) || target.node.parentElement?.closest(excluded)) {
+          invalidate(id);
           return;
         }
         const before = target.original.match(/^\s*/)[0];
         const after = target.original.match(/\s*$/)[0];
         target.expected = data.text === target.text ? target.original : before + data.text + after;
         target.node.data = target.expected;
-        if (target.expected === target.original) edited.delete(target);
-        else edited.add(target);
+        if (target.expected === target.original) edited.delete(id);
+        else edited.add(id);
       }
     };
     return () => post({ type: "ready" });

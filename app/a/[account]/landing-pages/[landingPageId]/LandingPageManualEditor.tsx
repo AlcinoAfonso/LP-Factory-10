@@ -16,6 +16,7 @@ import { useDefinitionDialogHistory } from "../_components/use-definition-dialog
 
 type Mode = "desktop" | "mobile";
 type FrameState = "loading" | "ready" | "failed";
+type EditSelection = ManualEditSelection & { unavailable?: boolean };
 
 export function LandingPageManualEditor({ src, version, mode }: { src: string; version: number; mode: Mode }) {
   const [editTarget, setEditTarget] = useState<{ src: string; version: number } | null>(null);
@@ -23,9 +24,10 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   const [viewport, setViewport] = useState(mode);
   const [frameState, setFrameState] = useState<FrameState>("loading");
   const [attempt, setAttempt] = useState(0);
-  const [selection, setSelection] = useState<ManualEditSelection | null>(null);
+  const [selection, setSelection] = useState<EditSelection | null>(null);
   const [value, setValue] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [hasUnappliedEdits, setHasUnappliedEdits] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const edits = useRef(new Map<number, string>());
   const trigger = useRef<HTMLButtonElement>(null);
@@ -102,7 +104,8 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         if (discard.current?.open) discard.current.close();
         else requestClose();
       } else if (ready && event.type === "unavailable") {
-        setMessage("Este trecho mudou na visualização. Selecione outro texto para continuar.");
+        setSelection((current) => current?.id === event.id ? { ...current, unavailable: true } : current);
+        if (edits.current.has(event.id)) setHasUnappliedEdits(true);
       } else if (ready && event.type === "empty") {
         setMessage("Nenhum texto selecionável está visível.");
       }
@@ -118,7 +121,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   }
 
   function editText(text: string) {
-    if (!selection) return;
+    if (!selection || selection.unavailable) return;
     setValue(text);
     setMessage(null);
     if (text === selection.text) edits.current.delete(selection.id);
@@ -150,6 +153,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
           edits.current.clear();
           setEditTarget(null);
           setDirty(false);
+          setHasUnappliedEdits(false);
           setSelection(null);
           setValue("");
           setMessage(null);
@@ -197,7 +201,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
               </div>
               <div className="relative max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto px-3 py-2 ring-1 ring-border sm:px-4 xl:max-h-none xl:w-72">
                 <p role="status" className="text-sm text-muted-foreground">
-                  {dirty ? "Alterações nesta sessão." : "As alterações ficam nesta sessão."}
+                  {dirty ? "Rascunho nesta sessão." : "As alterações ficam nesta sessão."}
                 </p>
                 {frameState === "ready" && (
                   <div className="flex flex-wrap gap-1">
@@ -213,12 +217,20 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                       {selection.heading ? "Trecho do título" : "Trecho do texto"}
                     </FormFieldLabel>
                     <Textarea id="landing-page-edit-text" rows={3} maxLength={manualEditTextLimit}
-                      value={value} readOnly={frameState !== "ready"} onChange={(event) => editText(event.target.value)} />
+                      value={value} readOnly={frameState !== "ready" || selection.unavailable}
+                      onChange={(event) => editText(event.target.value)} />
                   </div>
                 ) : frameState === "ready" && (
                   <p className="text-sm text-muted-foreground">Selecione um trecho da página para editar.</p>
                 )}
                 {message && <FeedbackMessage tone="warning">{message}</FeedbackMessage>}
+                {(hasUnappliedEdits || selection?.unavailable) && (
+                  <FeedbackMessage tone="warning">
+                    {hasUnappliedEdits
+                      ? "A página mudou e parte do rascunho ficou fora da prévia."
+                      : "Este trecho mudou na visualização. Selecione o texto novamente para continuar."}
+                  </FeedbackMessage>
+                )}
               </div>
             </div>
           </div>
