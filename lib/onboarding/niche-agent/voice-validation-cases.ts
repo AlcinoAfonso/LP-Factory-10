@@ -263,6 +263,118 @@ test("valida a conta, estado e áudio antes da admissão; descarta a resposta se
   assert.equal(requests, 1);
 });
 
+test("a Action da Base compartilha uma leitura por guarda e respeita recusas antes e depois do provedor", async () => {
+  const allowed = { account: { id: account, status: "active" }, member: { role: "editor", status: "active", userId: actor } };
+  const revoked = { ...allowed, member: { ...allowed.member, status: "revoked" } };
+  const viewer = { ...allowed, member: { ...allowed.member, role: "viewer" } };
+  const inactiveAccount = { ...allowed, account: { ...allowed.account, status: "inactive" } };
+  const missingActor = { ...allowed, member: { ...allowed.member, userId: "" } };
+  const guard = ["access", "entitlement", "niche", "products", "dialogue"];
+  const events: string[] = [];
+  let snapshots: (typeof allowed | null | "failed")[] = [];
+  let eligible = true;
+  let hasProduct = false;
+  let finance = recorderFixture();
+  const loader = nodeModule as unknown as { _load: (request: string, parent: unknown, main: boolean) => unknown };
+  const original = loader._load;
+  loader._load = function(name, parent, main) {
+    if (name === "server-only" || name === "next/cache") return {};
+    if (name === "@/lib/access/getAccessContext") return {
+      getAccessContext: async (args: unknown) => {
+        events.push("access");
+        assert.deepEqual(args, { params: { account: "fixture" }, throwOnReadError: true });
+        assert.ok(snapshots.length, "a guarda não deve repetir a leitura");
+        const context = snapshots.shift();
+        if (context === "failed") throw new Error("leitura recusada");
+        return context;
+      },
+    };
+    if (name === "../commercial-entitlements") return {
+      readCommercialEntitlementSignal: async (args: unknown) => {
+        events.push("entitlement"); assert.deepEqual(args, { accountId: account });
+        return { ok: true, signal: { isCommerciallyEligible: eligible } };
+      },
+    };
+    if (name.includes("accountOfficialNicheAdapter")) return {
+      readAccountOfficialNiche: async () => { events.push("niche"); return { ok: true, niche: { name: "QA" } }; },
+    };
+    if (name.includes("accountTaxonomyAdapter")) return {
+      readAccountNicheProductGuard: async () => { events.push("products"); return hasProduct; },
+    };
+    if (name.includes("accountNicheDialogueAdapter")) return {
+      isAccountNicheDialogueAvailableForVoice: async (args: { accountId: string; userId: string; dialogueId: string; version: number }) => {
+        events.push("dialogue");
+        assert.equal(args.accountId, account); assert.equal(args.userId, actor); assert.equal(args.dialogueId, dialogueId);
+        return args.version === 3;
+      },
+    };
+    if (name.endsWith("niche-agent/voice")) return {
+      ...voice,
+      transcribeNicheVoice: (...[upload, authorize, options]: Parameters<typeof voice.transcribeNicheVoice>) =>
+        voice.transcribeNicheVoice(upload, authorize, {
+          ...options,
+          validateAudio: async (file) => { events.push("audio"); return { file, name: "audio.webm" }; },
+          readConfiguration: async () => { events.push("e21"); return input.configuration; },
+          request: (value) => requestOpenAiTranscription({ ...value, apiKey: "stub" }, {
+            recorder: finance.recorder,
+            fetch: async () => {
+              events.push("provider");
+              return Response.json({ text: "Rascunho de QA", usage: { type: "duration", seconds: 2 } });
+            },
+          }),
+        }),
+    };
+    return original.call(this, name, parent, main);
+  };
+  const { transcribeBaseNicheAction } = await import("../../../app/a/[account]/niche-resolution-actions")
+    .finally(() => { loader._load = original; });
+  const previousGate = process.env.E25_1_COMMUNICATION_BASE_ENABLED;
+  async function run(options: {
+    contexts: typeof snapshots; expected: readonly string[]; result: Awaited<ReturnType<typeof transcribeBaseNicheAction>>;
+    gate?: boolean; eligible?: boolean; product?: boolean; version?: string;
+  }) {
+    events.length = 0;
+    snapshots = [...options.contexts];
+    eligible = options.eligible ?? true;
+    hasProduct = options.product ?? false;
+    finance = recorderFixture();
+    process.env.E25_1_COMMUNICATION_BASE_ENABLED = String(options.gate ?? true);
+    const form = new FormData();
+    form.set("account", "fixture");
+    form.set("captureId", crypto.randomUUID());
+    form.set("dialogueId", dialogueId);
+    form.set("version", options.version ?? "3");
+    form.set("audio", input.audio.file, input.audio.name);
+    assert.deepEqual(await transcribeBaseNicheAction(form), options.result);
+    assert.deepEqual(events, options.expected);
+    assert.equal(snapshots.length, 0);
+    const charged = Number(options.expected.includes("provider"));
+    assert.equal(finance.executions.length, charged);
+    assert.equal(finance.terminals.length, charged);
+  }
+  try {
+    await run({ contexts: [], expected: [], gate: false, result: voice.nicheVoiceDenied });
+    for (const context of [viewer, revoked, inactiveAccount, null, "failed"] as const) {
+      await run({ contexts: [context], expected: ["access"], result: voice.nicheVoiceDenied });
+    }
+    await run({ contexts: [missingActor], expected: ["access", "entitlement"], result: voice.nicheVoiceDenied });
+    await run({ contexts: [allowed], expected: ["access", "entitlement"], eligible: false, result: voice.nicheVoiceDenied });
+    await run({ contexts: [allowed], expected: guard, product: true, version: "2", result: voice.nicheVoiceDenied });
+    await run({ contexts: [allowed], expected: guard, version: "2", result: voice.nicheVoiceStale });
+    await run({ contexts: [allowed, revoked], expected: [...guard, "audio", "access"], result: voice.nicheVoiceStale });
+    const providerPath = [...guard, "audio", ...guard, "e21", "provider"];
+    await run({ contexts: [allowed, allowed, revoked], expected: [...providerPath, "access"], result: voice.nicheVoiceStale });
+    for (const role of ["owner", "admin", "editor"]) {
+      const context = { ...allowed, member: { ...allowed.member, role } };
+      await run({ contexts: [context, context, context], expected: [...providerPath, ...guard],
+        result: { ok: true, text: "Rascunho de QA" } });
+    }
+  } finally {
+    if (previousGate === undefined) delete process.env.E25_1_COMMUNICATION_BASE_ENABLED;
+    else process.env.E25_1_COMMUNICATION_BASE_ENABLED = previousGate;
+  }
+});
+
 const mediaDir = process.env.D15E_QA_MEDIA_DIR;
 test("reconhece Opus e AAC produzidos pelo MediaRecorder sem duração útil no cabeçalho", { skip: !mediaDir }, async () => {
   for (const browser of ["chrome", "edge"]) {

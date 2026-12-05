@@ -14,12 +14,17 @@ export type { CommunicationBaseAccess };
 export async function requireCommunicationBaseAccess(
   rawAccountSubdomain: string,
   requireEdit = false,
+  observeAccess?: (context: Awaited<ReturnType<typeof getAccessContext>>) => void,
 ): Promise<CommunicationBaseResult<CommunicationBaseAccess>> {
   return resolveCommunicationBaseAccess(rawAccountSubdomain, requireEdit, {
     enabled: isCommunicationBaseEnabled(),
-    loadAccess: (accountSubdomain) => getAccessContext({
-      params: { account: accountSubdomain }, throwOnReadError: true,
-    }),
+    loadAccess: (accountSubdomain) => {
+      const lookup = getAccessContext({ params: { account: accountSubdomain }, throwOnReadError: true });
+      return observeAccess ? lookup.then((context) => {
+        observeAccess(context);
+        return context;
+      }) : lookup;
+    },
     readEntitlement: (accountId) => readCommercialEntitlementSignal({ accountId }),
   });
 }
