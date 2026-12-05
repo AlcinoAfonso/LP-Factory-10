@@ -59,7 +59,7 @@ export function AccountNicheConversation({ account, state, home, voiceEnabled }:
         label="Sua mensagem" branded={!home} submit={home ? converseHomeNicheAction : converseBaseNicheAction}
         voiceAction={!home && voiceEnabled ? transcribeBaseNicheAction : undefined}
         voiceControl={!home && voiceEnabled ? voiceControl : undefined} />
-      {state.blocked ? <p className="text-sm text-muted-foreground">{blockedMessage}</p> : dialogue?.ended ? (
+      {state.blocked ? <p className="text-sm text-muted-foreground">{blockedMessage}</p> : home && dialogue?.ended ? (
         <Button variant="secondary" className="min-h-11" type="button" onClick={() => {
           setFocus(true);
           setHiddenDialogue(dialogue.id);

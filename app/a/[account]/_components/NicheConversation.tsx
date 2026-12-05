@@ -237,7 +237,7 @@ export function NicheConversation({
                     {Math.floor(voice.elapsed / 60)}:{String(voice.elapsed % 60).padStart(2, "0")}
                   </span> : null}
                 </div>
-                <div className="flex shrink-0 items-center">
+                <div className="flex shrink-0 items-center gap-2">
                   {recording ? <Button type="button" variant="secondary" className={cn(actionClass, secondaryActionClass)} aria-label="Cancelar gravação"
                     onClick={cancelRecording}>
                     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
