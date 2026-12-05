@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Select } from "@/components/ui/select";
 import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
+import { LandingPageManualEditor } from "./LandingPageManualEditor";
 
 type PreviewMode = "desktop" | "mobile";
 const narrowViewport = "(max-width: 767px)";
@@ -15,7 +16,7 @@ function subscribeToViewport(callback: () => void) {
   return () => query.removeEventListener("change", callback);
 }
 
-export function LandingPagePreview({ src, title }: { src: string; title: string }) {
+export function LandingPagePreview({ src, title, editableVersion }: { src: string; title: string; editableVersion?: number }) {
   const viewportMode = useSyncExternalStore<PreviewMode | null>(
     subscribeToViewport,
     () => window.matchMedia(narrowViewport).matches ? "mobile" : "desktop",
@@ -58,6 +59,9 @@ export function LandingPagePreview({ src, title }: { src: string; title: string 
             }}>
             Visualizar
           </Button>
+          {editableVersion !== undefined && (
+            <LandingPageManualEditor src={src} version={editableVersion} mode={mode} />
+          )}
         </div>
       </div>
       <PrivatePreviewFrame src={src} title={title} mode={viewportMode ? mode : null} />

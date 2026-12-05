@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
+import { manualLandingPageEditEnabled } from "../../../../../lib/landing-pages/manual-edit-environment";
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
 import { readCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
 import { creativeRecoveryAt, creativeRequestsEnabled } from "../../../../../lib/landing-pages/creative-runtime";
@@ -62,7 +63,7 @@ export default async function LandingPageDetail({ params, searchParams }: {
   const result = await readAuthorized(readLandingPageManagementDetail(account, landingPageId, query.versao));
   if (!result) notFound();
 
-  const { identity, version, versions, creationBrief, canRename, canStartBrief } = result;
+  const { identity, version, versions, creationBrief, canEditVersion, canRename, canStartBrief } = result;
   const conversation = await readAuthorized(readCreativeDialogue(account, identity.id));
   const environment = resolveOpenAiWorkloadEnvironment();
   const listHref = `/a/${encodeURIComponent(account)}/landing-pages`;
@@ -122,6 +123,7 @@ export default async function LandingPageDetail({ params, searchParams }: {
           <LandingPagePreview
             src={`${listHref}/${identity.id}/visualizacao/${version.id}`}
             title={`Visualização de ${identity.name ?? "LP sem nome"}, versão ${version.version_number}`}
+            editableVersion={canEditVersion && manualLandingPageEditEnabled() ? version.version_number : undefined}
           />
           <details className="rounded-md border border-border">
             <summary className="min-h-11 cursor-pointer px-3 py-2.5 font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4">
