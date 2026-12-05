@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, useState, useTransition, type FormEvent, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useTransition, type FormEvent, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FeedbackMessage } from "@/components/ui/feedback-message";
@@ -111,10 +111,24 @@ export function NicheConversation({
     onText: text => setDraft(current => current ? current + "\n" + text : text),
   });
   useImperativeHandle(voiceControl, () => ({ cancel: voice.cancel, hasAudio: voice.hasAudio }));
+  const recording = voice.phase === "recording";
   const voiceBusy = voice.phase !== "idle";
-  const voiceStatus = voice.phase === "permission" ? "Aguardando acesso ao microfone…"
-    : voice.phase === "recording" ? "Gravando"
-    : voice.phase === "transcribing" ? "Transcrevendo…" : voice.notice?.error ? null : voice.notice?.text;
+  const voiceStatus = voice.phase === "permission" ? "Aguardando microfone…"
+    : recording ? "Gravando" : voice.phase === "transcribing" ? "Transcrevendo…" : null;
+  const voiceLabel = recording ? "Parar gravação e transcrever" : voiceBusy ? "Cancelar gravação" : "Gravar áudio";
+  const sendable = Boolean(draft.trim() || whatsAppComplete);
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!branded || !composing || !field || CSS.supports("field-sizing", "content")) return;
+    function resize() {
+      if (!field) return;
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight}px`;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [branded, composing, draft]);
   useEffect(() => {
     if (composing && restoreFocus.current) {
       input.current?.focus();
@@ -159,6 +173,15 @@ export function NicheConversation({
   const userBubble = cn("ml-auto max-w-[92%] rounded-xl px-4 py-3 sm:max-w-[85%]",
     branded ? "w-fit rounded-br-sm bg-accent" : "bg-muted");
   const authorClass = "mb-1 text-xs font-semibold text-muted-foreground";
+  const actionClass = "size-11 shrink-0 !rounded-full !p-0";
+  const secondaryActionClass = "!text-foreground hover:!bg-accent";
+  const primaryActionClass = "!bg-brand-700 !text-white hover:!bg-brand-700/90";
+  const messageField = <>
+    <FormFieldLabel htmlFor="niche-message" className={branded ? "sr-only" : undefined}>{label}</FormFieldLabel>
+    <Textarea ref={input} id="niche-message" value={draft} onChange={event => setDraft(event.target.value)}
+      maxLength={4000} rows={branded ? 2 : 3} readOnly={pending} placeholder={branded ? "Escreva sua mensagem…" : undefined}
+      className={branded ? "max-h-[min(9rem,26dvh)] !min-h-14 resize-none overflow-y-auto !rounded-none !border-0 !bg-transparent !px-2 !pt-2 !pb-0 !text-base leading-6 focus-visible:!ring-0 focus-visible:!ring-offset-0 [field-sizing:content]" : undefined} />
+  </>;
 
   return (
     <div className={branded ? "space-y-3" : "space-y-4"}>
@@ -196,37 +219,50 @@ export function NicheConversation({
             A conversa tem uma mensagem aguardando resposta.
           </p> : null}
           {pending ? <p role="status" className="text-sm text-muted-foreground">Preparando a resposta…</p> : null}
-          {!pendingMessage ? <FormField>
-            <FormFieldLabel htmlFor="niche-message">{label}</FormFieldLabel>
-            <Textarea ref={input} id="niche-message" value={draft} onChange={event => setDraft(event.target.value)}
-              maxLength={4000} rows={3} readOnly={pending} className={branded ? nicheConversationFieldClass : undefined} />
-            {voiceAction ? <>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <Button ref={voiceButton} type="button" variant="secondary"
-                  className="min-h-11 px-2 !text-foreground hover:!bg-accent" disabled={pending}
-                  onClick={voice.phase === "idle" ? voice.start : voice.phase === "recording" ? voice.stop : voice.cancel}>
-                  {voice.phase === "idle" ? <>
-                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                      stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                      <rect x="9" y="2" width="6" height="13" rx="3" />
-                      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6" />
+          {composing ? branded ? <>
+            <div className={cn("rounded-2xl border bg-background p-1.5 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring",
+              nicheConversationFieldClass)}>
+              {messageField}
+              {voiceAction || sendable ? <div className="flex min-h-11 items-center justify-between gap-1">
+                <div className="min-w-0 px-2 text-xs text-muted-foreground sm:text-sm">
+                  <span role="status" aria-atomic="true" className={voiceStatus ? undefined : "sr-only"}>
+                    {voiceStatus ?? (!voice.notice?.error && voice.notice?.text ? "Transcrição no rascunho." : null)}
+                  </span>
+                  {recording ? <span aria-hidden="true" className="ml-1 whitespace-nowrap tabular-nums">
+                    {Math.floor(voice.elapsed / 60)}:{String(voice.elapsed % 60).padStart(2, "0")}
+                  </span> : null}
+                </div>
+                <div className="flex shrink-0 items-center">
+                  {recording ? <Button type="button" variant="secondary" className={cn(actionClass, secondaryActionClass)} aria-label="Cancelar gravação"
+                    onClick={() => { voice.cancel(); voiceButton.current?.focus(); }}>
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      <path d="m6 6 12 12M18 6 6 18" />
                     </svg>
-                    Gravar áudio
-                  </> : voice.phase === "recording" ? "Parar e transcrever" : "Cancelar"}
-                </Button>
-                {voice.phase === "recording" ? (
-                  <Button type="button" variant="secondary" className="min-h-11 px-2 !text-foreground hover:!bg-accent"
-                    onClick={() => { voiceButton.current?.focus(); voice.cancel(); }}>Cancelar</Button>
-                ) : null}
-                <span role="status" className="text-sm text-muted-foreground">{voiceStatus}</span>
-                {voice.phase === "recording" ? <span aria-hidden="true" className="text-sm tabular-nums text-muted-foreground">
-                  {String(Math.floor(voice.elapsed / 60)).padStart(2, "0")}:{String(voice.elapsed % 60).padStart(2, "0")}
-                </span> : null}
-              </div>
-              {voice.notice?.error ? <FeedbackMessage tone="error">{voice.notice.text}</FeedbackMessage> : null}
-              {draft.length > 4000 ? <FormFieldHint>Reduza a mensagem para até 4.000 caracteres antes de enviar.</FormFieldHint> : null}
-            </> : null}
-          </FormField> : null}
+                  </Button> : null}
+                  {voiceAction ? <Button ref={voiceButton} type="button" variant="secondary"
+                    className={cn(actionClass, recording ? primaryActionClass : secondaryActionClass)}
+                    aria-label={voiceLabel} disabled={pending}
+                    onClick={recording ? voice.stop : voiceBusy ? voice.cancel : voice.start}>
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      {recording ? <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+                        : voiceBusy ? <path d="m6 6 12 12M18 6 6 18" /> : <>
+                          <rect x="9" y="2" width="6" height="13" rx="3" />
+                          <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6" />
+                        </>}
+                    </svg>
+                  </Button> : null}
+                  {sendable ? <Button type="submit" aria-label="Enviar mensagem" disabled={pending || voiceBusy}
+                    className={cn(actionClass, primaryActionClass)}>
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 19V5m-6 6 6-6 6 6" />
+                    </svg>
+                  </Button> : null}
+                </div>
+              </div> : null}
+            </div>
+            {voice.notice?.error ? <FeedbackMessage tone="error" className="!text-foreground">{voice.notice.text}</FeedbackMessage> : null}
+            {draft.length > 4000 ? <FormFieldHint>Reduza a mensagem para até 4.000 caracteres antes de enviar.</FormFieldHint> : null}
+          </> : <FormField>{messageField}</FormField> : null}
           {showWhatsApp && !pendingMessage ? <FormField>
             <FormFieldLabel htmlFor="niche-whatsapp">WhatsApp para contato com a LP Factory (opcional)</FormFieldLabel>
             <Input ref={contactInput} id="niche-whatsapp" type="tel" inputMode="numeric" autoComplete="tel"
@@ -238,11 +274,11 @@ export function NicheConversation({
               Número incompleto. A conversa pode continuar sem ele.
             </FormFieldHint> : null}
           </FormField> : null}
-          <Button ref={retryButton} className={cn("min-h-11",
+          {(!branded || pendingMessage) ? <Button ref={retryButton} className={cn("min-h-11",
             branded && "w-full !bg-brand-700 !text-white hover:!bg-brand-700/90")}
-            type="submit" disabled={pending || voiceBusy || (!pendingMessage && !draft.trim() && !whatsAppComplete)}>
+            type="submit" disabled={pending || voiceBusy || (!pendingMessage && !sendable)}>
             {pendingMessage ? "Tentar novamente" : "Enviar mensagem"}
-          </Button>
+          </Button> : null}
           {whatsappMode === "correction" && !showWhatsApp && !pendingMessage ? (
             <Button variant="secondary" className={cn("min-h-11", branded ? "!text-foreground hover:!bg-accent" : "ml-2")}
               disabled={pending} onClick={() => setCorrectingWhatsApp(true)}>
