@@ -30,12 +30,15 @@ export type NicheResolutionActionState = {
 
 const GENERIC_ERROR = "Não foi possível registrar sua resposta agora. Tente novamente.";
 
-async function nicheEditorContext(account: string) {
-  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(account) || account === "home") return null;
-  const ctx = await getAccessContext({ params: { account }, throwOnReadError: true });
+function nicheEditorFromAccess(ctx: Awaited<ReturnType<typeof getAccessContext>>) {
   const member = ctx?.member as MemberInfo | null | undefined;
   return ctx && !ctx.blocked && ctx.account?.status === "active" && member?.status === "active" && member.userId
     ? { ...ctx, member } : null;
+}
+
+async function nicheEditorContext(account: string) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(account) || account === "home") return null;
+  return nicheEditorFromAccess(await getAccessContext({ params: { account }, throwOnReadError: true }));
 }
 
 async function loadAccountNicheConversation(account: string, home: boolean) {
@@ -80,13 +83,14 @@ export async function transcribeBaseNicheAction(form: FormData) {
   try {
     return await transcribeNicheVoice(input, async () => {
       const pass = ++authorizationPass;
+      let loadedAccess: Awaited<ReturnType<typeof getAccessContext>> = null;
       mark?.(`guard_${pass}_base_start`);
-      const access = await requireCommunicationBaseAccess(input.account, true);
+      const access = await requireCommunicationBaseAccess(input.account, true, (context) => { loadedAccess = context; });
       mark?.(`guard_${pass}_base_end`);
       if (!access.ok) return nicheVoiceDenied;
       const accountId = access.value.accountId;
       mark?.(`guard_${pass}_editor_start`);
-      const ctx = await nicheEditorContext(input.account);
+      const ctx = nicheEditorFromAccess(loadedAccess);
       mark?.(`guard_${pass}_editor_end`);
       if (ctx?.account?.id !== accountId || !["owner", "admin", "editor"].includes(ctx.member.role)) return nicheVoiceDenied;
       const userId = ctx.member.userId;
