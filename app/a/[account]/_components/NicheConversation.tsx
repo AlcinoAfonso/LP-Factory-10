@@ -136,6 +136,11 @@ export function NicheConversation({
     }
   }, [composing]);
 
+  function cancelRecording() {
+    voice.cancel();
+    voiceButton.current?.focus();
+  }
+
   function send(event: FormEvent) {
     event.preventDefault();
     if (pending || ended || voice.isBusy() || (!pendingMessage && !draft.trim() && !whatsAppComplete)) return;
@@ -234,7 +239,7 @@ export function NicheConversation({
                 </div>
                 <div className="flex shrink-0 items-center">
                   {recording ? <Button type="button" variant="secondary" className={cn(actionClass, secondaryActionClass)} aria-label="Cancelar gravação"
-                    onClick={() => { voice.cancel(); voiceButton.current?.focus(); }}>
+                    onClick={cancelRecording}>
                     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                       <path d="m6 6 12 12M18 6 6 18" />
                     </svg>
@@ -242,7 +247,7 @@ export function NicheConversation({
                   {voiceAction ? <Button ref={voiceButton} type="button" variant="secondary"
                     className={cn(actionClass, recording ? primaryActionClass : secondaryActionClass)}
                     aria-label={voiceLabel} disabled={pending}
-                    onClick={recording ? voice.stop : voiceBusy ? voice.cancel : voice.start}>
+                    onClick={recording ? voice.stop : voiceBusy ? cancelRecording : voice.start}>
                     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                       {recording ? <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
                         : voiceBusy ? <path d="m6 6 12 12M18 6 6 18" /> : <>
