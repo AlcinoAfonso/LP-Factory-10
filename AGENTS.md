@@ -8,6 +8,8 @@ Não completar lacunas críticas por suposição; se faltar informação necess�
 
 Antes de executar briefing recebido por chat, confirmar se ele pertence ao caso, fase, branch e arquivos-alvo atuais. Diante de divergência ou dúvida, parar e reportar a incompatibilidade; não adaptar briefing de outro caso por inferência.
 
+Quando for necessária interação com sites ou contas por navegador, priorizar o Browser Use (navegador integrado do Codex App), quando disponível. Usar Computer Use somente quando a interação necessária não puder ser atendida pelo navegador integrado.
+
 Fluxos auxiliares de GitHub devem respeitar estas regras. Em caso de divergência, seguir este documento e informar a incompatibilidade.
 
 ## Branch, worktree e publicação
