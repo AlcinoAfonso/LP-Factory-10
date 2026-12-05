@@ -1,0 +1,243 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { FeedbackMessage } from "@/components/ui/feedback-message";
+import { FormFieldLabel } from "@/components/ui/form-field";
+import { LoadingState } from "@/components/ui/loading-state";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  manualEditQuery, manualEditTextLimit, readManualEditFrameEvent,
+  type ManualEditCommand, type ManualEditSelection,
+} from "../../../../../lib/landing-pages/manual-edit-protocol";
+import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
+import { useDefinitionDialogHistory } from "../_components/use-definition-dialog-history";
+
+type Mode = "desktop" | "mobile";
+type FrameState = "loading" | "ready" | "failed";
+
+export function LandingPageManualEditor({ src, version, mode }: { src: string; version: number; mode: Mode }) {
+  const [editTarget, setEditTarget] = useState<{ src: string; version: number } | null>(null);
+  const open = editTarget !== null;
+  const [viewport, setViewport] = useState(mode);
+  const [frameState, setFrameState] = useState<FrameState>("loading");
+  const [attempt, setAttempt] = useState(0);
+  const [selection, setSelection] = useState<ManualEditSelection | null>(null);
+  const [value, setValue] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const edits = useRef(new Map<number, string>());
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const discard = useRef<HTMLDialogElement>(null);
+  const continueEditing = useRef<HTMLButtonElement>(null);
+  const port = useRef<MessagePort | null>(null);
+  const disconnect = useRef<(() => void) | null>(null);
+  const closeHistory = useDefinitionDialogHistory(open, requestClose);
+
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    const previousOverflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = previousOverflow;
+      disconnect.current?.();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    function preventLoss(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", preventLoss);
+    return () => window.removeEventListener("beforeunload", preventLoss);
+  }, [dirty]);
+
+  function requestClose() {
+    if (discard.current?.open) return;
+    if (edits.current.size === 0) {
+      dialog.current?.close();
+      return;
+    }
+    discard.current?.showModal();
+    continueEditing.current?.focus();
+  }
+
+  function send(command: ManualEditCommand) {
+    port.current?.postMessage(command);
+  }
+
+  function connect(frame: HTMLIFrameElement, versionSrc: string) {
+    if (!frame.contentWindow) return;
+    if (disconnect.current) {
+      disconnect.current();
+      setFrameState("failed");
+      return;
+    }
+
+    const channel = new MessageChannel();
+    port.current = channel.port1;
+    function fail() {
+      disconnect.current?.();
+      setFrameState("failed");
+    }
+    let ready = false;
+    const timeout = window.setTimeout(fail, 30_000);
+    channel.port1.onmessage = ({ data }: MessageEvent<unknown>) => {
+      const event = readManualEditFrameEvent(data);
+      if (!event) return;
+      if (event.type === "ready") {
+        ready = true;
+        window.clearTimeout(timeout);
+        setFrameState("ready");
+      } else if (ready && event.type === "selection") {
+        setMessage(null);
+        setSelection(event);
+        setValue(edits.current.get(event.id) ?? event.text);
+      } else if (ready && event.type === "close") {
+        if (discard.current?.open) discard.current.close();
+        else requestClose();
+      } else if (ready && event.type === "unavailable") {
+        setMessage("Este trecho mudou na visualização. Selecione outro texto para continuar.");
+      } else if (ready && event.type === "empty") {
+        setMessage("Nenhum texto selecionável está visível.");
+      }
+    };
+    const stopFiles = connectLandingPagePreview(frame.contentWindow, versionSrc, fail, channel.port2);
+    disconnect.current = () => {
+      window.clearTimeout(timeout);
+      stopFiles();
+      channel.port1.close();
+      port.current = null;
+      disconnect.current = null;
+    };
+  }
+
+  function editText(text: string) {
+    if (!selection) return;
+    setValue(text);
+    setMessage(null);
+    if (text === selection.text) edits.current.delete(selection.id);
+    else edits.current.set(selection.id, text);
+    setDirty(edits.current.size > 0);
+    send({ type: "text", id: selection.id, text });
+  }
+
+  return (
+    <>
+      <Button ref={trigger} type="button" variant="secondary" aria-haspopup="dialog"
+        className="min-h-11 border border-border" onClick={() => {
+          setViewport(mode);
+          setFrameState("loading");
+          setEditTarget({ src, version });
+          dialog.current?.showModal();
+        }}>
+        Editar manualmente
+      </Button>
+      <dialog ref={dialog} aria-labelledby="landing-page-edit-title"
+        onCancel={(event) => {
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          requestClose();
+        }}
+        onClose={(event) => {
+          if (event.target !== event.currentTarget) return;
+          disconnect.current?.();
+          edits.current.clear();
+          setEditTarget(null);
+          setDirty(false);
+          setSelection(null);
+          setValue("");
+          setMessage(null);
+          closeHistory();
+          trigger.current?.focus({ preventScroll: true });
+        }}
+        className="fixed inset-0 !m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-background p-0 text-foreground">
+        {editTarget && (
+          <div className="flex h-full flex-col">
+            <header className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 ring-1 ring-border sm:px-4">
+              <div className="min-w-0">
+                <h2 id="landing-page-edit-title" className="text-base font-semibold">Editar textos</h2>
+                <p className="text-sm text-muted-foreground">Versão {editTarget.version}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Select aria-label="Modo de visualização da edição" value={viewport}
+                  onChange={(event) => setViewport(event.target.value === "mobile" ? "mobile" : "desktop")}
+                  className="min-h-11 max-w-28">
+                  <option value="desktop">Desktop</option>
+                  <option value="mobile">Celular</option>
+                </Select>
+                <Button type="button" variant="secondary" className="min-h-11 border border-border" onClick={requestClose}>
+                  Fechar edição
+                </Button>
+              </div>
+            </header>
+            <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+              <div role="region" aria-label="Prévia editável da Landing Page" tabIndex={0}
+                className="min-h-0 min-w-0 flex-1 overflow-x-auto bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                {frameState === "loading" && <LoadingState label="Carregando prévia de edição…" />}
+                {frameState === "failed" && (
+                  <div className="space-y-2 p-3">
+                    <FeedbackMessage tone="error">Não foi possível carregar a prévia de edição.</FeedbackMessage>
+                    {!dirty && <Button type="button" variant="secondary" className="min-h-11" onClick={() => {
+                      setSelection(null);
+                      setMessage(null);
+                      setFrameState("loading");
+                      setAttempt((next) => next + 1);
+                    }}>Recarregar prévia</Button>}
+                  </div>
+                )}
+                <iframe key={attempt} src={`${editTarget.src}?${manualEditQuery}=1`} title="Landing Page em edição"
+                  sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={(event) => connect(event.currentTarget, editTarget.src)}
+                  className={`h-full w-full border-0 bg-white ${frameState === "ready" ? "block" : "hidden"} ${viewport === "mobile" ? "mx-auto md:max-w-[375px]" : "min-w-[960px]"}`} />
+              </div>
+              <div className="relative max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto px-3 py-2 ring-1 ring-border sm:px-4 xl:max-h-none xl:w-72">
+                <p role="status" className="text-sm text-muted-foreground">
+                  {dirty ? "Alterações nesta sessão." : "As alterações ficam nesta sessão."}
+                </p>
+                {frameState === "ready" && (
+                  <div className="flex flex-wrap gap-1">
+                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar texto anterior"
+                      onClick={() => send({ type: "select", direction: "previous" })}>Anterior</Button>
+                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar próximo texto"
+                      onClick={() => send({ type: "select", direction: "next" })}>Próximo</Button>
+                  </div>
+                )}
+                {selection ? (
+                  <div className="space-y-1">
+                    <FormFieldLabel htmlFor="landing-page-edit-text">
+                      {selection.heading ? "Trecho do título" : "Trecho do texto"}
+                    </FormFieldLabel>
+                    <Textarea id="landing-page-edit-text" rows={3} maxLength={manualEditTextLimit}
+                      value={value} readOnly={frameState !== "ready"} onChange={(event) => editText(event.target.value)} />
+                  </div>
+                ) : frameState === "ready" && (
+                  <p className="text-sm text-muted-foreground">Selecione um trecho da página para editar.</p>
+                )}
+                {message && <FeedbackMessage tone="warning">{message}</FeedbackMessage>}
+              </div>
+            </div>
+          </div>
+        )}
+        <dialog ref={discard} aria-labelledby="landing-page-discard-title" aria-describedby="landing-page-discard-description"
+          className="w-[calc(100%-2rem)] max-w-sm space-y-3 rounded-lg border border-border bg-background p-4 text-foreground shadow-lg backdrop:bg-black/50">
+          <h3 id="landing-page-discard-title" className="text-base font-semibold">Descartar alterações?</h3>
+          <p id="landing-page-discard-description" className="text-sm text-muted-foreground">Os textos editados nesta sessão serão perdidos.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button ref={continueEditing} type="button" className="min-h-11" onClick={() => discard.current?.close()}>
+              Continuar editando
+            </Button>
+            <Button type="button" variant="secondary" className="min-h-11" onClick={() => {
+              discard.current?.close();
+              dialog.current?.close();
+            }}>Descartar alterações</Button>
+          </div>
+        </dialog>
+      </dialog>
+    </>
+  );
+}

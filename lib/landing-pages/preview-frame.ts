@@ -1,10 +1,11 @@
 import { previewFrameConnect } from "./preview-protocol";
+import { installManualEdit } from "./manual-edit-frame";
 
 // Runs in the opaque child before any authored code. Only the dedicated port carries files.
-const loadPreview = String.raw`
-  const connect = ${JSON.stringify(previewFrameConnect)};
+const loadPreview = (editing: boolean) => String.raw`
+${editing ? installManualEdit : ""}  const connect = ${JSON.stringify(previewFrameConnect)};
   addEventListener("message", async function start(event) {
-    if (event.source !== parent || event.data !== connect || !event.ports[0]) return;
+    if (event.source !== parent || event.data !== connect || !event.ports[0]${editing ? " || !event.ports[1]" : ""}) return;
     removeEventListener("message", start);
     const port = event.ports[0];
     const requests = new Map();
@@ -89,29 +90,30 @@ const loadPreview = String.raw`
       port.postMessage({type: "ready"});
       port.close();
       document.open();
-      document.write(documentHtml);
+${editing ? "      const editReady = installManualEdit(event.ports[1]);\n" : ""}      document.write(documentHtml);
       document.close();
-      addEventListener("pagehide", releaseUrls, {once: true});
+${editing ? "      editReady();\n" : ""}      addEventListener("pagehide", releaseUrls, {once: true});
     } catch {
       releaseUrls();
-      document.querySelector("p").textContent = "Não foi possível carregar a visualização.";
+      const status = document.querySelector("p");
+      if (status) status.textContent = "Não foi possível carregar a visualização.";
       port.postMessage({type: "failed"});
       port.close();
     }
   });
 `;
 
-export function renderPreviewFrame() {
-  const child = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body style="font:16px system-ui;padding:12px"><p role="status">Carregando visualização…</p><script>${loadPreview}</script></body></html>`
+export function renderPreviewFrame(editing = false) {
+  const child = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body style="font:16px system-ui;padding:12px"><p role="status">Carregando visualização…</p><script>${loadPreview(editing)}</script></body></html>`
     .replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
   // frame-src on this containing document blocks the child's self-navigation to the network.
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Visualização privada</title><style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0;overflow:hidden}</style></head><body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Landing Page" srcdoc="${child}"></iframe><script>
 const connect = ${JSON.stringify(previewFrameConnect)};
 addEventListener("message", function connectFrame(event) {
-  if (event.source !== parent || event.data !== connect || !event.ports[0]) return;
+  if (event.source !== parent || event.data !== connect || !event.ports[0]${editing ? " || !event.ports[1]" : ""}) return;
   removeEventListener("message", connectFrame);
-  document.querySelector("iframe").contentWindow.postMessage(connect, "*", [event.ports[0]]);
+  document.querySelector("iframe").contentWindow.postMessage(connect, "*", [event.ports[0]${editing ? ", event.ports[1]" : ""}]);
 });
 </script></body></html>`;
 }
