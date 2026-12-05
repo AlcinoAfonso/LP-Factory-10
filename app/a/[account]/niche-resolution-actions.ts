@@ -66,22 +66,45 @@ export async function loadHomeNicheConversationAction(account: string) {
 }
 
 export async function transcribeBaseNicheAction(form: FormData) {
+  const enteredAt = performance.now();
+  const timings: Record<string, number> | undefined =
+    process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "codex-app/d15e-latencia-guardas"
+      ? { action_entry: 0 } : undefined;
+  const mark = timings ? (stage: string) => {
+    timings[stage] = Math.round((performance.now() - enteredAt) * 10) / 10;
+  } : undefined;
   const input = parseNicheVoiceUpload(form);
   if (!input) return nicheVoiceDenied;
-  return transcribeNicheVoice(input, async () => {
-    const access = await requireCommunicationBaseAccess(input.account, true);
-    if (!access.ok) return nicheVoiceDenied;
-    const accountId = access.value.accountId;
-    const ctx = await nicheEditorContext(input.account);
-    if (ctx?.account?.id !== accountId || !["owner", "admin", "editor"].includes(ctx.member.role)) return nicheVoiceDenied;
-    const userId = ctx.member.userId;
-    const [official, products, available] = await Promise.all([
-      readAccountOfficialNiche(accountId), readAccountNicheProductGuard(accountId),
-      isAccountNicheDialogueAvailableForVoice({ ...input, accountId, userId }),
-    ]);
-    if (!official.ok || products === null || (official.niche && products)) return nicheVoiceDenied;
-    return available ? { ok: true, actor: { accountId, userId } } : nicheVoiceStale;
-  });
+  mark?.("upload_fields_parsed");
+  let authorizationPass = 0;
+  try {
+    return await transcribeNicheVoice(input, async () => {
+      const pass = ++authorizationPass;
+      mark?.(`guard_${pass}_base_start`);
+      const access = await requireCommunicationBaseAccess(input.account, true);
+      mark?.(`guard_${pass}_base_end`);
+      if (!access.ok) return nicheVoiceDenied;
+      const accountId = access.value.accountId;
+      mark?.(`guard_${pass}_editor_start`);
+      const ctx = await nicheEditorContext(input.account);
+      mark?.(`guard_${pass}_editor_end`);
+      if (ctx?.account?.id !== accountId || !["owner", "admin", "editor"].includes(ctx.member.role)) return nicheVoiceDenied;
+      const userId = ctx.member.userId;
+      mark?.(`guard_${pass}_context_start`);
+      const [official, products, available] = await Promise.all([
+        readAccountOfficialNiche(accountId), readAccountNicheProductGuard(accountId),
+        isAccountNicheDialogueAvailableForVoice({ ...input, accountId, userId }),
+      ]);
+      mark?.(`guard_${pass}_context_end`);
+      if (!official.ok || products === null || (official.niche && products)) return nicheVoiceDenied;
+      return available ? { ok: true, actor: { accountId, userId } } : nicheVoiceStale;
+    }, { mark });
+  } finally {
+    if (timings) {
+      mark?.("action_exit");
+      console.log(JSON.stringify({ event: "d15e_voice_latency_probe", capture_id: input.captureId, offsets_ms: timings }));
+    }
+  }
 }
 
 export async function converseBaseNicheAction(raw: unknown) {

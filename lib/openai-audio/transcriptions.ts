@@ -30,7 +30,10 @@ export async function requestOpenAiTranscription(input: Readonly<{
   actorId: string;
   executionOrigin: OpenAiCostExecutionOrigin;
   economicContext: OpenAiCostEconomicContext;
-}>, dependencies: Readonly<{ recorder?: OpenAiCostRecorder; fetch?: typeof fetch }> = {}): Promise<TranscriptionResult> {
+}>, dependencies: Readonly<{
+  recorder?: OpenAiCostRecorder; fetch?: typeof fetch; mark?: (stage: string) => void;
+}> = {}): Promise<TranscriptionResult> {
+  const { mark } = dependencies;
   const { environment, model, revision } = input.configuration;
   const apiKey = input.apiKey.trim();
   if (!apiKey || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(model)) return { ok: false, reason: "configuration" };
@@ -45,6 +48,7 @@ export async function requestOpenAiTranscription(input: Readonly<{
   const executionId = captureIdentity(scope, "execution");
   const operationId = captureIdentity(scope, "operation");
   const startedAt = new Date().toISOString();
+  mark?.("d10d_admission_start");
   const admitted = await confirmOpenAiCostAdmission(recorder, {
     ...occurrence, executionId, workload: "pending_setup_conversation", startedAt,
   }, {
@@ -52,6 +56,7 @@ export async function requestOpenAiTranscription(input: Readonly<{
     configurationSource: "supabase_operational", configurationRevision: revision,
     requestId: captureId, startedAt,
   });
+  mark?.("d10d_admission_end");
   if (!admitted) return { ok: false, reason: "admission" };
 
   const form = new FormData();
@@ -59,13 +64,17 @@ export async function requestOpenAiTranscription(input: Readonly<{
   form.set("model", model);
   form.set("response_format", "json");
   const signal = AbortSignal.timeout(30_000);
+  mark?.("provider_start");
   const { terminal, text } = await dispatch(apiKey, model, form, signal, dependencies.fetch ?? fetch);
+  mark?.("provider_end");
   const finishedAt = new Date().toISOString();
   await Promise.allSettled([
     recorder.finishOperation({ ...terminal, modality: "audio_transcription", operationId, finishedAt }),
     recorder.finishExecution({ executionId, result: terminal.result, failureCategory: terminal.failureCategory, finishedAt }),
   ]);
+  mark?.("d10d_terminal_end");
   await closeOpenAiCostOccurrence(occurrence, recorder);
+  mark?.("d10d_occurrence_closed");
   return text ? { ok: true, text, providerRequestId: terminal.providerRequestId ?? null }
     : { ok: false, reason: "provider" };
 }

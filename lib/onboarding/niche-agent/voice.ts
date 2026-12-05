@@ -51,11 +51,17 @@ export async function transcribeNicheVoice(
     readConfiguration?: typeof voiceConfiguration;
     validateAudio?: typeof validateNicheVoiceAudio;
     request?: typeof requestOpenAiTranscription;
+    mark?: (stage: string) => void;
   }> = {},
 ): Promise<NicheVoiceResult> {
+  const { mark } = dependencies;
+  mark?.("initial_guard_start");
   const observed = await authorize();
+  mark?.("initial_guard_end");
   if (!observed.ok) return observed;
+  mark?.("audio_validation_start");
   const audio = await (dependencies.validateAudio ?? validateNicheVoiceAudio)(input.file);
+  mark?.("audio_validation_end");
   if (!audio) return {
     ok: false, message: "Não foi possível validar a gravação. Use até 2 minutos e 3 MB ou continue digitando.",
   };
@@ -63,18 +69,28 @@ export async function transcribeNicheVoice(
     const current = await authorize();
     return current.ok && current.actor.accountId === observed.actor.accountId && current.actor.userId === observed.actor.userId;
   };
-  if (!await sameActor()) return nicheVoiceStale;
+  mark?.("pre_provider_guard_start");
+  const stillAuthorized = await sameActor();
+  mark?.("pre_provider_guard_end");
+  if (!stillAuthorized) return nicheVoiceStale;
+  mark?.("e21_start");
   const configuration = await (dependencies.readConfiguration ?? voiceConfiguration)();
+  mark?.("e21_end");
   if (!configuration) return nicheVoiceDenied;
   const { accountId, userId } = observed.actor;
+  mark?.("transcription_start");
   const result = await (dependencies.request ?? requestOpenAiTranscription)({
     audio, configuration, apiKey: process.env.OPENAI_API_KEY ?? "", captureId: input.captureId,
     actorId: userId, executionOrigin: "runtime",
     economicContext: clientOpenAiCostContext(accountId,
       input.dialogueId ? { kind: "niche_resolution", eventId: input.dialogueId } : null),
-  });
+  }, mark ? { mark } : undefined);
+  mark?.("transcription_end");
   if (!result.ok) return {
     ok: false, message: "Não foi possível transcrever a gravação. Você pode gravar de novo ou continuar digitando.",
   };
-  return await sameActor() ? { ok: true, text: result.text } : nicheVoiceStale;
+  mark?.("final_guard_start");
+  const canReturnText = await sameActor();
+  mark?.("final_guard_end");
+  return canReturnText ? { ok: true, text: result.text } : nicheVoiceStale;
 }
