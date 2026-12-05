@@ -18,8 +18,8 @@ type Mode = "desktop" | "mobile";
 type FrameState = "loading" | "ready" | "failed";
 
 export function LandingPageManualEditor({ src, version, mode }: { src: string; version: number; mode: Mode }) {
-  const [session, setSession] = useState<{ src: string; version: number } | null>(null);
-  const open = session !== null;
+  const [editTarget, setEditTarget] = useState<{ src: string; version: number } | null>(null);
+  const open = editTarget !== null;
   const [viewport, setViewport] = useState(mode);
   const [frameState, setFrameState] = useState<FrameState>("loading");
   const [attempt, setAttempt] = useState(0);
@@ -71,7 +71,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
     port.current?.postMessage(command);
   }
 
-  function connect(frame: HTMLIFrameElement, sessionSrc: string) {
+  function connect(frame: HTMLIFrameElement, versionSrc: string) {
     if (!frame.contentWindow) return;
     if (disconnect.current) {
       disconnect.current();
@@ -107,7 +107,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         setMessage("Nenhum texto selecionável está visível.");
       }
     };
-    const stopFiles = connectLandingPagePreview(frame.contentWindow, sessionSrc, fail, channel.port2);
+    const stopFiles = connectLandingPagePreview(frame.contentWindow, versionSrc, fail, channel.port2);
     disconnect.current = () => {
       window.clearTimeout(timeout);
       stopFiles();
@@ -133,7 +133,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         className="min-h-11 border border-border" onClick={() => {
           setViewport(mode);
           setFrameState("loading");
-          setSession({ src, version });
+          setEditTarget({ src, version });
           dialog.current?.showModal();
         }}>
         Editar manualmente
@@ -148,7 +148,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
           if (event.target !== event.currentTarget) return;
           disconnect.current?.();
           edits.current.clear();
-          setSession(null);
+          setEditTarget(null);
           setDirty(false);
           setSelection(null);
           setValue("");
@@ -157,12 +157,12 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
           trigger.current?.focus({ preventScroll: true });
         }}
         className="fixed inset-0 !m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-background p-0 text-foreground">
-        {session && (
+        {editTarget && (
           <div className="flex h-full flex-col">
             <header className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 ring-1 ring-border sm:px-4">
               <div className="min-w-0">
                 <h2 id="landing-page-edit-title" className="text-base font-semibold">Editar textos</h2>
-                <p className="text-sm text-muted-foreground">Versão {session.version}</p>
+                <p className="text-sm text-muted-foreground">Versão {editTarget.version}</p>
               </div>
               <div className="flex items-center gap-2">
                 <Select aria-label="Modo de visualização da edição" value={viewport}
@@ -191,8 +191,8 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                     }}>Recarregar prévia</Button>}
                   </div>
                 )}
-                <iframe key={attempt} src={`${session.src}?${manualEditQuery}=1`} title="Landing Page em edição"
-                  sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={(event) => connect(event.currentTarget, session.src)}
+                <iframe key={attempt} src={`${editTarget.src}?${manualEditQuery}=1`} title="Landing Page em edição"
+                  sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={(event) => connect(event.currentTarget, editTarget.src)}
                   className={`h-full w-full border-0 bg-white ${frameState === "ready" ? "block" : "hidden"} ${viewport === "mobile" ? "mx-auto md:max-w-[375px]" : "min-w-[960px]"}`} />
               </div>
               <div className="relative max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto px-3 py-2 ring-1 ring-border sm:px-4 xl:max-h-none xl:w-72">
