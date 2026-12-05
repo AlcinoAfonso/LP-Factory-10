@@ -209,12 +209,14 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                 )}
                 {selection ? (
                   <div className="space-y-1">
-                    <FormFieldLabel htmlFor="landing-page-edit-text">{selection.heading ? "Título" : "Texto"}</FormFieldLabel>
+                    <FormFieldLabel htmlFor="landing-page-edit-text">
+                      {selection.heading ? "Trecho do título" : "Trecho do texto"}
+                    </FormFieldLabel>
                     <Textarea id="landing-page-edit-text" rows={3} maxLength={manualEditTextLimit}
                       value={value} readOnly={frameState !== "ready"} onChange={(event) => editText(event.target.value)} />
                   </div>
                 ) : frameState === "ready" && (
-                  <p className="text-sm text-muted-foreground">Selecione um texto da página para editar.</p>
+                  <p className="text-sm text-muted-foreground">Selecione um trecho da página para editar.</p>
                 )}
                 {message && <FeedbackMessage tone="warning">{message}</FeedbackMessage>}
               </div>
