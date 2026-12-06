@@ -17,7 +17,7 @@ import { prepareCreativeInput } from "./creative-input";
 import { prepareCreativeCreation, prepareCreativeDialogue, saveCreativeDelivery } from "./creative-operations";
 import { creativeCreationPromptVersion, creativeCreationRequest, legacyCreativeCreationPromptVersion, type CreativePage } from "./creative-responses";
 import { creativeWebhookKey } from "./creative-webhook";
-import { completeCreativeAgents, creativeAgentAccount, creativeAgentFixture, creativeAgentsPreview, dispatchCreativeAgents } from "./creative-agents";
+import { completeCreativeAgents, creativeAgentAccount, creativeAgentFixture, dispatchCreativeAgents } from "./creative-agents";
 import { readLandingPageCreationBrief, readLandingPageDeliveryFiles, readLandingPageVersion, requireAccess } from "./persistence";
 
 const workload = "landing_page_creative";
@@ -58,18 +58,16 @@ export async function startCreativeBriefGeneration(account: string, landingPageI
   if (!brief) return "unavailable";
   const runtime = await creativeRuntime(accountId, landingPageId);
   if (!runtime) return "unavailable";
-  const agents = creativeAgentsPreview();
-  if (agents && (process.env.D23_AGENTS_PAID_TEST_ENABLED !== "true" || !creativeAgentAccount(accountId) ||
-    runtime.configuration.model !== "gpt-6.2-sol" || runtime.configuration.reasoningEffort !== "high" ||
-    runtime.configuration.serviceTier !== "default")) return "unavailable";
-  const configuration = creativeBackgroundConfiguration.safeParse({
-    ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
-    ...(agents && { transport: "agents" }),
-  });
-  if (!configuration.success) return "unavailable";
   try {
     const { snapshot, input } = await prepareCreativeInput(client, accountId, brief);
-    if (agents && !creativeAgentFixture(snapshot)) return "unavailable";
+    const agents = creativeAgentAccount(accountId, runtime.environment) && creativeAgentFixture(snapshot);
+    if (agents && (runtime.configuration.model !== "gpt-6.2-sol" ||
+      runtime.configuration.reasoningEffort !== "high" || runtime.configuration.serviceTier !== "default")) return "unavailable";
+    const configuration = creativeBackgroundConfiguration.safeParse({
+      ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
+      ...(agents && { transport: "agents" }),
+    });
+    if (!configuration.success) return "unavailable";
     const generationId = crypto.randomUUID();
     if (!await claimCreativeBrief(client, accountId, landingPageId, actorId, generationId,
       runtime.environment, configuration.data, snapshot)) return "stale";
@@ -116,7 +114,7 @@ export async function createApprovedLandingPage(
   account: string, landingPageId: string, synthesisId?: string,
 ): Promise<CreativeActionStatus> {
   const { accountId, client } = await requireAccess(account, true);
-  if (!creativeRequestsEnabled() || creativeAgentsPreview()) return "unavailable";
+  if (!creativeRequestsEnabled()) return "unavailable";
   const conversation = await readCreativeDialogue(account, landingPageId);
   if (!conversation) return "unavailable";
   const runtime = await creativeRuntime(accountId, landingPageId, conversation);
@@ -155,7 +153,7 @@ export async function recoverCreativeOperation(account: string, landingPageId: s
     if (!run) return "unavailable";
     if (!run.occurrenceClosed) {
       if (run.configuration.transport === "agents") {
-        if (run.responseId && apiKey && creativeAgentAccount(accountId)) {
+        if (run.responseId && apiKey) {
           await completeCreativeAgents(client, apiKey, run.responseId);
         } else if (!run.responseId) {
           await recoverCreativeBackground(client, undefined, run, creativeOperationExpired(run.startedAt));

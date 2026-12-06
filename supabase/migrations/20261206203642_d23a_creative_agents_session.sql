@@ -11,7 +11,7 @@ alter table public.account_dialogues
         (creative_background_configuration ->> 'transport' is distinct from 'agents'
           and (creative_response_id is null or creative_response_id ~ '^resp_[A-Za-z0-9_-]+$'))
         or (creative_background_configuration ->> 'transport' is not distinct from 'agents'
-          and creative_environment = 'preview'
+          and creative_environment = 'production'
           and (creative_response_id is null or
             (creative_response_id ~ '^sess_[A-Za-z0-9_-]+$' and length(creative_response_id) <= 128)))
       ))

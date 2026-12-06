@@ -8,6 +8,7 @@ test("eligible accounts dispatch once under existing controls and historical gen
   const landingPageId = "00000000-0000-4000-8000-000000000002";
   const anotherAccountId = "00000000-0000-4000-8000-000000000003";
   let expectedAccountId = accountId;
+  let workloadEnvironment: "preview" | "production" = "preview";
   const configuration = {
     id: "landing_page_creative", model: "gpt-6.2-sol", imageModel: "imagem-governada",
     reasoningEffort: "high", serviceTier: "default", source: "supabase_operational", revision: "1",
@@ -19,8 +20,15 @@ test("eligible accounts dispatch once under existing controls and historical gen
       visitorAction: { choice: "request_quote" } },
   };
   const snapshot = { brief, base: null, images: [] };
+  const experimentSnapshot = {
+    ...snapshot, base: { version: 46, sections: [] },
+    brief: { ...brief, tasks: { ...brief.tasks, promotion: { choice: "existing_offers", detail: "Landing page" }, visitorAction: { choice: "whatsapp" } } },
+  };
+  type Snapshot = typeof snapshot | typeof experimentSnapshot;
+  let activeSnapshot: Snapshot = snapshot;
   const input = [{ type: "input_text", text: JSON.stringify({ nicho: "Paisagismo", tarefas: brief.tasks, baseDeComunicacao: null }) }];
-  let reserved: typeof snapshot | null = null;
+  let reserved: Snapshot | null = null;
+  let reservedConfiguration: typeof configuration & { transport?: "agents" } = configuration;
   let state: CreativeDialogue = {
     niche: "Paisagismo", messages: [], approval: null, pending: null, generation: null,
     environment: null, canEdit: true, failedTurnIds: [],
@@ -51,22 +59,23 @@ test("eligible accounts dispatch once under existing controls and historical gen
       },
     };
     if (name === "./creative-background-persistence") return {
-      creativeBackgroundConfiguration: { safeParse: () => ({ success: true, data: configuration }) },
+      creativeBackgroundConfiguration: { safeParse: (data: unknown) => ({ success: true, data }) },
       claimCreativeBrief: async (_db: unknown, scope: string, lp: string, actor: string, id: string,
-        environment: "preview", _config: unknown, candidate: typeof snapshot) => {
+        environment: typeof workloadEnvironment, config: typeof reservedConfiguration, candidate: Snapshot) => {
         assert.deepEqual([scope, lp, actor], [expectedAccountId, landingPageId, expectedAccountId]);
         if (state.generation) return false;
         reserved = structuredClone(candidate);
+        reservedConfiguration = config;
         state = { ...state, environment, generation: { id, state: "generating", startedAt: new Date().toISOString(),
           delivery: null, occurrenceClosed: false, background: true } };
         return true;
       },
-      readCreativeBackground: async () => state.generation && { ...state.generation, snapshot: reserved, configuration },
+      readCreativeBackground: async () => state.generation && { ...state.generation, snapshot: reserved, configuration: reservedConfiguration },
     };
     if (name === "./creative-input") return {
       prepareCreativeInput: async (_client: unknown, scope: string) => {
         assert.equal(scope, expectedAccountId);
-        return { snapshot, input };
+        return { snapshot: activeSnapshot, input };
       },
     };
     if (name === "./creative-background") return {
@@ -74,13 +83,28 @@ test("eligible accounts dispatch once under existing controls and historical gen
       dispatchCreativeBackground: async (_client: unknown, _key: string, run: { id: string }, request: Record<string, unknown>) => {
         assert.equal(run.id, state.generation?.id);
         if (reserved) {
-          assert.deepEqual(reserved, snapshot);
+          assert.deepEqual(reserved, activeSnapshot);
           assert.deepEqual(request.input, [{ role: "user", content: input }]);
         } else assert.deepEqual(JSON.parse(String(request.input)), { nicho: "Paisagismo" });
         notices.push("dispatch");
         return "received";
       },
       recoverCreativeBackground: async () => { notices.push("recover"); return false; },
+    };
+    if (name === "./creative-agents") return {
+      ...(realLoad.call(this, name, parent, isMain) as Record<string, unknown>),
+      dispatchCreativeAgents: async () => {
+        assert.equal(reservedConfiguration.transport, "agents");
+        assert.ok(state.generation);
+        state = { ...state, generation: { ...state.generation, responseId: "sess_synthetic" } };
+        notices.push("agents-dispatch");
+        return "received";
+      },
+      completeCreativeAgents: async (_db: unknown, _key: string, providerId: string) => {
+        assert.equal(providerId, "sess_synthetic");
+        notices.push("agents-recover");
+        return true;
+      },
     };
     if (name === "../openai-responses/openAiResponsesAdapter") return {
       requestOpenAiResponses: async () => {
@@ -89,11 +113,11 @@ test("eligible accounts dispatch once under existing controls and historical gen
       },
     };
     if (name === "../openai-workloads") return {
-      resolveOpenAiWorkloadEnvironment: () => "preview",
+      resolveOpenAiWorkloadEnvironment: () => workloadEnvironment,
       resolveOpenAiProductWorkload: async () => ({ ok: true, value: configuration }),
       isValidResolvedOpenAiProductWorkload: () => true,
     };
-    if (name === "./creative-background-finance") return { creativeOccurrence: () => ({ environment: "preview" }) };
+    if (name === "./creative-background-finance") return { creativeOccurrence: () => ({ environment: workloadEnvironment }) };
     if (name === "../openai-costs") return {};
     if (name === "./persistence") return {
       requireAccess: async (account: string) => {
@@ -118,7 +142,7 @@ test("eligible accounts dispatch once under existing controls and historical gen
   }).arguments, actionArguments);
   const original = { ...process.env };
   t.after(() => {
-    for (const name of ["OPENAI_API_KEY", "OPENAI_D23_WEBHOOK_SECRET", "D23_CREATIVE_ENABLED"]) {
+    for (const name of ["OPENAI_API_KEY", "OPENAI_D23_WEBHOOK_SECRET", "D23_CREATIVE_ENABLED", "D23_AGENTS_PRODUCTION_ACCOUNT_ID"]) {
       if (original[name] === undefined) delete process.env[name]; else process.env[name] = original[name];
     }
   });
@@ -164,4 +188,23 @@ test("eligible accounts dispatch once under existing controls and historical gen
     ])).sort(), ["received", "stale"]);
   }
   assert.deepEqual(notices, ["dialogue", "dispatch", "recover", "dispatch", "dispatch"]);
+
+  process.env.D23_AGENTS_PRODUCTION_ACCOUNT_ID = accountId;
+  activeSnapshot = experimentSnapshot;
+  expectedAccountId = accountId;
+  state = { ...state, generation: null };
+  assert.equal(await runtime.startCreativeBriefGeneration("qa", landingPageId), "received");
+  assert.equal(notices.at(-1), "dispatch");
+
+  workloadEnvironment = "production";
+  state = { ...state, generation: null };
+  assert.equal(await runtime.startCreativeBriefGeneration("qa", landingPageId), "received");
+  assert.equal(notices.at(-1), "agents-dispatch");
+  delete process.env.D23_AGENTS_PRODUCTION_ACCOUNT_ID;
+  assert.equal(await runtime.recoverCreativeOperation("qa", landingPageId), "busy");
+  assert.equal(notices.at(-1), "agents-recover");
+
+  state = { ...state, generation: null };
+  assert.equal(await runtime.startCreativeBriefGeneration("qa", landingPageId), "received");
+  assert.equal(notices.at(-1), "dispatch");
 });

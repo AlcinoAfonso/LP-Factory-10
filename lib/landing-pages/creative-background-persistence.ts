@@ -42,7 +42,7 @@ const runSchema = z.object({
   creative_input_snapshot: creativeInputSnapshot.nullish(),
 }).refine((row) => {
   if (row.creative_background_configuration.transport === "agents") {
-    return row.creative_environment === "preview" &&
+    return row.creative_environment === "production" &&
       (row.creative_response_id === null || creativeAgentSessionId.safeParse(row.creative_response_id).success);
   }
   return row.creative_response_id === null || creativeResponseId.safeParse(row.creative_response_id).success;

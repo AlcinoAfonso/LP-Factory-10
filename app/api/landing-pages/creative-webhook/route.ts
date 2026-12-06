@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { completeCreativeBackground } from "../../../../lib/landing-pages/creative-background";
-import { completeCreativeAgents, creativeAgentsPreview } from "../../../../lib/landing-pages/creative-agents";
+import { completeCreativeAgents } from "../../../../lib/landing-pages/creative-agents";
 import { creativeWebhookKey, readCreativeWebhook } from "../../../../lib/landing-pages/creative-webhook";
 import { resolveOpenAiWorkloadEnvironment } from "../../../../lib/openai-workloads";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -14,9 +14,10 @@ export async function POST(request: Request) {
   const event = readCreativeWebhook(Buffer.from(await request.arrayBuffer()), request.headers, key);
   if (!event) return new Response(null, { status: 400 });
   const sessionId = "sessionId" in event ? event.sessionId : undefined;
-  if ((!event.responseId && !sessionId) || (sessionId && !creativeAgentsPreview())) return new Response(null, { status: 204 });
+  if (!event.responseId && !sessionId) return new Response(null, { status: 204 });
 
   const environment = resolveOpenAiWorkloadEnvironment();
+  if (sessionId && environment !== "production") return new Response(null, { status: 204 });
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (environment === "unknown" || !apiKey) return new Response(null, { status: 503 });
   const client = createServiceClient();

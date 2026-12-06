@@ -4,10 +4,11 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { CREDENTIAL_PATTERN } from "../communication-base/ai-core";
 import { imageExtension } from "../communication-base/materials";
-import { openAiCostImageGenerationEvidence, openAiCostRecorder, type OpenAiCostOperationTerminal } from "../openai-costs";
+import { openAiCostImageGenerationEvidence, type OpenAiCostOperationTerminal } from "../openai-costs";
 import { activeCostTrackingAdapter } from "../openai-costs/adapters/activeCostTrackingAdapter";
 import { CreativeAgentHttpError, creativeAgentFunctionCall, creativeAgentRequest, readCreativeAgentSession, type CreativeAgentSession } from "./creative-agents-api";
 import { updateCreativeBackground, type CreativeBackgroundRun } from "./creative-background-persistence";
+import { admitCreativeAgentOperation } from "./creative-background-finance";
 import { readFrozenCreativeImage } from "./creative-input";
 import { authorizeReservedLandingPageWrite, landingPageGenerationStorage } from "./persistence";
 import type { createServiceClient } from "../supabase/service";
@@ -126,7 +127,6 @@ export async function answerCreativeAgentImage(
   const operation = creativeAgentOperation(key);
   let result = await readCreativeAgentImageResult(storage, key);
   if (!result) {
-    if (process.env.D23_AGENTS_PAID_TEST_ENABLED !== "true") return false;
     const sources = [];
     for (const path of args.sources) {
       const original = run.snapshot?.images.find((source) => source.path === path);
@@ -138,11 +138,9 @@ export async function answerCreativeAgentImage(
     }
     const startedAt = await creativeAgentCallStartedAt(storage, key);
     if (!startedAt) return false;
-    const { imageModel, source, revision, promptVersion } = run.configuration;
-    if (!await openAiCostRecorder.startOperation({
-      ...operation, executionId: run.id, admissionScope: { environment: run.environment, workload: "landing_page_creative" },
-      model: imageModel, reasoningEffort: "not_applicable", configurationSource: source,
-      configurationRevision: revision, promptVersion, requestId: operation.operationId, startedAt,
+    const { imageModel } = run.configuration;
+    if (!await admitCreativeAgentOperation(client, run, {
+      ...operation, model: imageModel, reasoningEffort: "not_applicable", startedAt,
     })) return false;
     const attempt = creativeAgentAttemptKey(key);
     if (!await reserveCreativeAgentCall(storage, attempt, new Date().toISOString())) {

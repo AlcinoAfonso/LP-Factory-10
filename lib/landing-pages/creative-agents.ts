@@ -1,8 +1,9 @@
 import "server-only";
 
 import { z } from "zod";
-import { openAiCostRecorder, openAiCostResponseEvidence, openAiCostWebSearchCallCount, type OpenAiCostOperationTerminal } from "../openai-costs";
-import { admitCreativeBackground, hasCreativeBackgroundAdmission, type CreativeBackgroundTerminal } from "./creative-background-finance";
+import { openAiCostResponseEvidence, openAiCostWebSearchCallCount, type OpenAiCostOperationTerminal } from "../openai-costs";
+import { resolveOpenAiWorkloadEnvironment } from "../openai-workloads";
+import { admitCreativeAgentOperation, admitCreativeBackground, hasCreativeBackgroundAdmission, type CreativeBackgroundTerminal } from "./creative-background-finance";
 import { settleCreativeAgentDelivery } from "./creative-background";
 import { readCreativeBackground, updateCreativeBackground, type CreativeBackgroundRun } from "./creative-background-persistence";
 import { creativeCreationInstructions, type CreativePage } from "./creative-responses";
@@ -20,7 +21,6 @@ import type { createServiceClient } from "../supabase/service";
 
 type Client = ReturnType<typeof createServiceClient>;
 type Turn = z.infer<typeof creativeAgentTurn>;
-const previewBranch = "codex-app/d23a-agents-api-experiment";
 const prefix = "/workspace/outputs/";
 const manifestPath = prefix + "d23-delivery.json";
 const manifestSchema = z.strictObject({
@@ -41,16 +41,8 @@ Ao encerrar um turno com uma proposta de página, escreva /workspace/outputs/d23
 `.trim();
 const inspection = "Os arquivos PNG indicados no manifesto foram instalados. Renderize a página com eles, inspecione o resultado e refine o que precisar. Atualize os arquivos e gere o manifesto final.";
 
-export function creativeAgentsPreview() {
-  return process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === previewBranch;
-}
-
-export function creativeAgentAccount(accountId: string) {
-  if (!creativeAgentsPreview() || accountId !== process.env.D23_AGENTS_PREVIEW_ACCOUNT_ID) return false;
-  const expected = process.env.D23_AGENTS_PREVIEW_SUPABASE_HOST;
-  const configured = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  return Boolean(expected && expected !== "dpikmjgiteuafsbaubue.supabase.co" &&
-    URL.canParse(configured) && new URL(configured).origin === "https://" + expected);
+export function creativeAgentAccount(accountId: string, environment: string) {
+  return environment === "production" && accountId === process.env.D23_AGENTS_PRODUCTION_ACCOUNT_ID;
 }
 
 export function creativeAgentFixture(snapshot: CreativeInputSnapshot) {
@@ -61,7 +53,7 @@ export function creativeAgentFixture(snapshot: CreativeInputSnapshot) {
 }
 
 export async function dispatchCreativeAgents(client: Client, apiKey: string, run: CreativeBackgroundRun, context: string) {
-  if (!run.snapshot || !creativeAgentAccount(run.accountId) || !creativeAgentFixture(run.snapshot)) return "unavailable" as const;
+  if (!run.snapshot || !creativeAgentAccount(run.accountId, run.environment) || !creativeAgentFixture(run.snapshot)) return "unavailable" as const;
   const configuration = run.configuration;
   if (configuration.transport !== "agents" || configuration.model !== "gpt-6.2-sol" ||
       configuration.reasoningEffort !== "high" || configuration.serviceTier !== "default") return "unavailable" as const;
@@ -86,7 +78,7 @@ export async function dispatchCreativeAgents(client: Client, apiKey: string, run
         tools: [{ type: "web_search", mode: "live" }, creativeAgentImageTool],
       },
       environment: { type: "openai_hosted", files, network: { access: "disabled" } },
-      metadata: { d23_generation: run.id, d23_environment: "preview" },
+      metadata: { d23_generation: run.id, d23_environment: run.environment },
       input: context + "\n\n" + instructions,
     });
     const accepted = z.object({ id: creativeAgentSessionId }).parse(await response.json());
@@ -174,12 +166,8 @@ async function inspectImages(
   }
   const startedAt = await creativeAgentCallStartedAt(storage, key);
   if (!startedAt) return false;
-  const { model, reasoningEffort, source, revision, promptVersion } = run.configuration;
-  if (!await openAiCostRecorder.startOperation({
-    ...operation, executionId: run.id, admissionScope: { environment: run.environment, workload: "landing_page_creative" },
-    model, reasoningEffort, configurationSource: source, configurationRevision: revision, promptVersion,
-    requestId: operation.operationId, startedAt,
-  })) return false;
+  const { model, reasoningEffort } = run.configuration;
+  if (!await admitCreativeAgentOperation(client, run, { ...operation, model, reasoningEffort, startedAt })) return false;
   const latest = await readCreativeAgentTurns(apiKey, session.id);
   if (latest.data[0]?.id !== turn.id) return Boolean(latest.data[0]);
   await creativeAgentRequest(apiKey, `agents/sessions/${session.id}/events`, {
@@ -189,14 +177,14 @@ async function inspectImages(
 }
 
 export async function completeCreativeAgents(client: Client, apiKey: string, id: string) {
-  if (!creativeAgentsPreview()) return true;
-  let run = await readCreativeBackground(client, "preview", { responseId: id });
+  if (resolveOpenAiWorkloadEnvironment() !== "production") return true;
+  let run = await readCreativeBackground(client, "production", { responseId: id });
   if (run?.occurrenceClosed) return true;
   const session = await readCreativeAgentSession(apiKey, id);
   const generation = z.uuid().safeParse(session.metadata.d23_generation);
-  if (!generation.success || session.metadata.d23_environment !== "preview") return !run;
-  run ??= await readCreativeBackground(client, "preview", { id: generation.data });
-  if (!run || !creativeAgentAccount(run.accountId) || run.configuration.transport !== "agents") return true;
+  if (!generation.success || session.metadata.d23_environment !== "production") return !run;
+  run ??= await readCreativeBackground(client, "production", { id: generation.data });
+  if (!run || run.configuration.transport !== "agents") return true;
   if (run.id !== generation.data || (run.responseId && run.responseId !== session.id)) return false;
   if (run.occurrenceClosed) return true;
   if (run.terminal && (run.state === "saved" || run.state === "failed" || !run.delivery)) {
@@ -257,8 +245,6 @@ export async function completeCreativeAgents(client: Client, apiKey: string, id:
   }
   if (result === "failure") return settleCreativeAgentDelivery(client, run, { ...settlement, additionalOperations });
   const page = await readPage(client, apiKey, session, turn, run);
-  if (page.missing.length) {
-    return process.env.D23_AGENTS_PAID_TEST_ENABLED === "true" && inspectImages(client, apiKey, run, session, turn, page.missing);
-  }
+  if (page.missing.length) return inspectImages(client, apiKey, run, session, turn, page.missing);
   return settleCreativeAgentDelivery(client, run, { ...settlement, additionalOperations }, page.page);
 }
