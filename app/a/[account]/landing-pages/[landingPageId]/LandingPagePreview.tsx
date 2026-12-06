@@ -110,7 +110,7 @@ function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string;
         tabIndex={0}
         className={full
           ? "min-h-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          : "-mx-3 h-[min(72vh,48rem)] min-h-[26rem] overflow-x-auto border-y border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:focus-visible:ring-inset sm:-mx-4 md:mx-0 md:rounded-md md:border"}
+          : "-mx-3 h-[min(72vh,48rem)] min-h-[26rem] overflow-x-auto border-y border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-mx-4 md:mx-0 md:rounded-md md:border"}
       >
         {mode && (
           <iframe
