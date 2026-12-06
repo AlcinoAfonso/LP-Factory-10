@@ -13,12 +13,12 @@ import {
 } from "../../../../../lib/landing-pages/manual-edit-protocol";
 import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
 import { useDefinitionDialogHistory } from "../_components/use-definition-dialog-history";
+import { previewFrameWidthClass, type LandingPageViewport } from "./preview-frame-width";
 
-type Mode = "desktop" | "mobile";
 type FrameState = "loading" | "ready" | "failed";
 type EditSelection = ManualEditSelection & { unavailable?: boolean };
 
-export function LandingPageManualEditor({ src, version, mode }: { src: string; version: number; mode: Mode }) {
+export function LandingPageManualEditor({ src, version, mode }: { src: string; version: number; mode: LandingPageViewport }) {
   const [editTarget, setEditTarget] = useState<{ src: string; version: number } | null>(null);
   const open = editTarget !== null;
   const [viewport, setViewport] = useState(mode);
@@ -197,7 +197,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                 )}
                 <iframe key={attempt} src={`${editTarget.src}?${manualEditQuery}=1`} title="Landing Page em edição"
                   sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={(event) => connect(event.currentTarget, editTarget.src)}
-                  className={`h-full w-full border-0 bg-white ${frameState === "ready" ? "block" : "hidden"} ${viewport === "mobile" ? "mx-auto md:max-w-[375px]" : "min-w-[960px]"}`} />
+                  className={`h-full w-full border-0 bg-white ${frameState === "ready" ? "block" : "hidden"} ${previewFrameWidthClass[viewport]}`} />
               </div>
               <div className="relative max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto px-3 py-2 ring-1 ring-border sm:px-4 xl:max-h-none xl:w-72">
                 <p role="status" className="text-sm text-muted-foreground">
