@@ -1,3 +1,5 @@
+import { manualLandingPageEditEnabled } from "../../../../../../../lib/landing-pages/manual-edit-environment";
+import { manualEditQuery } from "../../../../../../../lib/landing-pages/manual-edit-protocol";
 import { readLandingPageVersion } from "../../../../../../../lib/landing-pages/persistence";
 import { renderPreviewFrame } from "../../../../../../../lib/landing-pages/preview-frame";
 
@@ -46,11 +48,13 @@ export async function GET(request: Request, { params }: {
   if (request.headers.get("sec-fetch-dest") !== "iframe" || request.headers.get("sec-fetch-site") !== "same-origin") {
     return unavailable(404);
   }
+  const editing = new URL(request.url).searchParams.get(manualEditQuery) === "1";
+  if (editing && !manualLandingPageEditEnabled()) return unavailable(404);
   try {
     const { account, landingPageId, versionId } = await params;
-    const version = await readLandingPageVersion(account, landingPageId, versionId);
+    const version = await readLandingPageVersion(account, landingPageId, versionId, editing);
     if (!version) return unavailable(404);
-    return new Response(renderPreviewFrame(), { headers });
+    return new Response(renderPreviewFrame(editing), { headers });
   } catch (error) {
     if (error instanceof Error && ["landing_page_access_denied", "landing_page_invalid_id"].includes(error.message)) {
       return unavailable(404);

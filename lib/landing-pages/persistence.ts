@@ -261,8 +261,9 @@ export async function readLandingPageManagementDetail(accountSubdomain: string, 
   const briefAvailable = !briefColumnUnavailable(brief.error);
   if (briefAvailable && brief.error) throw new Error("landing_page_read_failed");
   const creationBrief = brief.data?.creation_brief ? creationBriefSchema.parse(brief.data.creation_brief) : null;
-  const canRename = briefAvailable && role !== "viewer";
-  const management = { identity, creationBrief, canRename, canStartBrief: canRename && actorId === identity.created_by };
+  const canEditVersion = role !== "viewer";
+  const canRename = briefAvailable && canEditVersion;
+  const management = { identity, creationBrief, canEditVersion, canRename, canStartBrief: canRename && actorId === identity.created_by };
   const versionId = selected ? normalizeId(selected) : identity.latestVersion?.id;
   if (!versionId) return { ...management, versions: [], version: null };
 
@@ -301,8 +302,10 @@ async function loadVersion(
   return data;
 }
 
-export async function readLandingPageVersion(accountSubdomain: string, landingPageId: string, versionId: string) {
-  const { accountId, client } = await requireAccess(accountSubdomain, false);
+export async function readLandingPageVersion(
+  accountSubdomain: string, landingPageId: string, versionId: string, requireEditor = false,
+) {
+  const { accountId, client } = await requireAccess(accountSubdomain, requireEditor);
   return loadVersion(client, accountId, normalizeId(landingPageId), normalizeId(versionId));
 }
 

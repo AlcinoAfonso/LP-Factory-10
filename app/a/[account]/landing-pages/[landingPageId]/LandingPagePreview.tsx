@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Select } from "@/components/ui/select";
 import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
+import { LandingPageManualEditor } from "./LandingPageManualEditor";
+import { previewFrameWidthClass, type LandingPageViewport } from "./preview-frame-width";
 
-type PreviewMode = "desktop" | "mobile";
 const narrowViewport = "(max-width: 767px)";
 
 function subscribeToViewport(callback: () => void) {
@@ -15,13 +16,13 @@ function subscribeToViewport(callback: () => void) {
   return () => query.removeEventListener("change", callback);
 }
 
-export function LandingPagePreview({ src, title }: { src: string; title: string }) {
-  const viewportMode = useSyncExternalStore<PreviewMode | null>(
+export function LandingPagePreview({ src, title, editableVersion }: { src: string; title: string; editableVersion?: number }) {
+  const viewportMode = useSyncExternalStore<LandingPageViewport | null>(
     subscribeToViewport,
     () => window.matchMedia(narrowViewport).matches ? "mobile" : "desktop",
     () => null,
   );
-  const [preferredMode, setPreferredMode] = useState<PreviewMode | null>(null);
+  const [preferredMode, setPreferredMode] = useState<LandingPageViewport | null>(null);
   const [fullView, setFullView] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -58,6 +59,9 @@ export function LandingPagePreview({ src, title }: { src: string; title: string 
             }}>
             Visualizar
           </Button>
+          {editableVersion !== undefined && (
+            <LandingPageManualEditor src={src} version={editableVersion} mode={mode} />
+          )}
         </div>
       </div>
       <PrivatePreviewFrame src={src} title={title} mode={viewportMode ? mode : null} />
@@ -85,7 +89,7 @@ export function LandingPagePreview({ src, title }: { src: string; title: string 
   );
 }
 
-function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string; mode: PreviewMode | "full" | null }) {
+function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string; mode: LandingPageViewport | "full" | null }) {
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -127,7 +131,7 @@ function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string;
               disconnect.current?.();
               disconnect.current = connectLandingPagePreview(target, src, () => setFailed(frameKey));
             }}
-            className={`block h-full w-full border-0 bg-white ${mode === "mobile" ? "mx-auto md:max-w-[375px]" : mode === "desktop" ? "min-w-[960px]" : ""}`}
+            className={`block h-full w-full border-0 bg-white ${mode === "full" ? "" : previewFrameWidthClass[mode]}`}
           />
         )}
       </div>

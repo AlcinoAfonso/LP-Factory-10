@@ -11,7 +11,7 @@ function isFileMessage(message: Partial<FileMessage>): message is FileMessage {
     ["asset", "style", "script", "module"].includes(request.kind));
 }
 
-export function connectLandingPagePreview(frame: Window, previewPath: string, onFailure: () => void) {
+export function connectLandingPagePreview(frame: Window, previewPath: string, onFailure: () => void, editPort?: MessagePort) {
   const channel = new MessageChannel();
   const abort = new AbortController();
   const queue: FileMessage[] = [];
@@ -65,6 +65,6 @@ export function connectLandingPagePreview(frame: Window, previewPath: string, on
   };
 
   // An opaque origin needs "*". The target is this exact iframe window and receives only a port.
-  frame.postMessage(previewFrameConnect, "*", [channel.port2]);
+  frame.postMessage(previewFrameConnect, "*", editPort ? [channel.port2, editPort] : [channel.port2]);
   return close;
 }
