@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { AdminStatusBadge, accountStatusTone } from "@/components/admin/AdminStatusBadge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -32,21 +31,20 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
 
   return (
     <div className="space-y-3">
-      <AdminPageHeader
-        title="Contas"
-        description="Leitura operacional das contas reais da plataforma, sem mutacoes administrativas nesta etapa."
-        meta={`${result.total} registro${result.total === 1 ? "" : "s"}`}
-      />
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Contas</h1>
 
       <form
         className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2 border-b border-border pb-2 min-[561px]:grid-cols-[minmax(0,1fr)_auto_auto_auto]"
         action="/admin/contas"
         aria-label="Filtros da lista de contas"
       >
-        <label className="col-span-full grid min-w-0 gap-1 min-[561px]:col-span-1">
-          <span className="text-xs font-medium text-muted-foreground">Buscar</span>
-          <Input className="h-11" name="q" placeholder="Nome, subdomínio ou domínio" defaultValue={search} />
-        </label>
+        <div className="col-span-full grid min-w-0 gap-1 min-[561px]:col-span-1">
+          <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+            <label className="font-medium" htmlFor="account-search">Buscar</label>
+            <span>{`${result.total} registro${result.total === 1 ? "" : "s"}`}</span>
+          </div>
+          <Input id="account-search" className="h-11" name="q" placeholder="Nome, subdomínio ou domínio" defaultValue={search} />
+        </div>
 
         <label className="grid min-w-0 gap-1">
           <span className="text-xs font-medium text-muted-foreground">Status</span>
@@ -96,7 +94,6 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
                     >
                       <span>{account.name}</span>
                     </Link>
-                    <div className="text-xs text-muted-foreground">{account.subdomain ?? "Sem subdominio"}</div>
                   </td>
                   <td className="px-2 py-1">
                     <AdminStatusBadge tone={accountStatusTone(account.status)}>{account.status}</AdminStatusBadge>
