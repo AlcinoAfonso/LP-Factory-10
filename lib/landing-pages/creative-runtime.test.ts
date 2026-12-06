@@ -108,7 +108,14 @@ test("eligible accounts dispatch once under existing controls and historical gen
     };
     return realLoad.call(this, name, parent, isMain);
   };
-  const runtime = await import("./creative-runtime").finally(() => { loader._load = realLoad; });
+  const [runtime, agentApi] = await Promise.all([
+    import("./creative-runtime"), import("./creative-agents-api"),
+  ]).finally(() => { loader._load = realLoad; });
+  const actionArguments = { prompt: "Refine a luz", sources: [] };
+  assert.deepEqual(agentApi.creativeAgentFunctionCall.parse({
+    type: "function_call", name: "create_landing_page_image",
+    call_id: "call_preview", turn_id: "turn_preview", arguments: actionArguments,
+  }).arguments, actionArguments);
   const original = { ...process.env };
   t.after(() => {
     for (const name of ["OPENAI_API_KEY", "OPENAI_D23_WEBHOOK_SECRET", "D23_CREATIVE_ENABLED"]) {

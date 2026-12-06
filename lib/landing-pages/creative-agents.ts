@@ -7,8 +7,8 @@ import { settleCreativeAgentDelivery } from "./creative-background";
 import { readCreativeBackground, updateCreativeBackground, type CreativeBackgroundRun } from "./creative-background-persistence";
 import { creativeCreationInstructions, type CreativePage } from "./creative-responses";
 import {
-  answerCreativeAgentImage, creativeAgentCallKey, creativeAgentImageTool, creativeAgentOperation,
-  creativeAgentStorage, readCreativeAgentImage, reserveCreativeAgentCall,
+  answerCreativeAgentImage, creativeAgentCallKey, creativeAgentCallStartedAt, creativeAgentImageTool, creativeAgentOperation,
+  creativeAgentStorage, readCreativeAgentImage, readCreativeAgentImageResult,
 } from "./creative-agents-images";
 import {
   CreativeAgentHttpError, creativeAgentRequest, creativeAgentSessionId, listCreativeAgentArtifacts,
@@ -172,17 +172,19 @@ async function inspectImages(
       type: "inline", path: prefix + file.path, data: Buffer.from(file.data).toString("base64"),
     });
   }
-  const startedAt = new Date().toISOString();
-  if (!await reserveCreativeAgentCall(storage, key, startedAt)) return false;
+  const startedAt = await creativeAgentCallStartedAt(storage, key);
+  if (!startedAt) return false;
   const { model, reasoningEffort, source, revision, promptVersion } = run.configuration;
   if (!await openAiCostRecorder.startOperation({
     ...operation, executionId: run.id, admissionScope: { environment: run.environment, workload: "landing_page_creative" },
     model, reasoningEffort, configurationSource: source, configurationRevision: revision, promptVersion,
     requestId: operation.operationId, startedAt,
   })) return false;
+  const latest = await readCreativeAgentTurns(apiKey, session.id);
+  if (latest.data[0]?.id !== turn.id) return Boolean(latest.data[0]);
   await creativeAgentRequest(apiKey, `agents/sessions/${session.id}/events`, {
     events: [{ type: "agent.session.input.message", role: "user", content: inspection }],
-  });
+  }, operation.operationId);
   return true;
 }
 
@@ -250,7 +252,7 @@ export async function completeCreativeAgents(client: Client, apiKey: string, id:
     const action = creativeAgentFunctionCall.safeParse(item);
     if (!action.success || action.data.name !== creativeAgentImageTool.name) continue;
     const key = creativeAgentCallKey(run, action.data.turn_id, action.data.call_id);
-    const image = await readCreativeAgentImage(storage, "assets/generated/" + key + ".png");
+    const image = await readCreativeAgentImageResult(storage, key);
     if (image) additionalOperations.push(image.terminal);
   }
   if (result === "failure") return settleCreativeAgentDelivery(client, run, { ...settlement, additionalOperations });

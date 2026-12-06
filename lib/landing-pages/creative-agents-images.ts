@@ -6,8 +6,8 @@ import { CREDENTIAL_PATTERN } from "../communication-base/ai-core";
 import { imageExtension } from "../communication-base/materials";
 import { openAiCostImageGenerationEvidence, openAiCostRecorder, type OpenAiCostOperationTerminal } from "../openai-costs";
 import { activeCostTrackingAdapter } from "../openai-costs/adapters/activeCostTrackingAdapter";
-import { creativeAgentFunctionCall, creativeAgentRequest, type CreativeAgentSession } from "./creative-agents-api";
-import type { CreativeBackgroundRun } from "./creative-background-persistence";
+import { CreativeAgentHttpError, creativeAgentFunctionCall, creativeAgentRequest, readCreativeAgentSession, type CreativeAgentSession } from "./creative-agents-api";
+import { updateCreativeBackground, type CreativeBackgroundRun } from "./creative-background-persistence";
 import { readFrozenCreativeImage } from "./creative-input";
 import { authorizeReservedLandingPageWrite, landingPageGenerationStorage } from "./persistence";
 import type { createServiceClient } from "../supabase/service";
@@ -26,6 +26,7 @@ delete creativeAgentImageTool.parameters.$schema;
 
 type Client = ReturnType<typeof createServiceClient>;
 type GenerationStorage = ReturnType<typeof landingPageGenerationStorage>;
+type ImageResult = { png: string | null; terminal: OpenAiCostOperationTerminal };
 const imagePath = /^assets\/generated\/([a-f0-9]{64})\.png$/;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -53,19 +54,37 @@ export async function reserveCreativeAgentCall(storage: GenerationStorage, key: 
   return storage.write(key + ".json", textEncoder.encode(JSON.stringify({ startedAt })), "application/json");
 }
 
+export async function creativeAgentCallStartedAt(storage: GenerationStorage, key: string) {
+  const existing = await storage.read(key + ".json");
+  if (existing) return z.object({ startedAt: z.iso.datetime() }).parse(JSON.parse(textDecoder.decode(existing))).startedAt;
+  const startedAt = new Date().toISOString();
+  if (await reserveCreativeAgentCall(storage, key, startedAt)) return startedAt;
+  const winner = await storage.read(key + ".json");
+  return winner ? z.object({ startedAt: z.iso.datetime() }).parse(JSON.parse(textDecoder.decode(winner))).startedAt : null;
+}
+
+export function creativeAgentAttemptKey(key: string) {
+  return createHash("sha256").update(key + ":attempt").digest("hex");
+}
+
+export async function readCreativeAgentImageResult(storage: GenerationStorage, key: string) {
+  const bytes = await storage.read(imageResultKey(key));
+  if (!bytes) return null;
+  const result = JSON.parse(textDecoder.decode(bytes)) as ImageResult;
+  if (result.terminal.operationId !== creativeAgentOperation(key).operationId) {
+    throw new Error("landing_page_agents_image_result_invalid");
+  }
+  return result;
+}
+
 export async function readCreativeAgentImage(storage: GenerationStorage, path: string) {
   const match = imagePath.exec(path);
   if (!match) return null;
-  const result = await storage.read(imageResultKey(match[1]));
-  if (!result) return null;
-  const { png, terminal } = JSON.parse(textDecoder.decode(result)) as {
-    png: string; terminal: OpenAiCostOperationTerminal;
-  };
-  const data = Buffer.from(png, "base64");
-  if (imageExtension(data, "image/png") !== "png" || terminal.operationId !== creativeAgentOperation(match[1]).operationId) {
-    throw new Error("landing_page_agents_image_result_invalid");
-  }
-  return { path, contentType: "image/png", data, terminal };
+  const result = await readCreativeAgentImageResult(storage, match[1]);
+  if (!result?.png) return null;
+  const data = Buffer.from(result.png, "base64");
+  if (imageExtension(data, "image/png") !== "png") throw new Error("landing_page_agents_image_result_invalid");
+  return { path, contentType: "image/png", data };
 }
 
 function imageResultKey(key: string) {
@@ -99,14 +118,14 @@ export async function answerCreativeAgentImage(
 ) {
   const action = creativeAgentFunctionCall.parse(rawAction);
   if (action.name !== creativeAgentImageTool.name) return false;
-  const args = imageArguments.parse(JSON.parse(action.arguments));
+  const args = imageArguments.parse(typeof action.arguments === "string" ? JSON.parse(action.arguments) : action.arguments);
   if (CREDENTIAL_PATTERN.test(args.prompt)) return false;
   const storage = await creativeAgentStorage(client, run);
   const key = creativeAgentCallKey(run, action.turn_id, action.call_id);
   const path = "assets/generated/" + key + ".png";
   const operation = creativeAgentOperation(key);
-  let image = await readCreativeAgentImage(storage, path);
-  if (!image) {
+  let result = await readCreativeAgentImageResult(storage, key);
+  if (!result) {
     if (process.env.D23_AGENTS_PAID_TEST_ENABLED !== "true") return false;
     const sources = [];
     for (const path of args.sources) {
@@ -117,40 +136,66 @@ export async function answerCreativeAgentImage(
       if (!source) return false;
       sources.push(source);
     }
-    const startedAt = new Date().toISOString();
-    if (!await reserveCreativeAgentCall(storage, key, startedAt)) return false;
+    const startedAt = await creativeAgentCallStartedAt(storage, key);
+    if (!startedAt) return false;
     const { imageModel, source, revision, promptVersion } = run.configuration;
     if (!await openAiCostRecorder.startOperation({
       ...operation, executionId: run.id, admissionScope: { environment: run.environment, workload: "landing_page_creative" },
       model: imageModel, reasoningEffort: "not_applicable", configurationSource: source,
       configurationRevision: revision, promptVersion, requestId: operation.operationId, startedAt,
     })) return false;
-    const response = await requestImage(apiKey, imageModel, args.prompt, sources);
-    if (!response.ok) return false;
-    const payload = imageResponse.parse(await response.json());
-    const bytes = Buffer.from(payload.data[0].b64_json, "base64");
-    if (imageExtension(bytes, "image/png") !== "png") return false;
-    const terminal: OpenAiCostOperationTerminal = {
-      operationId: operation.operationId, result: "success", modality: "images_api",
-      providerRequestId: response.headers.get("x-request-id"), finishedAt: new Date().toISOString(),
-      imageGeneration: openAiCostImageGenerationEvidence({
-        output: [{ type: "image_generation_call" }], tool_usage: { image_gen: payload.usage },
-      }, true, imageModel),
-    };
-    const record = { png: payload.data[0].b64_json, terminal };
-    if (!await storage.write(imageResultKey(key), textEncoder.encode(JSON.stringify(record)), "application/json")) return false;
-    image = { path, contentType: "image/png", data: bytes, terminal };
+    const attempt = creativeAgentAttemptKey(key);
+    if (!await reserveCreativeAgentCall(storage, attempt, new Date().toISOString())) {
+      const record = await storage.read(attempt + ".json");
+      const dispatchedAt = record && z.object({ startedAt: z.iso.datetime() }).parse(JSON.parse(textDecoder.decode(record))).startedAt;
+      if (dispatchedAt && Date.now() - Date.parse(dispatchedAt) >= 180_000) {
+        await updateCreativeBackground(client, run, { creative_generation_state: "uncertain", creative_generation_started_at: null });
+      }
+      return false;
+    }
+    try {
+      const response = await requestImage(apiKey, imageModel, args.prompt, sources);
+      const terminal = {
+        operationId: operation.operationId, modality: "images_api", httpStatus: response.status,
+        providerRequestId: response.headers.get("x-request-id"), finishedAt: new Date().toISOString(),
+      };
+      if (!response.ok) {
+        if (![400, 401, 403, 404, 413, 422, 429].includes(response.status)) throw new Error("landing_page_agents_image_unconfirmed");
+        result = { png: null, terminal: { ...terminal, result: "failure", failureCategory: "http_error" } };
+      } else {
+        const payload = imageResponse.parse(await response.json());
+        const png = payload.data[0].b64_json;
+        if (imageExtension(Buffer.from(png, "base64"), "image/png") !== "png") throw new Error("landing_page_agents_image_invalid");
+        result = {
+          png, terminal: {
+            ...terminal, result: "success", imageGeneration: openAiCostImageGenerationEvidence({
+              output: [{ type: "image_generation_call" }], tool_usage: { image_gen: payload.usage },
+            }, true, imageModel),
+          },
+        };
+      }
+      if (!await storage.write(imageResultKey(key), textEncoder.encode(JSON.stringify(result)), "application/json")) return false;
+    } catch {
+      await updateCreativeBackground(client, run, { creative_generation_state: "uncertain", creative_generation_started_at: null });
+      return false;
+    }
   }
-  await activeCostTrackingAdapter.finishOperation(image.terminal).catch(() => false);
-  const imageUrl = "data:image/png;base64," + Buffer.from(image.data).toString("base64");
-  await creativeAgentRequest(apiKey, `agents/sessions/${session.id}/events`, {
-    events: [{
-      type: "agent.session.input.tool_result", call_id: action.call_id, turn_id: action.turn_id,
-      success: true, output: [
-        { type: "input_text", text: JSON.stringify({ path }) },
-        ...(imageUrl.length <= 1_048_576 ? [{ type: "input_image", image_url: imageUrl }] : []),
-      ],
-    }],
-  });
-  return true;
+  await activeCostTrackingAdapter.finishOperation(result.terminal).catch(() => false);
+  const imageUrl = result.png ? "data:image/png;base64," + result.png : null;
+  try {
+    await creativeAgentRequest(apiKey, `agents/sessions/${session.id}/events`, {
+      events: [{
+        type: "agent.session.input.tool_result", call_id: action.call_id, turn_id: action.turn_id,
+        success: Boolean(imageUrl), ...(imageUrl ? { output: [
+          { type: "input_text", text: JSON.stringify({ path }) },
+          ...(imageUrl.length <= 1_048_576 ? [{ type: "input_image", image_url: imageUrl }] : []),
+        ] } : { error: "A chamada de imagem foi recusada pelo provedor." }),
+      }],
+    }, operation.operationId);
+    return true;
+  } catch (error) {
+    if (!(error instanceof CreativeAgentHttpError) || ![400, 409].includes(error.status)) throw error;
+    const current = await readCreativeAgentSession(apiKey, session.id);
+    return !current.required_actions.some((pending) => pending.call_id === action.call_id && pending.turn_id === action.turn_id);
+  }
 }

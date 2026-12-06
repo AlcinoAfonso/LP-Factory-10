@@ -9,7 +9,7 @@ const providerId = z.string().regex(/^[A-Za-z0-9_-]+$/).max(128);
 const requiredAction = z.looseObject({ type: z.string() });
 export const creativeAgentFunctionCall = z.object({
   type: z.literal("function_call"), call_id: providerId, turn_id: providerId,
-  name: z.string(), arguments: z.string(),
+  name: z.string(), arguments: z.unknown(),
 });
 const session = z.object({
   id: creativeAgentSessionId,
@@ -44,11 +44,14 @@ export class CreativeAgentHttpError extends Error {
   }
 }
 
-export async function creativeAgentRequest(apiKey: string, path: string, body?: unknown, method?: "DELETE") {
+export async function creativeAgentRequest(apiKey: string, path: string, body?: unknown, idempotencyKey?: string) {
   const response = await fetch(`https://api.openai.com/v1/${path}`, {
-    method: method ?? (body === undefined ? "GET" : "POST"),
+    method: body === undefined ? "GET" : "POST",
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(90_000),
-    headers: { Authorization: `Bearer ${apiKey}`, "OpenAI-Beta": "agents=v1", "Content-Type": "application/json" },
+    headers: {
+      Authorization: `Bearer ${apiKey}`, "OpenAI-Beta": "agents=v1", "Content-Type": "application/json",
+      ...(idempotencyKey && { "Idempotency-Key": idempotencyKey }),
+    },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new CreativeAgentHttpError(response.status);
