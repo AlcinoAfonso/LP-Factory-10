@@ -114,7 +114,7 @@ function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string;
         tabIndex={0}
         className={full
           ? "min-h-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          : "h-[min(72vh,48rem)] min-h-[26rem] overflow-x-auto rounded-md border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"}
+          : "-mx-3 h-[min(72vh,48rem)] min-h-[26rem] overflow-x-auto border-y border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-mx-4 md:mx-0 md:rounded-md md:border"}
       >
         {mode && (
           <iframe
@@ -131,7 +131,7 @@ function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string;
               disconnect.current?.();
               disconnect.current = connectLandingPagePreview(target, src, () => setFailed(frameKey));
             }}
-            className={`block h-full w-full border-0 bg-white ${mode === "mobile" ? "mx-auto max-w-[375px]" : mode === "desktop" ? "min-w-[960px]" : ""}`}
+            className={`block h-full w-full border-0 bg-white ${mode === "mobile" ? "mx-auto md:max-w-[375px]" : mode === "desktop" ? "min-w-[960px]" : ""}`}
           />
         )}
       </div>
