@@ -25,15 +25,19 @@ Utilize Web Search e geração de imagens quando considerar que esses recursos p
 
 Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
-const creationPrompt = `Crie e entregue uma landing page completa, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada, orientada à conversão, no padrão das melhores do mercado. Você domina marketing, copywriting, persuasão, design, UX e desenvolvimento web.
+const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
 
-A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e criatividade com autonomia estratégica, estrutural, textual e visual. Torne a oferta desejável e evidencie seu valor ao público, sem inventar fatos do negócio.
+Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão, com elegância visual em qualquer tamanho de tela.
 
-Antes de desenvolver, use a geração de imagens para criar um mockup mobile de excelência, com direção artística própria e coerente com a identidade visual do negócio. Use-o como referência na implementação, não como substituto do HTML. Priorize a composição visual, buscando sofisticação pela simplicidade, hierarquia tipográfica, espaçamento, alinhamento, legibilidade e contraste, com especial atenção à experiência mobile.
+A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e sua criatividade para tornar a oferta desejável, evidenciando seu valor para o público.
 
-Utilize Web Search e gere outras imagens quando considerar que esses recursos podem elevar a qualidade da entrega.
+Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
 
-Se houver cabeçalho de navegação, mantenha-o visível durante a rolagem.`;
+Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
+
+Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
+
+Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
 const dialogueSchema = z.strictObject({
   text: z.string().describe("Resposta ao cliente. Quando pronta para aprovação, apresente nela a síntese integral das tarefas."),
@@ -90,7 +94,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v9";
+export const creativeCreationPromptVersion = "d23a-creation-v5";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
