@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { creativeCreationRequest, creativeDialogueRequest, legacyCreativeCreationRequest } from "./creative-responses";
-import { validatePreviewReferences } from "./preview-document";
+import { packageCreativeFonts } from "./google-font-delivery";
+import { preparePreviewText, validatePreviewReferences } from "./preview-document";
 
 const niche = "Paisagismo";
 const tasks = "A página apresenta projetos residenciais e convida a pedir um orçamento.";
@@ -93,39 +94,94 @@ test("returns a page with or without generated images and preserves referenced b
   }, output)).ok, false);
 });
 
-test("preserves licensed font binaries across the creative delivery and preview reference checks", async () => {
+test("acquires fonts and publisher licenses for authored Google CSS before saving the original delivery", async () => {
   const fixture = (path: string) => readFileSync(new URL("./fixtures/d23a-fonts/" + path, import.meta.url));
-  const families = ["fraunces.woff2", "plus-jakarta-sans.woff2"];
-  const licenseFiles = families.map((name) => ({
-    path: name + ".license.txt", contentType: "text/plain", text: fixture(name + ".license.txt").toString("utf8"),
-  }));
-  const fontFiles = families.map((path) => ({
-    path, contentType: "font/woff2", text: fixture(path).toString("base64"),
-  }));
   const specimen = {
     ...page, html: fixture("index.html").toString("utf8"),
-    files: [{ path: "typography.css", contentType: "text/css", text: fixture("typography.css").toString("utf8") },
-      ...fontFiles, ...licenseFiles],
+    files: [{ path: "typography.css", contentType: "text/css", text: fixture("typography.css").toString("utf8") }],
   };
   const parsed = creation.parseResponse(response(specimen));
   assert.ok(parsed.ok);
-  const { entryFile, files } = parsed.value;
+  const revision = "4662aa00aa3cbe69de11428b65ead922c2ab9683";
+  const publisherFiles = new Map([
+    ["fraunces/METADATA.pb", "fraunces.metadata.pb"],
+    ["fraunces/OFL.txt", "fraunces.ttf.license.txt"],
+    ["fraunces/Fraunces[SOFT,WONK,opsz,wght].ttf", "fraunces.ttf"],
+    ["plusjakartasans/METADATA.pb", "plus-jakarta-sans.metadata.pb"],
+    ["plusjakartasans/OFL.txt", "plus-jakarta-sans.ttf.license.txt"],
+    ["plusjakartasans/PlusJakartaSans[wght].ttf", "plus-jakarta-sans.ttf"],
+  ]);
+  const calls: string[] = [];
+  const fetchFile: typeof fetch = async (input, options) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://raw.githubusercontent.com");
+    assert.equal(options?.redirect, "error");
+    const prefix = "/google/fonts/" + revision + "/ofl/";
+    assert.ok(url.pathname.startsWith(prefix));
+    const requested = decodeURIComponent(url.pathname.slice(prefix.length));
+    const path = publisherFiles.get(requested);
+    assert.ok(path, requested);
+    calls.push(requested);
+    return new Response(new Uint8Array(fixture(path)));
+  };
+  const { entryFile, files, googleFontsRevision } = await packageCreativeFonts(parsed.value, revision, fetchFile);
+  assert.equal(googleFontsRevision, revision);
+  assert.equal(calls.length, publisherFiles.size);
+  assert.equal(new Set(calls).size, publisherFiles.size);
+  assert.deepEqual(files[0], parsed.value.files[0]);
+  assert.deepEqual(files[1], parsed.value.files[1]);
   await validatePreviewReferences(entryFile, files);
-  for (const name of [...families, ...licenseFiles.map(({ path }) => path)]) {
-    assert.deepEqual(Buffer.from(files.find(({ path }) => path === name)!.data), fixture(name));
+  const template = await preparePreviewText(specimen.html, entryFile, "entry");
+  assert.doesNotMatch(template.text, /fonts\.googleapis\.com/);
+  const localStylesheet = files.find(({ path }) => path.startsWith("fonts/google/") && path.endsWith(".css"))!;
+  assert.doesNotMatch(Buffer.from(localStylesheet.data).toString("utf8"), /https?:/);
+  for (const weight of [400, 450, 650, 700]) {
+    assert.match(Buffer.from(localStylesheet.data).toString("utf8"), new RegExp("font-weight: " + weight + ";"));
+  }
+  const record = JSON.parse(Buffer.from(files.find(({ path }) => path.endsWith("/provenance.json"))!.data).toString("utf8"));
+  assert.equal(record.revision, revision);
+  assert.equal(record.license, "OFL-1.1");
+  for (const item of record.files) {
+    const source = decodeURIComponent(new URL(item.source).pathname.split("/ofl/")[1]);
+    const sourceFile = publisherFiles.get(source)!;
+    for (const [path, digest, expected] of [
+      [item.path, item.sha256, sourceFile], [item.licensePath, item.licenseSha256, sourceFile + ".license.txt"],
+    ]) {
+      const bytes = Buffer.from(files.find((file) => file.path === path)!.data);
+      assert.deepEqual(bytes, fixture(expected));
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), digest);
+    }
   }
 
-  await assert.rejects(validatePreviewReferences(entryFile, files.filter(({ path }) => path !== licenseFiles[0].path)),
+  const firstFont = record.files[0];
+  await assert.rejects(validatePreviewReferences(entryFile, files.filter(({ path }) => path !== firstFont.licensePath)),
     /landing_page_font_license_missing/);
-  await assert.rejects(validatePreviewReferences(entryFile, files.filter(({ path }) => path !== families[0])),
+  await assert.rejects(validatePreviewReferences(entryFile, files.filter(({ path }) => path !== firstFont.path)),
     /landing_page_preview_file_missing/);
   await assert.rejects(validatePreviewReferences(entryFile, files.map((file) =>
-    file.path === families[0] ? { ...file, contentType: "text/plain" } : file)), /landing_page_invalid_font/);
-  for (const text of [fontFiles[0].text.slice(0, -4), "abcd!", "d09GMg=="]) {
-    assert.equal(creation.parseResponse(response({ ...page, files: [{ ...fontFiles[0], text }] })).ok, false);
-  }
+    file.path === firstFont.path ? { ...file, contentType: "text/plain" } : file)), /landing_page_invalid_font/);
+  await assert.rejects(packageCreativeFonts(parsed.value, revision, (input, options) =>
+    String(input).endsWith("/OFL.txt") ? Promise.resolve(new Response("Uma licença qualquer")) : fetchFile(input, options)),
+  /landing_page_google_font_license_unverified/);
+  await assert.rejects(validatePreviewReferences(entryFile, parsed.value.files), /landing_page_preview_file_missing/);
+  const imported = creation.parseResponse(response({
+    ...page, html: '<link rel="stylesheet" href="assets/main.css">',
+    files: [{ path: "assets/main.css", contentType: "text/css",
+      text: '@import url("https://fonts.googleapis.com/css?family=Fraunces:400&display=swap");' }],
+  }));
+  assert.ok(imported.ok);
+  const nestedPackage = await packageCreativeFonts(imported.value, revision, fetchFile);
+  await validatePreviewReferences(nestedPackage.entryFile, nestedPackage.files);
+  const embedded = creation.parseResponse(response({
+    ...page, html: '<style>@font-face {font-family: Fake; src: url("data:font/ttf;base64,YQ==")}</style>',
+  }));
+  assert.ok(embedded.ok);
+  await assert.rejects(packageCreativeFonts(embedded.value, revision, fetchFile), /landing_page_invalid_delivery/);
+  assert.equal(creation.parseResponse(response({ ...page, files: [
+    { path: "inventada.ttf", contentType: "font/ttf", text: fixture("fraunces.ttf").toString("base64") },
+  ] })).ok, false);
   for (const reference of [
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces">',
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces&amp;text=conteudo">',
     '<style>@font-face {font-family: Fraunces; src: url(https://fonts.gstatic.com/a.woff2)}</style>',
   ]) {
     await assert.rejects(validatePreviewReferences(entryFile, [

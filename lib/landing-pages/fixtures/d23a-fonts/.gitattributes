@@ -1,0 +1,2 @@
+*.ttf.license.txt -text whitespace=-blank-at-eol
+*.metadata.pb -text

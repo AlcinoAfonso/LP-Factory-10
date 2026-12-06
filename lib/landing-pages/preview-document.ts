@@ -4,6 +4,7 @@ import { defaultTreeAdapter, parse, serialize, type DefaultTreeAdapterTypes } fr
 import postcss from "postcss";
 import cssValue from "postcss-value-parser";
 import { isFontMediaType, validatePackagedFont } from "./font-files";
+import { googleFontReference, type GoogleFontReference } from "./google-font-reference";
 import type { PreviewRequest, PreviewResourceKind, PreviewTemplate } from "./preview-protocol";
 
 const virtualOrigin = "https://landing-page.invalid";
@@ -59,18 +60,24 @@ type PreviewTextKind = "entry" | "style" | "module";
 
 // The same parsers inspect links on receipt and emit a template only for a preview read.
 async function processPreviewText(
-  source: string, path: string, kind: PreviewTextKind, validateFont?: (path: string) => void,
+  source: string, path: string, kind: PreviewTextKind,
+  inspection?: { validateFont?: (path: string) => void; collectGoogleFont?: (font: GoogleFontReference) => void },
 ): Promise<PreviewTemplate> {
-  const render = !validateFont;
+  const render = !inspection;
   const nonce = render ? randomUUID().replaceAll("-", "") : "";
   const references: PreviewTemplate["references"] = [];
   const imports = new Map<string, string>();
 
   function resourceUrl(reference: string, resourceKind: PreviewResourceKind = "asset", fontSource = false) {
     const ref = reference.trim();
+    if (fontSource && inspection?.collectGoogleFont && /^data:/i.test(ref)) {
+      throw new Error("landing_page_unverified_font_source");
+    }
     if (resourceKind !== "module" && (!ref || ref.startsWith("#") || /^data:/i.test(ref))) return ref;
-    const target = fileReference(ref, path);
-    if (fontSource) validateFont?.(target.path);
+    const googleFont = resourceKind === "style" ? googleFontReference(ref) : undefined;
+    if (googleFont) inspection?.collectGoogleFont?.(googleFont);
+    const target = googleFont ? { path: googleFont.path, hash: "" } : fileReference(ref, path);
+    if (fontSource) inspection?.validateFont?.(target.path);
     const marker = render ? `__D23_${nonce}_${references.length}__` : "";
     references.push({ marker, path: target.path, kind: resourceKind });
     return render ? marker + target.hash : ref;
@@ -211,6 +218,30 @@ export function preparePreviewText(source: string, path: string, kind: PreviewTe
   return processPreviewText(source, path, kind);
 }
 
+export async function findGoogleFontReferences(
+  entryFile: string, files: readonly { path: string; data: Uint8Array }[],
+) {
+  const manifest = new Map(files.map(({ path, data }) => [path, data]));
+  const visited = new Set<string>();
+  const found = new Map<string, GoogleFontReference>();
+
+  async function read(path: string, kind: "entry" | "style") {
+    if (visited.has(path) || found.has(path)) return;
+    visited.add(path);
+    const bytes = manifest.get(path);
+    if (!bytes) return;
+    const template = await processPreviewText(utf8.decode(bytes), path, kind, {
+      collectGoogleFont(reference) { found.set(reference.path, reference); },
+    });
+    for (const reference of template.references) {
+      if (reference.kind === "style") await read(reference.path, "style");
+    }
+  }
+
+  await read(entryFile, "entry");
+  return [...found.values()];
+}
+
 export async function validatePreviewReferences(
   entryFile: string, files: readonly { path: string; contentType: string; data: Uint8Array }[],
 ) {
@@ -242,7 +273,7 @@ export async function validatePreviewReferences(
     if (visited.has(key)) return;
     visited.add(key);
     if (request.kind === "style") styles.add(path);
-    const template = await processPreviewText(utf8.decode(file.data), path, request.kind, validateFont);
+    const template = await processPreviewText(utf8.decode(file.data), path, request.kind, { validateFont });
     for (const resource of template.references) await visit(resource);
     for (const imported of template.imports) await visit({ kind: "module", path: imported.path });
     if (request.kind === "style") styles.delete(path);

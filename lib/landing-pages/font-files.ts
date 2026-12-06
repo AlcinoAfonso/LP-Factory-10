@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-
 const formats = new Map([
   ["font/woff2", { extension: ".woff2", signature: 0x774f4632, headerSize: 48 }],
   ["font/woff", { extension: ".woff", signature: 0x774f4646, headerSize: 44 }],
@@ -25,13 +23,6 @@ function matchesFontFormat({ path, contentType, data }: PackagedFile) {
     return tableCount > 0 && data.byteLength > format.headerSize + tableCount * 16;
   }
   return header.getUint16(12) > 0 && header.getUint32(8) === data.byteLength;
-}
-
-// The structured response carries text. Decode it before recording the original file.
-export function decodeFontFile(path: string, contentType: string, text: string): Uint8Array | null {
-  if (!text.length || text.length % 4 !== 0) return null;
-  const data = Buffer.from(text, "base64");
-  return data.toString("base64") === text && matchesFontFormat({ path, contentType, data }) ? data : null;
 }
 
 export function validatePackagedFont(file: PackagedFile, license: PackagedFile | undefined) {
