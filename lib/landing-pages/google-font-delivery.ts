@@ -12,6 +12,8 @@ const hash = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).
 const maxFontBytes = 8 * 1024 * 1024;
 const maxPackageBytes = 24 * 1024 * 1024;
 const maxTextBytes = 64 * 1024;
+// Defaults from the pinned publisher axis registry for the optical and stylistic axes.
+const googleCssAxisDefaults = [["opsz", 14], ["SOFT", 0], ["WONK", 0]] as const;
 
 class InvalidGoogleFont extends Error {}
 
@@ -87,18 +89,45 @@ async function readOfficialFile(url: string, limit: number, fetchFile: typeof fe
 const field = (text: string, key: string) =>
   new RegExp("^\\s*" + key + ': "([^"\\r\\n]+)"\\s*$', "m").exec(text)?.[1];
 
+const numericField = (text: string, key: string) =>
+  Number(new RegExp("^\\s*" + key + ": (-?\\d+(?:\\.\\d+)?)\\s*$", "m").exec(text)?.[1]);
+
+function metadataAxis(metadata: string, name: string) {
+  return [...metadata.matchAll(/^axes \{\r?\n([\s\S]*?)^\}/gm)]
+    .map((match) => match[1]).find((axis) => field(axis, "tag") === name) ?? "";
+}
+
+function variableAxes(filename: string) {
+  return filename.match(/\[([^\]]+)\]\.ttf$/)?.[1].split(",") ?? [];
+}
+
+function cssAxisSettings(metadata: string, filename: string) {
+  const settings: string[] = [];
+  const axes = variableAxes(filename);
+  const overrides = [...metadata.matchAll(/^registry_default_overrides \{\r?\n([\s\S]*?)^\}/gm)].map((block) => block[1]);
+  for (const [tag, defaultValue] of googleCssAxisDefaults) {
+    if (!axes.includes(tag)) continue;
+    const override = overrides.find((entry) => field(entry, "key") === tag);
+    const value = override ? numericField(override, "value") : defaultValue;
+    const axis = metadataAxis(metadata, tag);
+    const bounded = Math.max(numericField(axis, "min_value"), Math.min(numericField(axis, "max_value"), value));
+    if (Number.isFinite(bounded)) settings.push(JSON.stringify(tag) + " " + bounded);
+  }
+  // Google CSS can freeze unrequested axes that remain variable in the original TTF.
+  return settings.length ? " font-variation-settings: " + settings.join(", ") + ";" : "";
+}
+
 function metadataFace(metadata: string, face: Face) {
-  const axis = [...metadata.matchAll(/^axes \{\r?\n([\s\S]*?)^\}/gm)]
-    .map((match) => match[1]).find((value) => field(value, "tag") === "wght");
-  const min = Number(axis?.match(/^\s*min_value: ([\d.]+)\s*$/m)?.[1]);
-  const max = Number(axis?.match(/^\s*max_value: ([\d.]+)\s*$/m)?.[1]);
+  const axis = metadataAxis(metadata, "wght");
+  const min = numericField(axis, "min_value");
+  const max = numericField(axis, "max_value");
   const matches = [...metadata.matchAll(/^fonts \{\r?\n([\s\S]*?)^\}/gm)].map((match) => match[1])
     .filter((font) => field(font, "style") === face.style);
   for (const font of matches) {
     const filename = field(font, "filename");
     if (!filename || !/^[A-Za-z0-9][A-Za-z0-9 .,_\[\]-]*\.ttf$/.test(filename)) continue;
-    const variable = filename.match(/\[([^\]]+)\]\.ttf$/)?.[1].split(",").includes("wght");
-    const staticWeight = Number(font.match(/^\s*weight: (\d+)\s*$/m)?.[1]);
+    const variable = variableAxes(filename).includes("wght");
+    const staticWeight = numericField(font, "weight");
     if (variable ? min <= face.weight[0] && max >= face.weight[1] :
       staticWeight === face.weight[0] && staticWeight === face.weight[1]) return filename;
   }
@@ -162,7 +191,8 @@ export async function packageCreativeFonts(
         family = { metadata, metadataSha256: hash(metadataBytes), folder, license };
         families.set(familyKey, family);
       }
-      const source = family.folder + encodeURIComponent(metadataFace(family.metadata, face));
+      const filename = metadataFace(family.metadata, face);
+      const source = family.folder + encodeURIComponent(filename);
       let original = originals.get(source);
       if (!original) {
         const data = await readOfficialFile(source, maxFontBytes, fetchFile, deadline);
@@ -185,7 +215,8 @@ export async function packageCreativeFonts(
       }
       const cssWeight = face.weight[0] === face.weight[1] ? String(face.weight[0]) : face.weight.join(" ");
       rules.add('@font-face { font-family: ' + JSON.stringify(face.family) + '; font-style: ' + face.style +
-        '; font-weight: ' + cssWeight + '; font-display: ' + display + '; src: url("' + original.path.slice(directory.length) +
+        '; font-weight: ' + cssWeight + '; font-display: ' + display + ';' + cssAxisSettings(family.metadata, filename) +
+        ' src: url("' + original.path.slice(directory.length) +
         '") format("truetype"); }');
     }
     add({ path: reference.path, contentType: "text/css", data: Buffer.from([...rules].join("\n")) });

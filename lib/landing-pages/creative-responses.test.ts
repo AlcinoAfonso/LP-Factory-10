@@ -138,6 +138,8 @@ test("acquires fonts and publisher licenses for authored Google CSS before savin
   for (const weight of [400, 450, 650, 700]) {
     assert.match(Buffer.from(localStylesheet.data).toString("utf8"), new RegExp("font-weight: " + weight + ";"));
   }
+  assert.equal((Buffer.from(localStylesheet.data).toString("utf8")
+    .match(/font-variation-settings: "opsz" 14, "SOFT" 0, "WONK" 0;/g) ?? []).length, 2);
   const record = JSON.parse(Buffer.from(files.find(({ path }) => path.endsWith("/provenance.json"))!.data).toString("utf8"));
   assert.equal(record.revision, revision);
   assert.equal(record.license, "OFL-1.1");
