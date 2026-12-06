@@ -197,9 +197,14 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const html = '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><h1>Original</h1></body></html>';
   let outputHtml = html;
   let baseImages: string[] | undefined;
+  let fontSourceReads = 0;
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
   globalThis.fetch = async (_url, init) => {
+    if (String(_url).startsWith("https://raw.githubusercontent.com/google/fonts/")) {
+      fontSourceReads++;
+      return new Response(null, { status: 503 });
+    }
     if (init?.method === "POST") {
       providerPosts++;
       submitted = JSON.parse(String(init.body));
@@ -343,6 +348,21 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(operations.size, 1);
   assert.equal(executions.size, 1);
   assert.equal(run.occurrenceClosed, true);
+
+  // An unavailable font publisher fails the delivery without losing the provider's paid usage.
+  baseImages = [];
+  outputHtml = html.replace("</head>", '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces"></head>');
+  operations.clear();
+  executions.clear();
+  run = { ...run, state: "generating", startedAt, terminal: null, delivery: null, occurrenceClosed: false };
+  const uploadsBeforeFontFailure = uploads;
+  assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
+  assert.equal(run.state, "failed");
+  assert.equal(run.occurrenceClosed, true);
+  assert.equal(fontSourceReads, 2);
+  assert.equal(uploads, uploadsBeforeFontFailure);
+  assert.equal(providerPosts, 2);
+  assert.equal(operations.get(id)?.usage?.totalTokens, 34);
 });
 
 test("background recovery loads validated context independently of the prompt version", async () => {

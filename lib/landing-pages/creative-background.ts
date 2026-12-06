@@ -163,10 +163,17 @@ export async function completeCreativeBackground(
     }
   }
   if (parsed.ok) {
+    const authoredPage = parsed.value;
+    const acquire = () => packageCreativeFonts(authoredPage, run?.delivery?.googleFontsRevision);
     try {
-      parsed = { ok: true, value: await packageCreativeFonts(parsed.value, run.delivery?.googleFontsRevision) };
+      const page = await acquire().catch((error: unknown) => {
+        if (run?.terminal || isInvalidGoogleFont(error)) throw error;
+        return acquire();
+      });
+      parsed = { ok: true, value: page };
     } catch (error) {
-      if (!isInvalidGoogleFont(error)) throw error;
+      if (run.terminal) throw error;
+      // Fail the initial delivery after bounded acquisition attempts, even though OpenAI already ran.
       parsed = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" };
     }
   }

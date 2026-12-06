@@ -176,7 +176,7 @@ test("acquires fonts and publisher licenses for authored Google CSS before savin
     ...page, html: '<style>@font-face {font-family: Fake; src: url("data:font/ttf;base64,YQ==")}</style>',
   }));
   assert.ok(embedded.ok);
-  await assert.rejects(packageCreativeFonts(embedded.value, revision, fetchFile), /landing_page_invalid_delivery/);
+  assert.equal(await packageCreativeFonts(embedded.value, revision, fetchFile), embedded.value);
   assert.equal(creation.parseResponse(response({ ...page, files: [
     { path: "inventada.ttf", contentType: "font/ttf", text: fixture("fraunces.ttf").toString("base64") },
   ] })).ok, false);

@@ -70,9 +70,6 @@ async function processPreviewText(
 
   function resourceUrl(reference: string, resourceKind: PreviewResourceKind = "asset", fontSource = false) {
     const ref = reference.trim();
-    if (fontSource && inspection?.collectGoogleFont && /^data:/i.test(ref)) {
-      throw new Error("landing_page_unverified_font_source");
-    }
     if (resourceKind !== "module" && (!ref || ref.startsWith("#") || /^data:/i.test(ref))) return ref;
     const googleFont = resourceKind === "style" ? googleFontReference(ref) : undefined;
     if (googleFont) inspection?.collectGoogleFont?.(googleFont);

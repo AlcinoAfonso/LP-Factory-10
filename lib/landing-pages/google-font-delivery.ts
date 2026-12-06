@@ -55,8 +55,9 @@ function parseFamily(specifier: string, legacy: boolean): Face[] {
   });
 }
 
-async function readOfficialFile(url: string, limit: number, fetchFile: typeof fetch) {
-  const response = await fetchFile(url, { redirect: "error", signal: AbortSignal.timeout(8_000) });
+async function readOfficialFile(url: string, limit: number, fetchFile: typeof fetch, deadline: AbortSignal) {
+  const signal = AbortSignal.any([deadline, AbortSignal.timeout(8_000)]);
+  const response = await fetchFile(url, { redirect: "error", signal });
   if (response.status === 404) {
     await response.body?.cancel();
     throw new InvalidGoogleFont("landing_page_google_font_source_missing");
@@ -116,6 +117,7 @@ export async function packageCreativeFonts(
   }
   if (!references.length) return page;
   if (references.length > 10) throw new InvalidGoogleFont("landing_page_google_font_stylesheet_count");
+  const deadline = AbortSignal.timeout(15_000);
   const files = [...page.files];
   const paths = new Set(files.map((file) => file.path));
   const families = new Map<string, {
@@ -147,12 +149,12 @@ export async function packageCreativeFonts(
       if (!family) {
         if (families.size >= 10) throw new InvalidGoogleFont("landing_page_google_font_family_count");
         const folder = publisher + revision + "/ofl/" + familyKey.replace(/[^a-z0-9]/g, "") + "/";
-        const metadataBytes = await readOfficialFile(folder + "METADATA.pb", maxTextBytes, fetchFile);
+        const metadataBytes = await readOfficialFile(folder + "METADATA.pb", maxTextBytes, fetchFile, deadline);
         const metadata = utf8.decode(metadataBytes);
         if (field(metadata, "name")?.toLowerCase() !== familyKey || field(metadata, "license") !== "OFL") {
           throw new InvalidGoogleFont("landing_page_google_font_license_unverified");
         }
-        const license = await readOfficialFile(folder + "OFL.txt", maxTextBytes, fetchFile);
+        const license = await readOfficialFile(folder + "OFL.txt", maxTextBytes, fetchFile, deadline);
         const licenseText = utf8.decode(license);
         if (!/^copyright\b/im.test(licenseText) || !/^SIL OPEN FONT LICENSE Version 1\.1\b/im.test(licenseText)) {
           throw new InvalidGoogleFont("landing_page_google_font_license_unverified");
@@ -163,7 +165,7 @@ export async function packageCreativeFonts(
       const source = family.folder + encodeURIComponent(metadataFace(family.metadata, face));
       let original = originals.get(source);
       if (!original) {
-        const data = await readOfficialFile(source, maxFontBytes, fetchFile);
+        const data = await readOfficialFile(source, maxFontBytes, fetchFile, deadline);
         const path = directory + hash(source) + ".ttf";
         const binary = { path, contentType: "font/ttf", data };
         const license = { path: path + ".license.txt", contentType: "text/plain", data: family.license };
