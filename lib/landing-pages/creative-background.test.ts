@@ -363,6 +363,8 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(uploads, uploadsBeforeFontFailure);
   assert.equal(providerPosts, 2);
   assert.equal(operations.get(id)?.usage?.totalTokens, 34);
+  assert.equal(operations.get(id)?.result, "success");
+  assert.equal(operations.get(id)?.failureCategory, null);
 });
 
 test("background recovery loads validated context independently of the prompt version", async () => {

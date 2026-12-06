@@ -162,22 +162,26 @@ export async function completeCreativeBackground(
       parsed = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" };
     }
   }
-  if (parsed.ok) {
-    const authoredPage = parsed.value;
+  let page = parsed.ok ? parsed.value : undefined;
+  if (page) {
+    const authoredPage = page;
     const acquire = () => packageCreativeFonts(authoredPage, run?.delivery?.googleFontsRevision);
     try {
-      const page = await acquire().catch((error: unknown) => {
+      page = await acquire().catch((error: unknown) => {
         if (run?.terminal || isInvalidGoogleFont(error)) throw error;
         return acquire();
       });
-      parsed = { ok: true, value: page };
     } catch (error) {
       if (run.terminal) throw error;
-      // Fail the initial delivery after bounded acquisition attempts, even though OpenAI already ran.
-      parsed = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" };
+      page = undefined;
+      if (isInvalidGoogleFont(error)) {
+        parsed = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" };
+      } else {
+        // Source downtime fails the delivery while preserving the completed provider operation.
+        logBackground(run, "font_source_unavailable");
+      }
     }
   }
-  const page = parsed.ok ? parsed.value : undefined;
   if (!run.terminal) {
     const terminal = creativeTerminalEvidence(run.configuration, {
       result: parsed.ok ? "success" : "failure", failureCategory: parsed.ok ? null : parsed.kind,
