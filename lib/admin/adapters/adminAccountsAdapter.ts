@@ -11,13 +11,33 @@ import {
 import { getAdminNicheResolutionDetail } from "./adminNicheResolutionsAdapter";
 import type { AdminAccountDetail, AdminAccountListItem, AdminFilters, AdminListResult } from "./adminReadOnlyTypes";
 
-export async function listAdminAccounts(filters: AdminFilters = {}): Promise<AdminListResult<AdminAccountListItem>> {
+type AdminAccountNicheFields = {
+  official_niche: { description: string } | null;
+  primary_taxonomy: Array<{ taxon: { name: string } | null }>;
+  operational_niche: { user_rewrite_input: string | null } | null;
+  profile: { niche: string | null } | null;
+};
+
+export async function listAdminAccounts(
+  filters: AdminFilters = {},
+): Promise<AdminListResult<AdminAccountListItem & { niche: string | null }>> {
   const supabase = createServiceClient();
   const search = cleanAdminSearch(filters.search);
 
   let query: any = supabase
     .from("accounts")
-    .select("id,name,subdomain,domain,status,created_at,setup_completed_at", { count: "exact" })
+    .select(`
+      id,name,subdomain,domain,status,created_at,setup_completed_at,
+      official_niche:account_official_niches(description),
+      primary_taxonomy:account_taxonomy(taxon:business_taxons(name)),
+      operational_niche:account_niche_resolutions(user_rewrite_input),
+      profile:account_profiles(niche)
+    `, { count: "exact" })
+    .eq("primary_taxonomy.is_primary", true)
+    .eq("primary_taxonomy.status", "active")
+    .eq("primary_taxonomy.taxon.is_active", true)
+    .eq("operational_niche.user_resolution_status", "confirmed")
+    .is("operational_niche.user_selected_taxon_id", null)
     .order("created_at", { ascending: false })
     .limit(ADMIN_PAGE_SIZE);
 
@@ -31,7 +51,20 @@ export async function listAdminAccounts(filters: AdminFilters = {}): Promise<Adm
     return { items: [], total: 0, error: "failed_to_list_accounts" };
   }
 
-  return { items: ((data as any[]) ?? []).map(mapAdminAccount), total: count ?? 0, error: null };
+  const rows: AdminAccountNicheFields[] = data ?? [];
+  return {
+    items: rows.map((row) => {
+      const niche = row.official_niche?.description
+        || row.primary_taxonomy[0]?.taxon?.name
+        || row.operational_niche?.user_rewrite_input?.replace(/\s+/g, " ").trim()
+        || row.profile?.niche?.trim()
+        || null;
+
+      return { ...mapAdminAccount(row), niche };
+    }),
+    total: count ?? 0,
+    error: null,
+  };
 }
 
 export async function getAdminAccountDetail(accountId: string): Promise<AdminAccountDetail | null> {
