@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import {
   confirmOpenAiCostAdmission, landingPageCostContext, openAiCostRecorder,
   openAiCostImageGenerationEvidence, openAiCostResponseEvidence, openAiCostWebSearchCallCount,
-  type OpenAiCostOperationTerminal,
+  isOpenAiActiveCostTrackingEnabled, type OpenAiCostOperationContext, type OpenAiCostOperationTerminal,
 } from "../openai-costs";
 import { activeCostTrackingAdapter } from "../openai-costs/adapters/activeCostTrackingAdapter";
 import { parseOpenAiProviderErrorMetadata } from "../openai-costs/provider-error-metadata";
@@ -33,7 +33,32 @@ export function admitCreativeBackground(run: CreativeBackgroundRun) {
   });
 }
 
-export type CreativeBackgroundTerminal = Omit<OpenAiCostOperationTerminal, "operationId">;
+export async function admitCreativeAgentOperation(
+  client: Parameters<typeof import("./creative-background-persistence").readCreativeBackground>[0],
+  run: CreativeBackgroundRun,
+  input: Pick<OpenAiCostOperationContext, "operationId" | "sequence" | "model" | "reasoningEffort" | "startedAt">,
+) {
+  if (!isOpenAiActiveCostTrackingEnabled(run.environment)) return false;
+  const { source, revision, promptVersion } = run.configuration;
+  if (await openAiCostRecorder.startOperation({
+    ...input, executionId: run.id, admissionScope: { environment: run.environment, workload: "landing_page_creative" },
+    configurationSource: source, configurationRevision: revision, promptVersion, requestId: input.operationId,
+  })) return true;
+  // A duplicate admission receipt is false even if the first write committed.
+  // The caller still needs its independent provider idempotency key or attempt lock.
+  const { data, error } = await client.from("openai_cost_operations").select("id")
+    .eq("id", input.operationId).eq("execution_id", run.id).eq("request_id", input.operationId)
+    .eq("sequence", input.sequence).eq("model", input.model).eq("reasoning_effort", input.reasoningEffort)
+    .eq("configuration_source", source).eq("configuration_revision", revision).eq("prompt_version", promptVersion)
+    .eq("started_at", input.startedAt).is("finished_at", null).maybeSingle();
+  return !error && Boolean(data);
+}
+
+export type CreativeBackgroundTerminal = Omit<OpenAiCostOperationTerminal, "operationId"> & {
+  executionResult?: "success" | "failure";
+  executionFinishedAt?: string;
+  additionalOperations?: OpenAiCostOperationTerminal[];
+};
 
 export function creativeTerminalEvidence(
   configuration: CreativeBackgroundConfiguration,
@@ -63,8 +88,11 @@ export async function finishCreativeBackgroundFinance(run: CreativeBackgroundRun
   // The existing recorder's synchronous finish is best-effort. Here the existing adapter
   // must confirm both idempotent writes before acknowledging completion.
   await activeCostTrackingAdapter.finishOperation({ ...terminal, operationId: run.id });
+  await Promise.all(terminal.additionalOperations?.map((operation) => activeCostTrackingAdapter.finishOperation(operation)) ?? []);
   await activeCostTrackingAdapter.finishExecution({
-    executionId: run.id, result: terminal.result, failureCategory: terminal.failureCategory, finishedAt: terminal.finishedAt,
+    executionId: run.id, result: terminal.executionResult ?? terminal.result,
+    failureCategory: terminal.executionResult === "failure" ? "provider_error" : terminal.failureCategory,
+    finishedAt: terminal.executionFinishedAt ?? terminal.finishedAt,
   });
 }
 

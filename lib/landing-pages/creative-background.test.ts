@@ -23,6 +23,25 @@ test("webhook signature covers the original bytes and rejects stale timestamps",
   assert.equal(readCreativeWebhook(body, headers, key, now + 301_000), null);
 });
 
+test("signed Agents events accept only session IDs and leave Responses routing intact", () => {
+  const key = Buffer.alloc(32, 28);
+  const timestamp = "1796040000";
+  const id = "wh_agents";
+  function read(type: string, providerId: string) {
+    const body = Buffer.from(JSON.stringify({ type, data: { id: providerId } }));
+    const signature = createHmac("sha256", key).update(id + "." + timestamp + ".").update(body).digest("base64");
+    return readCreativeWebhook(body, new Headers({
+      "webhook-id": id, "webhook-timestamp": timestamp, "webhook-signature": "v1," + signature,
+    }), key, Number(timestamp) * 1000);
+  }
+  for (const event of ["agent.session.created", "agent.session.action_required", "agent.session.idle", "agent.session.failed"]) {
+    assert.deepEqual(read(event, "sess_bound"), { sessionId: "sess_bound", responseId: null });
+    assert.equal(read(event, "resp_existing"), null);
+  }
+  assert.deepEqual(read("response.completed", "resp_existing"), { responseId: "resp_existing" });
+  assert.equal(read("response.completed", "sess_bound"), null);
+});
+
 test("lost acceptance, delayed callback, transient Storage failure and duplicate events converge without a session", async (t) => {
   const id = "00000000-0000-4000-8000-000000000004";
   const accountId = "00000000-0000-4000-8000-000000000001";
@@ -50,6 +69,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const operations = new Map<string, OpenAiCostOperationTerminal>();
   const executions = new Map<string, OpenAiCostExecutionTerminal>();
   const admissions: string[] = [];
+  let replayAdmission = false;
   let closed = 0;
   let closureReceipt = true;
   let ledgerClosedAt: string | null = null;
@@ -72,7 +92,11 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   };
   const recorder = {
     startExecution: async ({ executionId }: { executionId: string }) => { assert.equal(executionId, id); return true; },
-    startOperation: async ({ operationId }: { operationId: string }) => { admissions.push(operationId); return true; },
+    startOperation: async ({ operationId }: { operationId: string }) => {
+      if (replayAdmission) return false;
+      admissions.push(operationId);
+      return true;
+    },
     finishOperation: async (terminal: OpenAiCostOperationTerminal) => {
       const existing = operations.get(terminal.operationId);
       if (existing) assert.deepEqual(terminal, existing);
@@ -106,6 +130,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     if (name === "../openai-costs/adapters/activeCostTrackingAdapter") return { activeCostTrackingAdapter: recorder };
     if (name === "../openai-costs") return {
       ...realLoad.call(this, name, parent, isMain) as object, openAiCostRecorder: recorder,
+      isOpenAiActiveCostTrackingEnabled: () => true,
       closeOpenAiCostOccurrence: async ({ occurrenceId }: { occurrenceId: string }) => {
         closureOccurrenceId = occurrenceId;
         if (closureReceipt) closed = 1;
@@ -151,6 +176,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   };
   const { completeCreativeBackground, dispatchCreativeBackground, recoverCreativeBackground } = await import("./creative-background")
     .catch((error: unknown) => { loader._load = realLoad; throw error; });
+  const { admitCreativeAgentOperation } = await import("./creative-background-finance");
   const { prepareCreativeInput, selectCreativeImages } = await import("./creative-input").finally(() => { loader._load = realLoad; });
   const client = { from: (table: string) => {
     const filters = new Map<string, string>();
@@ -343,6 +369,29 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(operations.size, 1);
   assert.equal(executions.size, 1);
   assert.equal(run.occurrenceClosed, true);
+
+  replayAdmission = true;
+  const operationId = "00000000-0000-4000-8000-000000000099";
+  const operation = { operationId, sequence: 2, model: run.configuration.imageModel, reasoningEffort: "not_applicable" as const, startedAt };
+  const ledger = { from(table: string) {
+    assert.equal(table, "openai_cost_operations");
+    const filters: Record<string, unknown> = {};
+    const row = {
+      id: operationId, execution_id: run.id, request_id: operationId, sequence: 2, model: operation.model,
+      reasoning_effort: operation.reasoningEffort, started_at: startedAt, finished_at: null,
+      configuration_source: run.configuration.source, configuration_revision: run.configuration.revision,
+      prompt_version: run.configuration.promptVersion,
+    };
+    const query = {
+      select: () => query,
+      eq: (column: string, value: unknown) => { filters[column] = value; return query; },
+      is: (column: string, value: null) => { filters[column] = value; return query; },
+      maybeSingle: async () => ({ error: null, data: Object.entries(row).every(([column, value]) => filters[column] === value) ? { id: operationId } : null }),
+    };
+    return query;
+  } } as unknown as Parameters<typeof admitCreativeAgentOperation>[0];
+  assert.equal(await admitCreativeAgentOperation(ledger, run, operation), true);
+  assert.equal(await admitCreativeAgentOperation(ledger, run, { ...operation, sequence: 3 }), false);
 });
 
 test("background recovery loads validated context independently of the prompt version", async () => {

@@ -25,7 +25,7 @@ Utilize Web Search e geração de imagens quando considerar que esses recursos p
 
 Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
-const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
+export const creativeCreationInstructions = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
 
 Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão, com elegância visual em qualquer tamanho de tela.
 
@@ -107,7 +107,7 @@ type CreativeInputPart = { type: "input_text"; text: string } |
   { type: "input_image"; image_url: string; detail: "auto" };
 
 export function creativeCreationRequest(tools: CreativeCreationTools, content: readonly CreativeInputPart[]) {
-  return creationRequest(tools, creationPrompt, creativeCreationPromptVersion, [{ role: "user", content }], personalizedCreationSchema);
+  return creationRequest(tools, creativeCreationInstructions, creativeCreationPromptVersion, [{ role: "user", content }], personalizedCreationSchema);
 }
 
 export function legacyCreativeCreationRequest(input: CreativeCreationTools & { niche: string }) {

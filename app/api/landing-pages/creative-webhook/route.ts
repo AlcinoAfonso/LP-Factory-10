@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { completeCreativeBackground } from "../../../../lib/landing-pages/creative-background";
+import { completeCreativeAgents } from "../../../../lib/landing-pages/creative-agents";
 import { creativeWebhookKey, readCreativeWebhook } from "../../../../lib/landing-pages/creative-webhook";
 import { resolveOpenAiWorkloadEnvironment } from "../../../../lib/openai-workloads";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -12,12 +13,17 @@ export async function POST(request: Request) {
   if (!key) return new Response(null, { status: 503 });
   const event = readCreativeWebhook(Buffer.from(await request.arrayBuffer()), request.headers, key);
   if (!event) return new Response(null, { status: 400 });
-  if (!event.responseId) return new Response(null, { status: 204 });
+  const sessionId = "sessionId" in event ? event.sessionId : undefined;
+  if (!event.responseId && !sessionId) return new Response(null, { status: 204 });
 
   const environment = resolveOpenAiWorkloadEnvironment();
+  if (sessionId && environment !== "production") return new Response(null, { status: 204 });
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (environment === "unknown" || !apiKey) return new Response(null, { status: 503 });
-  const completion = completeCreativeBackground(createServiceClient(), apiKey, environment, event.responseId).catch(() => {
+  const client = createServiceClient();
+  const completion = (sessionId
+    ? completeCreativeAgents(client, apiKey, sessionId)
+    : completeCreativeBackground(client, apiKey, environment, event.responseId!)).catch(() => {
     console.warn(JSON.stringify({ event: "landing_page_creative_background", outcome: "webhook_retry" }));
     return false;
   });

@@ -115,12 +115,16 @@ export function selectCreativeImages(page: CreativePage, snapshot: CreativeInput
   });
 }
 
+export async function readFrozenCreativeImage(client: Client, accountId: string, source: ImageSource) {
+  const original = await readImage(client, accountId, source.itemId, source.originalPath, source.contentType);
+  if (original.digest !== source.digest) throw new Error("landing_page_base_material_changed");
+  return { path: source.path, contentType: source.contentType, data: original.bytes };
+}
+
 export async function materializeCreativeImages(client: Client, accountId: string, page: CreativePage, images: readonly ImageSource[]) {
   const files = [...page.files];
   for (const image of images) {
-    const original = await readImage(client, accountId, image.itemId, image.originalPath, image.contentType);
-    if (original.digest !== image.digest) throw new Error("landing_page_base_material_changed");
-    files.push({ path: image.path, contentType: image.contentType, data: original.bytes });
+    files.push(await readFrozenCreativeImage(client, accountId, image));
   }
   return { ...page, files };
 }

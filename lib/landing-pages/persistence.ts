@@ -338,6 +338,32 @@ export async function readLandingPageDeliveryFiles(
   return files;
 }
 
+export function landingPageGenerationStorage(
+  writer: LandingPageWriteAuthority, landingPageId: string, generationId: string,
+) {
+  const id = normalizeId(landingPageId);
+  const generation = normalizeId(generationId);
+  const storage = writer.client.storage.from(BUCKET);
+  const key = (file: string) => {
+    if (!/^[a-f0-9]{64}\.(json|png)$/.test(file)) throw new Error("landing_page_invalid_generation_file");
+    return versionFileKey(writer.accountId, id, generation, "_generation/" + file);
+  };
+  return {
+    async write(file: string, data: Uint8Array, contentType: "application/json" | "image/png") {
+      const { error } = await storage.upload(key(file), data, { contentType, upsert: false });
+      if (!error) return true;
+      if ("statusCode" in error && error.statusCode === "409") return false;
+      throw new Error("landing_page_generation_storage_write_failed");
+    },
+    async read(file: string) {
+      const { data, error } = await storage.download(key(file));
+      if (error && (("status" in error && error.status === 404) || ("statusCode" in error && error.statusCode === "404"))) return null;
+      if (error || !data) throw new Error("landing_page_generation_storage_read_failed");
+      return new Uint8Array(await data.arrayBuffer());
+    },
+  };
+}
+
 export async function readLandingPageFile(
   accountSubdomain: string, landingPageId: string, versionId: string, request: PreviewRequest,
 ) {
