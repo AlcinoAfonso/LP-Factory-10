@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { creativeCreationRequest, creativeDialogueRequest, legacyCreativeCreationRequest } from "./creative-responses";
 import { validatePreviewReferences } from "./preview-document";
@@ -90,4 +91,45 @@ test("returns a page with or without generated images and preserves referenced b
   assert.equal(creation.parseResponse(response({
     ...imagePage, files: [{ path: "assets/hero.png", contentType: "text/plain", text: "duplicate" }],
   }, output)).ok, false);
+});
+
+test("preserves licensed font binaries across the creative delivery and preview reference checks", async () => {
+  const fixture = (path: string) => readFileSync(new URL("./fixtures/d23a-fonts/" + path, import.meta.url));
+  const families = ["fraunces.woff2", "plus-jakarta-sans.woff2"];
+  const licenseFiles = families.map((name) => ({
+    path: name + ".license.txt", contentType: "text/plain", text: fixture(name + ".license.txt").toString("utf8"),
+  }));
+  const fontFiles = families.map((path) => ({
+    path, contentType: "font/woff2", text: fixture(path).toString("base64"),
+  }));
+  const specimen = {
+    ...page, html: fixture("index.html").toString("utf8"),
+    files: [{ path: "typography.css", contentType: "text/css", text: fixture("typography.css").toString("utf8") },
+      ...fontFiles, ...licenseFiles],
+  };
+  const parsed = creation.parseResponse(response(specimen));
+  assert.ok(parsed.ok);
+  const { entryFile, files } = parsed.value;
+  await validatePreviewReferences(entryFile, files);
+  for (const name of [...families, ...licenseFiles.map(({ path }) => path)]) {
+    assert.deepEqual(Buffer.from(files.find(({ path }) => path === name)!.data), fixture(name));
+  }
+
+  await assert.rejects(validatePreviewReferences(entryFile, files.filter(({ path }) => path !== licenseFiles[0].path)),
+    /landing_page_font_license_missing/);
+  await assert.rejects(validatePreviewReferences(entryFile, files.filter(({ path }) => path !== families[0])),
+    /landing_page_preview_file_missing/);
+  await assert.rejects(validatePreviewReferences(entryFile, files.map((file) =>
+    file.path === families[0] ? { ...file, contentType: "text/plain" } : file)), /landing_page_invalid_font/);
+  for (const text of [fontFiles[0].text.slice(0, -4), "abcd!", "d09GMg=="]) {
+    assert.equal(creation.parseResponse(response({ ...page, files: [{ ...fontFiles[0], text }] })).ok, false);
+  }
+  for (const reference of [
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces">',
+    '<style>@font-face {font-family: Fraunces; src: url(https://fonts.gstatic.com/a.woff2)}</style>',
+  ]) {
+    await assert.rejects(validatePreviewReferences(entryFile, [
+      { path: entryFile, contentType: "text/html", data: Buffer.from(reference) },
+    ]), /landing_page_external_resource/);
+  }
 });

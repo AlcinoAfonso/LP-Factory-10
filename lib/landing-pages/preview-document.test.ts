@@ -11,7 +11,9 @@ import { preparePreviewText, validatePreviewReferences } from "./preview-documen
 import { renderPreviewFrame } from "./preview-frame";
 import { previewFrameConnect, type PreviewRequest, type PreviewTemplate } from "./preview-protocol";
 
-const file = (path: string, content: string | Buffer) => ({ path, data: typeof content === "string" ? Buffer.from(content) : content });
+const file = (path: string, content: string | Buffer) => ({
+  path, contentType: "text/plain", data: typeof content === "string" ? Buffer.from(content) : content,
+});
 const entryFile = "pages/index.html";
 const html = (content: string) => file(entryFile, `<!doctype html><html>${content}</html>`);
 
