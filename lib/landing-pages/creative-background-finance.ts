@@ -33,7 +33,11 @@ export function admitCreativeBackground(run: CreativeBackgroundRun) {
   });
 }
 
-export type CreativeBackgroundTerminal = Omit<OpenAiCostOperationTerminal, "operationId">;
+export type CreativeBackgroundTerminal = Omit<OpenAiCostOperationTerminal, "operationId"> & {
+  executionResult?: "success" | "failure";
+  executionFinishedAt?: string;
+  additionalOperations?: OpenAiCostOperationTerminal[];
+};
 
 export function creativeTerminalEvidence(
   configuration: CreativeBackgroundConfiguration,
@@ -63,8 +67,11 @@ export async function finishCreativeBackgroundFinance(run: CreativeBackgroundRun
   // The existing recorder's synchronous finish is best-effort. Here the existing adapter
   // must confirm both idempotent writes before acknowledging completion.
   await activeCostTrackingAdapter.finishOperation({ ...terminal, operationId: run.id });
+  await Promise.all(terminal.additionalOperations?.map((operation) => activeCostTrackingAdapter.finishOperation(operation)) ?? []);
   await activeCostTrackingAdapter.finishExecution({
-    executionId: run.id, result: terminal.result, failureCategory: terminal.failureCategory, finishedAt: terminal.finishedAt,
+    executionId: run.id, result: terminal.executionResult ?? terminal.result,
+    failureCategory: terminal.executionResult === "failure" ? "provider_error" : terminal.failureCategory,
+    finishedAt: terminal.executionFinishedAt ?? terminal.finishedAt,
   });
 }
 

@@ -6,7 +6,7 @@ import { openAiReasoningEfforts, openAiWorkloadFailureCategories } from "../open
 import type { CreativeBackgroundTerminal } from "./creative-background-finance";
 import { creativeDeliverySchema } from "./creative-dialogue-persistence";
 import { creativeInputSnapshot, type CreativeInputSnapshot } from "./creative-input";
-import { creativeResponseId } from "./creative-webhook";
+import { creativeAgentSessionId, creativeResponseId } from "./creative-webhook";
 
 type Client = ReturnType<typeof createServiceClient>;
 const environments = ["production", "preview", "development"] as const;
@@ -18,6 +18,7 @@ export const creativeBackgroundConfiguration = z.object({
   reasoningEffort: z.enum(openAiReasoningEfforts), serviceTier: z.enum(["default", "fast", "ultrafast"]),
   source: z.enum(["repo_catalog", "supabase_operational"]), revision: z.string().min(1),
   promptVersion: z.string().min(1),
+  transport: z.literal("agents").optional(),
 });
 export type CreativeBackgroundConfiguration = z.infer<typeof creativeBackgroundConfiguration>;
 
@@ -35,9 +36,16 @@ const runSchema = z.object({
   creative_generation_state: z.enum(["generating", "saving", "saved", "failed", "uncertain"]),
   creative_generation_started_at: z.string().nullable(), creative_occurrence_closed: z.boolean(),
   creative_delivery: creativeDeliverySchema.nullable(),
-  creative_response_id: creativeResponseId.nullable(), creative_background_configuration: creativeBackgroundConfiguration,
+  creative_response_id: z.union([creativeResponseId, creativeAgentSessionId]).nullable(),
+  creative_background_configuration: creativeBackgroundConfiguration,
   creative_background_terminal: terminalSchema.nullable(),
   creative_input_snapshot: creativeInputSnapshot.nullish(),
+}).refine((row) => {
+  if (row.creative_background_configuration.transport === "agents") {
+    return row.creative_environment === "preview" &&
+      (row.creative_response_id === null || creativeAgentSessionId.safeParse(row.creative_response_id).success);
+  }
+  return row.creative_response_id === null || creativeResponseId.safeParse(row.creative_response_id).success;
 });
 
 export async function readCreativeBackground(

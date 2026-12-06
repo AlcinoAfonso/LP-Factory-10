@@ -17,6 +17,7 @@ import { prepareCreativeInput } from "./creative-input";
 import { prepareCreativeCreation, prepareCreativeDialogue, saveCreativeDelivery } from "./creative-operations";
 import { creativeCreationPromptVersion, creativeCreationRequest, legacyCreativeCreationPromptVersion, type CreativePage } from "./creative-responses";
 import { creativeWebhookKey } from "./creative-webhook";
+import { completeCreativeAgents, creativeAgentAccount, creativeAgentFixture, creativeAgentsPreview, dispatchCreativeAgents } from "./creative-agents";
 import { readLandingPageCreationBrief, readLandingPageDeliveryFiles, readLandingPageVersion, requireAccess } from "./persistence";
 
 const workload = "landing_page_creative";
@@ -57,17 +58,27 @@ export async function startCreativeBriefGeneration(account: string, landingPageI
   if (!brief) return "unavailable";
   const runtime = await creativeRuntime(accountId, landingPageId);
   if (!runtime) return "unavailable";
+  const agents = creativeAgentsPreview();
+  if (agents && (process.env.D23_AGENTS_PAID_TEST_ENABLED !== "true" || !creativeAgentAccount(accountId) ||
+    runtime.configuration.model !== "gpt-6.2-sol" || runtime.configuration.reasoningEffort !== "high" ||
+    runtime.configuration.serviceTier !== "default")) return "unavailable";
   const configuration = creativeBackgroundConfiguration.safeParse({
     ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
+    ...(agents && { transport: "agents" }),
   });
   if (!configuration.success) return "unavailable";
   try {
     const { snapshot, input } = await prepareCreativeInput(client, accountId, brief);
+    if (agents && !creativeAgentFixture(snapshot)) return "unavailable";
     const generationId = crypto.randomUUID();
     if (!await claimCreativeBrief(client, accountId, landingPageId, actorId, generationId,
       runtime.environment, configuration.data, snapshot)) return "stale";
     const run = await readCreativeBackground(client, runtime.environment, { id: generationId, accountId, landingPageId });
     if (!run?.snapshot || run.state !== "generating") return "stale";
+    if (agents) {
+      const context = input[0];
+      return context?.type === "input_text" ? await dispatchCreativeAgents(client, runtime.apiKey, run, context.text) : "unavailable";
+    }
     const { request } = creativeCreationRequest(creativeTools(configuration.data.imageModel), input);
     return await dispatchCreativeBackground(client, runtime.apiKey, run, request);
   } catch {
@@ -105,7 +116,7 @@ export async function createApprovedLandingPage(
   account: string, landingPageId: string, synthesisId?: string,
 ): Promise<CreativeActionStatus> {
   const { accountId, client } = await requireAccess(account, true);
-  if (!creativeRequestsEnabled()) return "unavailable";
+  if (!creativeRequestsEnabled() || creativeAgentsPreview()) return "unavailable";
   const conversation = await readCreativeDialogue(account, landingPageId);
   if (!conversation) return "unavailable";
   const runtime = await creativeRuntime(accountId, landingPageId, conversation);
@@ -143,7 +154,15 @@ export async function recoverCreativeOperation(account: string, landingPageId: s
     const run = await readCreativeBackground(client, environment, { id: generation.id, accountId, landingPageId });
     if (!run) return "unavailable";
     if (!run.occurrenceClosed) {
-      await recoverCreativeBackground(client, apiKey, run, creativeOperationExpired(run.startedAt));
+      if (run.configuration.transport === "agents") {
+        if (run.responseId && apiKey && creativeAgentAccount(accountId)) {
+          await completeCreativeAgents(client, apiKey, run.responseId);
+        } else if (!run.responseId) {
+          await recoverCreativeBackground(client, undefined, run, creativeOperationExpired(run.startedAt));
+        }
+      } else {
+        await recoverCreativeBackground(client, apiKey, run, creativeOperationExpired(run.startedAt));
+      }
     }
     const latest = await readCreativeDialogue(account, landingPageId);
     if (latest?.generation?.state === "saved") return "saved";

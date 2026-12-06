@@ -61,7 +61,7 @@ test("eligible accounts dispatch once under existing controls and historical gen
           delivery: null, occurrenceClosed: false, background: true } };
         return true;
       },
-      readCreativeBackground: async () => state.generation && { ...state.generation, snapshot: reserved },
+      readCreativeBackground: async () => state.generation && { ...state.generation, snapshot: reserved, configuration },
     };
     if (name === "./creative-input") return {
       prepareCreativeInput: async (_client: unknown, scope: string) => {

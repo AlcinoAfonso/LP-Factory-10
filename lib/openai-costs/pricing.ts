@@ -180,6 +180,34 @@ type PricingInput = Readonly<{
 export function calculateOpenAiOperationCost(input: PricingInput,
   catalog: OpenAiCostPricingCatalog = selectPricingCatalog(input.startedAt, input.appliedModel)): OpenAiCostFinancialTerminal {
   if (input.modality === "audio_transcription") return calculateTranscriptionCost(input);
+  if (input.modality === "images_api") {
+    const image = calculateImageGenerationCost(input.imageGeneration, input.startedAt);
+    const snapshot = {
+      modality: input.modality, appliedServiceTier: null,
+      imageGeneration: image.ok ? image.snapshot : input.imageGeneration ?? null,
+    };
+    if (!image.ok || !image.snapshot || input.imageGeneration?.callCount !== 1) {
+      return { ...unavailable(image.ok ? "images_api_usage_unavailable" : image.reason), pricingSnapshot: snapshot };
+    }
+    return {
+      ...unavailable("pricing_not_evaluated"),
+      costStatus: "calculated", costUnavailableReason: null, costUsd: formatDecimal(image.cost),
+      pricingVersion: OPENAI_IMAGE_TOOL_PRICING_VERSION, pricingEffectiveAt: OPENAI_IMAGE_TOOL_PRICING_EFFECTIVE_AT,
+      pricingSnapshot: snapshot,
+    };
+  }
+  if (input.modality === "agents_text") {
+    // The turn's token and search usage does not report container billing intervals.
+    const known = calculateOpenAiOperationCost({ ...input, modality: "responses_text" }, catalog);
+    return {
+      ...known, costStatus: "unavailable", costUsd: null,
+      costUnavailableReason: "agents_sandbox_charge_unavailable",
+      pricingSnapshot: {
+        ...known.pricingSnapshot, modality: input.modality, knownModelAndSearchUsd: known.costUsd,
+        modelAndSearchUnavailableReason: known.costUnavailableReason, sandboxCostUsd: null,
+      },
+    };
+  }
   const evidence = Object.freeze({
     requestedServiceTier: safeTier(input.requestedServiceTier),
     appliedServiceTier: safeTier(input.appliedServiceTier),

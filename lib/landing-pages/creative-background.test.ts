@@ -23,6 +23,25 @@ test("webhook signature covers the original bytes and rejects stale timestamps",
   assert.equal(readCreativeWebhook(body, headers, key, now + 301_000), null);
 });
 
+test("signed Agents events accept only session IDs and leave Responses routing intact", () => {
+  const key = Buffer.alloc(32, 28);
+  const timestamp = "1796040000";
+  const id = "wh_agents";
+  function read(type: string, providerId: string) {
+    const body = Buffer.from(JSON.stringify({ type, data: { id: providerId } }));
+    const signature = createHmac("sha256", key).update(id + "." + timestamp + ".").update(body).digest("base64");
+    return readCreativeWebhook(body, new Headers({
+      "webhook-id": id, "webhook-timestamp": timestamp, "webhook-signature": "v1," + signature,
+    }), key, Number(timestamp) * 1000);
+  }
+  for (const event of ["agent.session.created", "agent.session.action_required", "agent.session.idle", "agent.session.failed"]) {
+    assert.deepEqual(read(event, "sess_bound"), { sessionId: "sess_bound", responseId: null });
+    assert.equal(read(event, "resp_existing"), null);
+  }
+  assert.deepEqual(read("response.completed", "resp_existing"), { responseId: "resp_existing" });
+  assert.equal(read("response.completed", "sess_bound"), null);
+});
+
 test("lost acceptance, delayed callback, transient Storage failure and duplicate events converge without a session", async (t) => {
   const id = "00000000-0000-4000-8000-000000000004";
   const accountId = "00000000-0000-4000-8000-000000000001";

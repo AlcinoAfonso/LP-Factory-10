@@ -215,6 +215,28 @@ function sameDelivery(recorded: ReturnType<typeof deliveryManifest>, received: R
     });
 }
 
+export async function settleCreativeAgentDelivery(
+  client: Client, run: CreativeBackgroundRun, terminal: CreativeBackgroundTerminal, page?: CreativePage,
+) {
+  if (run.occurrenceClosed) return true;
+  const originals = page && run.snapshot ? selectCreativeImages(page, run.snapshot) : [];
+  const delivery = page ? deliveryManifest(page, originals) : null;
+  if (run.terminal) {
+    if (run.state === "saved" || run.state === "failed" || !run.delivery) return settleCreativeBackground(client, run);
+    if (!delivery || !sameDelivery(run.delivery, delivery)) return false;
+    return settleCreativeBackground(client, run, page, undefined, originals);
+  }
+  if (!await updateCreativeBackground(client, run, {
+    creative_background_terminal: terminal,
+    ...(delivery ? {
+      creative_generation_state: "saving", creative_generation_started_at: terminal.finishedAt, creative_delivery: delivery,
+    } : {}),
+  })) return false;
+  return settleCreativeBackground(client, {
+    ...run, terminal, delivery, state: delivery ? "saving" : run.state,
+  }, page, undefined, originals);
+}
+
 async function settlementConversation(client: Client, run: CreativeBackgroundRun): Promise<CreativeConversation> {
   const { approval, niche } = run;
   if (!approval.messageId) return { niche, approval, messages: [] };
