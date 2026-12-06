@@ -78,8 +78,9 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
           <table className="min-w-full divide-y divide-border text-sm">
             <thead className="bg-muted/60 text-left text-xs font-medium uppercase text-muted-foreground">
               <tr>
-                <th scope="col" className="px-2 py-2">Conta</th>
-                <th scope="col" className="px-2 py-2">Status</th>
+                <th scope="col" className="w-1/3 px-2 py-2 min-[561px]:w-auto">Conta</th>
+                <th scope="col" className="px-2 py-2">Nicho</th>
+                <th scope="col" className="w-px px-1 py-2 min-[561px]:px-2">Status</th>
                 <th scope="col" className="hidden px-2 py-2 min-[561px]:table-cell">Domínio</th>
                 <th scope="col" className="hidden px-2 py-2 min-[561px]:table-cell">Criada em</th>
               </tr>
@@ -95,7 +96,10 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
                       <span>{account.name}</span>
                     </Link>
                   </td>
-                  <td className="px-2 py-1">
+                  <td className="px-2 py-1 text-muted-foreground [overflow-wrap:anywhere]">
+                    {account.niche ?? "—"}
+                  </td>
+                  <td className="px-1 py-1 min-[561px]:px-2">
                     <AdminStatusBadge tone={accountStatusTone(account.status)}>{account.status}</AdminStatusBadge>
                   </td>
                   <td className="hidden px-2 py-1 text-muted-foreground [overflow-wrap:anywhere] min-[561px]:table-cell">
