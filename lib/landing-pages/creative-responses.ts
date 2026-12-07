@@ -34,8 +34,6 @@ A partir do nicho, das tarefas e das informações e materiais pertinentes da Ba
 
 Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
 
-Em telas de até 430 px de largura, dimensione o texto no CSS em relação à fonte padrão do navegador. Use 2 a 2,25 rem no título principal, 1,5 a 1,75 rem nos títulos de seção e 1 a 1,125 rem nos parágrafos. Use pesos moderados, com mais destaque no título principal. Mantenha juntas expressões curtas quando couberem na linha.
-
 Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
 
 Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
@@ -98,7 +96,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v10";
+export const creativeCreationPromptVersion = "d23a-creation-v12";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
