@@ -18,53 +18,69 @@ type AdminAccountNicheFields = {
   profile: { niche: string | null } | null;
 };
 
+const NICHE_FILTER_BATCH_SIZE = 250;
+
 export async function listAdminAccounts(
-  filters: AdminFilters = {},
+  filters: AdminFilters & { niche?: string } = {},
 ): Promise<AdminListResult<AdminAccountListItem & { niche: string | null }>> {
   const supabase = createServiceClient();
   const search = cleanAdminSearch(filters.search);
+  const nicheSearch = filters.niche?.trim().toLocaleLowerCase("pt-BR");
+  const pageSize = nicheSearch ? NICHE_FILTER_BATCH_SIZE : ADMIN_PAGE_SIZE;
 
-  let query: any = supabase
-    .from("accounts")
-    .select(`
+  function readPage(offset: number) {
+    let query = supabase.from("accounts").select(`
       id,name,subdomain,domain,status,created_at,setup_completed_at,
       official_niche:account_official_niches(description),
       primary_taxonomy:account_taxonomy(taxon:business_taxons(name)),
       operational_niche:account_niche_resolutions(user_rewrite_input),
       profile:account_profiles(niche)
-    `, { count: "exact" })
-    .eq("primary_taxonomy.is_primary", true)
-    .eq("primary_taxonomy.status", "active")
-    .eq("primary_taxonomy.taxon.is_active", true)
-    .eq("operational_niche.user_resolution_status", "confirmed")
-    .is("operational_niche.user_selected_taxon_id", null)
-    .order("created_at", { ascending: false })
-    .limit(ADMIN_PAGE_SIZE);
+    `, offset === 0 ? { count: "exact" } : undefined)
+      .eq("primary_taxonomy.is_primary", true)
+      .eq("primary_taxonomy.status", "active")
+      .eq("primary_taxonomy.taxon.is_active", true)
+      .eq("operational_niche.user_resolution_status", "confirmed")
+      .is("operational_niche.user_selected_taxon_id", null)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + pageSize - 1);
 
-  if (isAdminAccountStatus(filters.status)) query = query.eq("status", filters.status);
-  if (search) query = query.or(`name.ilike.%${search}%,subdomain.ilike.%${search}%,domain.ilike.%${search}%`);
-
-  const { data, error, count } = await query;
-
-  if (error) {
-    console.error("listAdminAccounts failed:", { code: error.code, message: error.message });
-    return { items: [], total: 0, error: "failed_to_list_accounts" };
+    if (isAdminAccountStatus(filters.status)) query = query.eq("status", filters.status);
+    if (search) query = query.or(`name.ilike.%${search}%,subdomain.ilike.%${search}%,domain.ilike.%${search}%`);
+    return query.overrideTypes<AdminAccountNicheFields[], { merge: false }>();
   }
 
-  const rows: AdminAccountNicheFields[] = data ?? [];
-  return {
-    items: rows.map((row) => {
+  const items: Array<AdminAccountListItem & { niche: string | null }> = [];
+  let total = 0;
+  let available = 0;
+  let offset = 0;
+
+  do {
+    const { data, error, count } = await readPage(offset);
+    if (error) {
+      console.error("listAdminAccounts failed:", { code: error.code, message: error.message });
+      return { items: [], total: 0, error: "failed_to_list_accounts" };
+    }
+
+    const rows = data ?? [];
+    if (offset === 0) available = count ?? rows.length;
+
+    for (const row of rows) {
       const niche = row.official_niche?.description
         || row.primary_taxonomy[0]?.taxon?.name
         || row.operational_niche?.user_rewrite_input?.replace(/\s+/g, " ").trim()
         || row.profile?.niche?.trim()
         || null;
 
-      return { ...mapAdminAccount(row), niche };
-    }),
-    total: count ?? 0,
-    error: null,
-  };
+      if (nicheSearch && !niche?.toLocaleLowerCase("pt-BR").includes(nicheSearch)) continue;
+      total++;
+      if (items.length < ADMIN_PAGE_SIZE) items.push({ ...mapAdminAccount(row), niche });
+    }
+    if (!rows.length) break;
+    offset += rows.length;
+  } while (nicheSearch && offset < available);
+
+  return { items, total: nicheSearch ? total : available, error: null };
 }
 
 export async function getAdminAccountDetail(accountId: string): Promise<AdminAccountDetail | null> {
