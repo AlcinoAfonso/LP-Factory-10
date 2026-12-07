@@ -381,7 +381,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   executions.clear();
   writeDenied = false;
   run = { ...run, state: "generating", startedAt, terminal: null, responseId: null, delivery: null, occurrenceClosed: false,
-    niche: brief.officialNiche.description, snapshot, configuration: { ...run.configuration, promptVersion: "d23a-creation-v13" } };
+    niche: brief.officialNiche.description, snapshot, configuration: { ...run.configuration, promptVersion: "d23a-creation-v14" } };
   const request = creativeCreationRequest({
     webSearch: { type: "web_search" }, imageGeneration: { type: "image_generation" },
   }, input);
