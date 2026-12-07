@@ -2,8 +2,8 @@
 
 0.1 Cabeçalho
 - Documento: LP Factory 10 — Platform Config
-- Versão: v0.1.63
-- Data: 15/11/2026
+- Versão: v0.1.64
+- Data: 07/12/2026
 
 0.2 Contrato do documento
 - Fonte única das configurações externas confirmadas: plataformas, projetos, ambientes, variáveis/secrets por nome, endpoints, URLs, redirects, SMTP, DNS e redeploy.
@@ -116,6 +116,7 @@
 - SUPABASE_SECRET_KEY: operações Supabase autorizadas do runtime, server-side em Preview/Production.
 - ACCESS_CONTEXT_ENFORCED e ACCESS_CTX_USE_V2: enforcement/Access Context v2; esperado true em Preview/Production.
 - OPENAI_API_KEY: configurada em Preview/Production e compartilhada pelos consumidores de produto autorizados; não criar outra sem necessidade aprovada.
+- Provas administrativas autorizadas no `LPF10-DEV` usam `OPENAI_API_KEY` exclusivamente no runtime server-side do Preview protegido do projeto `lp-factory-10`. Quando a prova exigir deploy próprio, usar um Preview temporário autorizado. No checkout vinculado a esse projeto, `vercel env run --environment development --project lp-factory-10` injeta `VERCEL_OIDC_TOKEN` no processo. Enviar o token de curta duração no header `x-vercel-trusted-oidc-idp-token` somente para a URL exata do Preview via Trusted Sources. Confirmar ambiente e admissão D10D antes de inferência cobrável. Preservar as evidências e retirar o deploy temporário ao encerrar.
 - OPENAI_ADMIN_KEY: Organization Admin Key com Read only, exclusiva do Core para Costs API em Preview/Production. Configurada e validada nos dois ambientes; separada de OPENAI_API_KEY, nunca em client, log, banco ou payload sanitizado.
 - OPENAI_LP_COST_TRACKING_ENABLED: true somente em Production; ausente em Preview/Development. Sem consumidor após retirada do write-side E21.4; valor inerte, série/corte/cobertura preservados somente leitura. Sem remoção obrigatória ou novo consumidor autorizado.
 - OPENAI_ACTIVE_COST_TRACKING_ENABLED: ledger ativo transversal; Config ativa em Preview/Production, independente por ambiente. No runtime D10D, ausência/vazio/diferente de true bloqueia novos envios cobráveis. A confirmação depende das RPCs da migration D10D; falha após consumo não invalida resultado funcional. Alteração exige redeploy e validação do ambiente.
