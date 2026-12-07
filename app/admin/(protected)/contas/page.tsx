@@ -57,7 +57,7 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
         <table className="w-full divide-y divide-border text-[13px] leading-[1.125rem] xl:table-fixed">
           <thead className="bg-muted/60 text-left text-xs font-medium uppercase text-muted-foreground">
             <tr>
-              <th scope="col" className="w-[38%] px-2 min-[390px]:w-2/5 min-[561px]:w-[34%]">
+              <th scope="col" className="w-[38%] px-2 min-[390px]:w-2/5 min-[561px]:w-[34%] xl:w-[30%]">
                 <AccountColumnFilter label="Conta" activeValue={search} otherFilters={{ niche, status }} clearHref={accountsHref({ niche, status })} />
               </th>
               <th scope="col" className="px-2 xl:w-[28%]">
