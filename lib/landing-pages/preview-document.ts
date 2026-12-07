@@ -3,6 +3,8 @@ import { init, parse as parseImports } from "es-module-lexer";
 import { defaultTreeAdapter, parse, serialize, type DefaultTreeAdapterTypes } from "parse5";
 import postcss from "postcss";
 import cssValue from "postcss-value-parser";
+import { isFontMediaType, validatePackagedFont } from "./font-files";
+import { googleFontReference, type GoogleFontReference } from "./google-font-reference";
 import type { PreviewRequest, PreviewResourceKind, PreviewTemplate } from "./preview-protocol";
 
 const virtualOrigin = "https://landing-page.invalid";
@@ -58,25 +60,29 @@ type PreviewTextKind = "entry" | "style" | "module";
 
 // The same parsers inspect links on receipt and emit a template only for a preview read.
 async function processPreviewText(
-  source: string, path: string, kind: PreviewTextKind, render: boolean,
+  source: string, path: string, kind: PreviewTextKind,
+  inspection?: { validateFont?: (path: string) => void; collectGoogleFont?: (font: GoogleFontReference) => void },
 ): Promise<PreviewTemplate> {
+  const render = !inspection;
   const nonce = render ? randomUUID().replaceAll("-", "") : "";
   const references: PreviewTemplate["references"] = [];
   const imports = new Map<string, string>();
 
-  function resourceUrl(reference: string, resourceKind: PreviewResourceKind = "asset") {
+  function resourceUrl(reference: string, resourceKind: PreviewResourceKind = "asset", fontSource = false) {
     const ref = reference.trim();
     if (resourceKind !== "module" && (!ref || ref.startsWith("#") || /^data:/i.test(ref))) return ref;
-    const target = fileReference(ref, path);
+    const googleFont = resourceKind === "style" ? googleFontReference(ref) : undefined;
+    if (googleFont) inspection?.collectGoogleFont?.(googleFont);
+    const target = googleFont ? { path: googleFont.path, hash: "" } : fileReference(ref, path);
+    if (fontSource) inspection?.validateFont?.(target.path);
     const marker = render ? `__D23_${nonce}_${references.length}__` : "";
     references.push({ marker, path: target.path, kind: resourceKind });
     return render ? marker + target.hash : ref;
   }
 
-  function rewriteCssValue(value: string, stylesheet = false) {
+  function rewriteCssValue(value: string, resourceKind: "asset" | "style" | "font" = "asset") {
     const parsed = cssValue(value);
-    const resourceKind = stylesheet ? "style" : "asset";
-    if (stylesheet) {
+    if (resourceKind === "style") {
       const first = parsed.nodes.find((node) => node.type !== "space" && node.type !== "comment");
       if (first?.type === "string") first.value = resourceUrl(first.value, resourceKind);
     }
@@ -86,7 +92,8 @@ async function processPreviewText(
       if (name === "url") {
         const argument = node.nodes.find((child) => child.type === "string" || child.type === "word");
         if (argument) {
-          node.nodes = [{ type: "string", value: resourceUrl(argument.value, resourceKind), quote: '"',
+          const url = resourceUrl(argument.value, resourceKind === "font" ? "asset" : resourceKind, resourceKind === "font");
+          node.nodes = [{ type: "string", value: url, quote: '"',
             sourceIndex: argument.sourceIndex, sourceEndIndex: argument.sourceEndIndex }];
         }
         return false;
@@ -102,8 +109,13 @@ async function processPreviewText(
 
   function rewriteCss(css: string, inline = false) {
     const root = postcss.parse(inline ? `a{${css}}` : css, { from: undefined, map: false });
-    root.walkDecls((declaration) => { declaration.value = rewriteCssValue(declaration.value); });
-    root.walkAtRules("import", (rule) => { rule.params = rewriteCssValue(rule.params, true); });
+    root.walkDecls((declaration) => {
+      const parent = declaration.parent;
+      const isFontSource = declaration.prop.toLowerCase() === "src" &&
+        parent?.type === "atrule" && parent.name.toLowerCase() === "font-face";
+      declaration.value = rewriteCssValue(declaration.value, isFontSource ? "font" : "asset");
+    });
+    root.walkAtRules("import", (rule) => { rule.params = rewriteCssValue(rule.params, "style"); });
     if (!render) return css;
     const result = root.toString();
     return inline ? result.slice(2, -1) : result;
@@ -200,28 +212,65 @@ async function processPreviewText(
 }
 
 export function preparePreviewText(source: string, path: string, kind: PreviewTextKind) {
-  return processPreviewText(source, path, kind, true);
+  return processPreviewText(source, path, kind);
+}
+
+export async function findGoogleFontReferences(
+  entryFile: string, files: readonly { path: string; data: Uint8Array }[],
+) {
+  const manifest = new Map(files.map(({ path, data }) => [path, data]));
+  const visited = new Set<string>();
+  const found = new Map<string, GoogleFontReference>();
+
+  async function read(path: string, kind: "entry" | "style") {
+    if (visited.has(path) || found.has(path)) return;
+    visited.add(path);
+    const bytes = manifest.get(path);
+    if (!bytes) return;
+    const template = await processPreviewText(utf8.decode(bytes), path, kind, {
+      collectGoogleFont(reference) { found.set(reference.path, reference); },
+    });
+    for (const reference of template.references) {
+      if (reference.kind === "style") await read(reference.path, "style");
+    }
+  }
+
+  await read(entryFile, "entry");
+  return [...found.values()];
 }
 
 export async function validatePreviewReferences(
-  entryFile: string, files: readonly { path: string; data: Uint8Array }[],
+  entryFile: string, files: readonly { path: string; contentType: string; data: Uint8Array }[],
 ) {
-  const manifest = new Map(files.map((file) => [file.path, file.data]));
+  const manifest = new Map(files.map((file) => [file.path, file]));
   if (manifest.size !== files.length) throw new Error("landing_page_invalid_manifest");
   const visited = new Set<string>();
   const styles = new Set<string>();
+  const fonts = new Set<string>();
+
+  function validateFont(path: string) {
+    if (fonts.has(path)) return;
+    const file = manifest.get(path);
+    if (!file) throw new Error("landing_page_preview_file_missing");
+    validatePackagedFont(file, manifest.get(path + ".license.txt"));
+    fonts.add(path);
+  }
+
+  for (const file of files) {
+    if (isFontMediaType(file.contentType)) validateFont(file.path);
+  }
 
   async function visit(request: PreviewRequest) {
     const path = request.kind === "entry" ? entryFile : request.path;
-    const data = manifest.get(path);
-    if (!data) throw new Error("landing_page_preview_file_missing");
+    const file = manifest.get(path);
+    if (!file) throw new Error("landing_page_preview_file_missing");
     if (request.kind === "asset" || request.kind === "script") return;
     const key = request.kind + ":" + path;
     if (request.kind === "style" && styles.has(path)) throw new Error("landing_page_cyclic_stylesheet");
     if (visited.has(key)) return;
     visited.add(key);
     if (request.kind === "style") styles.add(path);
-    const template = await processPreviewText(utf8.decode(data), path, request.kind, false);
+    const template = await processPreviewText(utf8.decode(file.data), path, request.kind, { validateFont });
     for (const resource of template.references) await visit(resource);
     for (const imported of template.imports) await visit({ kind: "module", path: imported.path });
     if (request.kind === "style") styles.delete(path);

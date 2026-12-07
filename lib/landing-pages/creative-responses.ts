@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { OpenAiResponsesInput, OpenAiResponsesParser } from "../openai-responses/openAiResponsesAdapter";
+import { isFontMediaType } from "./font-files";
 
 const dialoguePrompt = `Você é um especialista de excelência na criação de landing pages. A partir do nicho informado, conduza um diálogo consultivo, orientando e ajudando o cliente a definir as tarefas da landing page, apresentando exemplos, alternativas e recomendações quando pertinente.
 
@@ -71,6 +72,7 @@ export type CreativePage = Readonly<{
   suggestedName: string;
   entryFile: string;
   files: readonly Readonly<{ path: string; contentType: string; data: Uint8Array }>[];
+  googleFontsRevision?: string;
   baseImagePaths?: readonly string[];
   notes: string | null;
 }>;
@@ -133,10 +135,13 @@ function creationRequest(
       return parseOutput(payload, schema, (page, output) => {
         if (!page.name.trim() || !page.html.trim()) return null;
         const encoder = new TextEncoder();
-        const files = [
+        const files: CreativePage["files"][number][] = [
           { path: "index.html", contentType: "text/html", data: encoder.encode(page.html) },
-          ...page.files.map(({ path, contentType, text }) => ({ path, contentType, data: encoder.encode(text) })),
         ];
+        for (const { path, contentType, text } of page.files) {
+          if (isFontMediaType(contentType)) return null;
+          files.push({ path, contentType, data: encoder.encode(text) });
+        }
         const images = output.map(record).filter((item) =>
           item?.type === "image_generation_call" && item.status === "completed",
         );

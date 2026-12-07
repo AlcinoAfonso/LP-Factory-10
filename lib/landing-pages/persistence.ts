@@ -92,6 +92,16 @@ export async function requireAccess(accountSubdomain: string, write: boolean) {
 }
 
 type LandingPageWriteAuthority = Pick<Awaited<ReturnType<typeof requireAccess>>, "accountId" | "actorId" | "client">;
+type LandingPageStorage = ReturnType<LandingPageWriteAuthority["client"]["storage"]["from"]>;
+
+async function storedContentType(
+  storage: LandingPageStorage, key: string, failure = "landing_page_file_read_failed",
+) {
+  const info = await storage.info(key);
+  if (info.error) throw new Error(failure);
+  const contentType: unknown = info.data.contentType ?? info.data.metadata?.mimetype;
+  return typeof contentType === "string" ? contentType : undefined;
+}
 
 // Only for the owner of an already reserved server-side operation. No session is minted.
 export async function authorizeReservedLandingPageWrite(
@@ -330,9 +340,12 @@ export async function readLandingPageDeliveryFiles(
     if (!path || UNSAFE_FILE_PATH.test(path) || Buffer.byteLength(path) > 913) {
       throw new Error("landing_page_invalid_delivery");
     }
-    const { data, error } = await storage.download(versionFileKey(accountId, id, version, path));
+    const key = versionFileKey(accountId, id, version, path);
+    const { data, error } = await storage.download(key);
     if (error && (("status" in error && error.status === 404) || ("statusCode" in error && error.statusCode === "404"))) return null;
-    if (error || !data || data.type !== contentType.trim().toLowerCase()) throw new Error("landing_page_file_read_failed");
+    if (error || !data || (await storedContentType(storage, key))?.trim().toLowerCase() !== contentType.trim().toLowerCase()) {
+      throw new Error("landing_page_file_read_failed");
+    }
     files.push({ path, contentType, data: new Uint8Array(await data.arrayBuffer()) });
   }
   return files;
@@ -359,13 +372,7 @@ export async function readLandingPageFile(
   const storage = client.storage.from(BUCKET);
   const key = versionFileKey(accountId, id, version.id, path);
   // The SDK exposes the body as a stream and the MIME type via object metadata.
-  let contentType: string | undefined;
-  if (request.kind === "asset") {
-    const info = await storage.info(key);
-    if (info.error) throw new Error("landing_page_file_read_failed");
-    const storedType: unknown = info.data.contentType ?? info.data.metadata?.mimetype;
-    if (typeof storedType === "string") contentType = storedType;
-  }
+  const contentType = request.kind === "asset" ? await storedContentType(storage, key) : undefined;
   const { data, error } = await storage.download(key).asStream();
   if (error || !data) throw new Error("landing_page_file_read_failed");
   return { path, stream: data, contentType };
@@ -404,17 +411,18 @@ export async function saveLandingPageVersion(
   const storage = client.storage.from(BUCKET);
   for (const file of delivery.files) {
     const key = versionFileKey(accountId, id, versionId, file.path);
+    const expectedType = file.contentType.trim().toLowerCase();
     if (!existing) {
       const { error } = await storage.upload(key, file.data, {
-        contentType: file.contentType.trim().toLowerCase(),
+        contentType: expectedType,
         upsert: false,
       });
       if (!error) continue;
     }
 
-    // A retry may reuse an object already written for this version only if it is identical.
+    // Use the stored MIME because the download response can add transport parameters.
     const { data, error } = await storage.download(key);
-    if (error || !data || data.type !== file.contentType.trim().toLowerCase()
+    if (error || !data || (await storedContentType(storage, key, "landing_page_file_write_failed"))?.trim().toLowerCase() !== expectedType
         || Buffer.compare(Buffer.from(await data.arrayBuffer()), file.data) !== 0) {
       throw new Error("landing_page_file_write_failed");
     }

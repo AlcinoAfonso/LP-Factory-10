@@ -14,6 +14,7 @@ const messageSchema = z.object({
 });
 export const creativeDeliverySchema = z.object({
   suggestedName: z.string(), entryFile: z.string(), notes: z.string().nullable(),
+  googleFontsRevision: z.string().regex(/^[a-f0-9]{40}$/).optional(),
   files: z.array(z.object({ path: z.string(), contentType: z.string(), digest: z.hash("sha256") })),
 });
 export type CreativeDelivery = z.infer<typeof creativeDeliverySchema>;

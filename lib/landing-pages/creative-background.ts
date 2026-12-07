@@ -16,6 +16,7 @@ import { saveCreativeDelivery, type CreativeConversation } from "./creative-oper
 import { materializeCreativeImages, selectCreativeImages } from "./creative-input";
 import { parseCreativeDelivery, type CreativePage } from "./creative-responses";
 import { creativeResponseId } from "./creative-webhook";
+import { isInvalidGoogleFont, packageCreativeFonts } from "./google-font-delivery";
 import { authorizeReservedLandingPageWrite, hasReservedLandingPageVersion, readLandingPageDeliveryFiles } from "./persistence";
 
 type Client = ReturnType<typeof createServiceClient>;
@@ -161,7 +162,26 @@ export async function completeCreativeBackground(
       parsed = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" };
     }
   }
-  const page = parsed.ok ? parsed.value : undefined;
+  let page = parsed.ok ? parsed.value : undefined;
+  if (page) {
+    const authoredPage = page;
+    const acquire = () => packageCreativeFonts(authoredPage, run?.delivery?.googleFontsRevision);
+    try {
+      page = await acquire().catch((error: unknown) => {
+        if (run?.terminal || isInvalidGoogleFont(error)) throw error;
+        return acquire();
+      });
+    } catch (error) {
+      if (run.terminal) throw error;
+      page = undefined;
+      if (isInvalidGoogleFont(error)) {
+        parsed = { ok: false, kind: "invalid_response", reason: "creative_response_invalid" };
+      } else {
+        // Source downtime fails the delivery while preserving the completed provider operation.
+        logBackground(run, "font_source_unavailable");
+      }
+    }
+  }
   if (!run.terminal) {
     const terminal = creativeTerminalEvidence(run.configuration, {
       result: parsed.ok ? "success" : "failure", failureCategory: parsed.ok ? null : parsed.kind,
@@ -198,6 +218,7 @@ function digestFile(data: Uint8Array) {
 function deliveryManifest(page: CreativePage, originals: ReturnType<typeof selectCreativeImages>) {
   return {
     suggestedName: page.suggestedName, entryFile: page.entryFile, notes: page.notes,
+    ...(page.googleFontsRevision ? { googleFontsRevision: page.googleFontsRevision } : {}),
     files: [
       ...page.files.map(({ path, contentType, data }) => ({ path, contentType, digest: digestFile(data) })),
       ...originals.map(({ path, contentType, digest }) => ({ path, contentType, digest })),
@@ -208,7 +229,8 @@ function deliveryManifest(page: CreativePage, originals: ReturnType<typeof selec
 function sameDelivery(recorded: ReturnType<typeof deliveryManifest>, received: ReturnType<typeof deliveryManifest>) {
   // JSONB may reorder object keys.
   return recorded.suggestedName === received.suggestedName && recorded.entryFile === received.entryFile &&
-    recorded.notes === received.notes && recorded.files.length === received.files.length &&
+    recorded.notes === received.notes && recorded.googleFontsRevision === received.googleFontsRevision &&
+    recorded.files.length === received.files.length &&
     received.files.every((file, index) => {
       const original = recorded.files[index];
       return original.path === file.path && original.contentType === file.contentType && original.digest === file.digest;

@@ -23,6 +23,62 @@ test("webhook signature covers the original bytes and rejects stale timestamps",
   assert.equal(readCreativeWebhook(body, headers, key, now + 301_000), null);
 });
 
+test("retry and recovery verify the stored MIME and the bytes even if download adds a charset", async () => {
+  const loader = Module as unknown as { _load: (name: string, parent: unknown, isMain: boolean) => unknown };
+  const realLoad = loader._load;
+  loader._load = function (name, parent, isMain) {
+    return name === "server-only" ? {} : realLoad.call(this, name, parent, isMain);
+  };
+  const { readLandingPageDeliveryFiles, saveLandingPageVersion } = await import("./persistence")
+    .finally(() => { loader._load = realLoad; });
+  const accountId = "00000000-0000-4000-8000-000000000001";
+  const landingPageId = "00000000-0000-4000-8000-000000000002";
+  const actorId = "00000000-0000-4000-8000-000000000003";
+  const versionId = "00000000-0000-4000-8000-000000000004";
+  const file = { path: "index.html", contentType: "text/html", data: Buffer.from("<h1>Amostra</h1>") };
+  const key = [accountId, landingPageId, versionId, file.path].join("/");
+  let storedType = "text/html";
+  let bytes = file.data;
+  const writer = {
+    accountId, actorId, client: {
+      from() {
+        let identity = false;
+        const query = {
+          select: () => query, not: () => query,
+          eq: (column: string) => { identity ||= column === "identity_id"; return query; },
+          maybeSingle: async () => ({ error: null, data: identity
+            ? { id: landingPageId }
+            : { id: versionId, created_by: actorId, files: [file.path] } }),
+        };
+        return query;
+      },
+      storage: { from: () => ({
+        info: async (path: string) => {
+          assert.equal(path, key);
+          return { error: null, data: { metadata: { mimetype: storedType } } };
+        },
+        download: async (path: string) => {
+          assert.equal(path, key);
+          return { error: null, data: new Blob([bytes], { type: "text/html; charset=utf-8" }) };
+        },
+      }) },
+      rpc: async () => ({ error: null, data: 1 }),
+    },
+  } as unknown as Exclude<Parameters<typeof saveLandingPageVersion>[0], string>;
+  const delivery: VersionDelivery = { versionId, suggestedName: "QA", nicheDescription: "Amostra", tasks: {},
+    contextSnapshot: {}, origin: "manual_edit", entryFile: file.path, files: [file] };
+  assert.deepEqual(await saveLandingPageVersion(writer, landingPageId, delivery), { id: versionId, versionNumber: 1 });
+  const recovered = await readLandingPageDeliveryFiles(writer, landingPageId, versionId, [file]);
+  assert.deepEqual(Buffer.from(recovered![0].data), file.data);
+
+  storedType = "text/plain";
+  await assert.rejects(saveLandingPageVersion(writer, landingPageId, delivery), /landing_page_file_write_failed/);
+  await assert.rejects(readLandingPageDeliveryFiles(writer, landingPageId, versionId, [file]), /landing_page_file_read_failed/);
+  storedType = file.contentType;
+  bytes = Buffer.from("<h1>Outro arquivo</h1>");
+  await assert.rejects(saveLandingPageVersion(writer, landingPageId, delivery), /landing_page_file_write_failed/);
+});
+
 test("lost acceptance, delayed callback, transient Storage failure and duplicate events converge without a session", async (t) => {
   const id = "00000000-0000-4000-8000-000000000004";
   const accountId = "00000000-0000-4000-8000-000000000001";
@@ -197,9 +253,14 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const html = '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><h1>Original</h1></body></html>';
   let outputHtml = html;
   let baseImages: string[] | undefined;
+  let fontSourceReads = 0;
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
   globalThis.fetch = async (_url, init) => {
+    if (String(_url).startsWith("https://raw.githubusercontent.com/google/fonts/")) {
+      fontSourceReads++;
+      return new Response(null, { status: 503 });
+    }
     if (init?.method === "POST") {
       providerPosts++;
       submitted = JSON.parse(String(init.body));
@@ -343,6 +404,23 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(operations.size, 1);
   assert.equal(executions.size, 1);
   assert.equal(run.occurrenceClosed, true);
+
+  // An unavailable font publisher fails the delivery without losing the provider's paid usage.
+  baseImages = [];
+  outputHtml = html.replace("</head>", '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces"></head>');
+  operations.clear();
+  executions.clear();
+  run = { ...run, state: "generating", startedAt, terminal: null, delivery: null, occurrenceClosed: false };
+  const uploadsBeforeFontFailure = uploads;
+  assert.equal(await completeCreativeBackground(client, "synthetic", "preview", responseId), true);
+  assert.equal(run.state, "failed");
+  assert.equal(run.occurrenceClosed, true);
+  assert.equal(fontSourceReads, 2);
+  assert.equal(uploads, uploadsBeforeFontFailure);
+  assert.equal(providerPosts, 2);
+  assert.equal(operations.get(id)?.usage?.totalTokens, 34);
+  assert.equal(operations.get(id)?.result, "success");
+  assert.equal(operations.get(id)?.failureCategory, null);
 });
 
 test("background recovery loads validated context independently of the prompt version", async () => {
