@@ -3,6 +3,14 @@ type AuthUserLookup = Readonly<{
   error: Readonly<{ name: string }> | null;
 }>;
 
+export const ACCESS_CONTEXT_TRACE_HEADER = "x-lpf-access-context-id";
+
+export function describeAccessAuthLookup(result: AuthUserLookup) {
+  if (result.error?.name === "AuthSessionMissingError") return "session_missing";
+  if (result.error) return "validation_error";
+  return result.data.user?.id ? "verified" : "identity_missing";
+}
+
 export function accessUserIdFromAuthLookup(
   result: AuthUserLookup,
   throwOnReadError = false,

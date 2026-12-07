@@ -12,6 +12,7 @@ import 'server-only';
 import { headers } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
 import type { AccountStatus, MemberStatus, MemberRole } from '../../types/status';
+import { ACCESS_CONTEXT_TRACE_HEADER } from '../auth-user-result';
 
 export type AccessAccount = {
   id: string;
@@ -81,7 +82,7 @@ async function logDecision(input: LogInput) {
       account_id: input.account_id ?? null,
       role: input.role ?? null,
       route: input.route ?? h.get('x-invoke-path') ?? null,
-      request_id: input.request_id ?? h.get('x-request-id') ?? null,
+      request_id: input.request_id ?? h.get(ACCESS_CONTEXT_TRACE_HEADER) ?? h.get('x-request-id'),
       latency_ms: input.latency_ms ?? null,
       ts: new Date().toISOString(),
     };
