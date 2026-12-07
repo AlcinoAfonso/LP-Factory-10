@@ -12,13 +12,14 @@ type AccountColumnFilterProps = {
   activeValue: string;
 } & (
   | { label: "Status"; options: Array<{ label: string; href: string; selected: boolean }> }
-  | { label: "Nicho"; search: string; status: string; clearHref: string }
+  | { label: "Conta" | "Nicho"; otherFilters: Record<string, string>; clearHref: string }
 );
 
 const linkFocus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export function AccountColumnFilter(props: AccountColumnFilterProps) {
   const { label, activeValue } = props;
+  const isAccountSearch = label === "Conta";
   const inputId = useId();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>({});
@@ -74,14 +75,25 @@ export function AccountColumnFilter(props: AccountColumnFilterProps) {
             </ul>
           ) : (
             <Form action="/admin/contas" scroll={false} onSubmit={() => setOpen(false)} className="space-y-2 px-2 pb-2">
-              {props.search && <input type="hidden" name="q" value={props.search} />}
-              {props.status && <input type="hidden" name="status" value={props.status} />}
-              <label htmlFor={inputId} className="text-xs font-medium">Contém</label>
-              <Input id={inputId} name="niche" className="h-11" defaultValue={activeValue} maxLength={120} />
+              {Object.entries(props.otherFilters).map(([name, value]) => value && (
+                <input key={name} type="hidden" name={name} value={value} />
+              ))}
+              <label htmlFor={inputId} className="text-xs font-medium">
+                {isAccountSearch ? "Nome, subdomínio ou domínio" : "Contém"}
+              </label>
+              <Input
+                id={inputId}
+                name={isAccountSearch ? "q" : "niche"}
+                className="h-11"
+                defaultValue={activeValue}
+                maxLength={isAccountSearch ? undefined : 120}
+              />
               <div className="flex items-center justify-end gap-2">
                 {activeValue && (
                   <Dialog.Close asChild>
-                    <Link href={props.clearHref} scroll={false} prefetch={false} className={`inline-flex min-h-11 items-center rounded-md px-2 text-sm text-primary hover:underline ${linkFocus}`}>Limpar nicho</Link>
+                    <Link href={props.clearHref} scroll={false} prefetch={false} className={`inline-flex min-h-11 items-center rounded-md px-2 text-sm text-primary hover:underline ${linkFocus}`}>
+                      {isAccountSearch ? "Limpar busca" : "Limpar nicho"}
+                    </Link>
                   </Dialog.Close>
                 )}
                 <Button className="min-h-11" type="submit">Aplicar</Button>
