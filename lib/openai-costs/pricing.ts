@@ -152,12 +152,40 @@ const GPT_6_2_SOL_STANDARD_CATALOG: OpenAiCostPricingCatalog = Object.freeze({
   webSearch: WEB_SEARCH_PRICING,
 });
 
+const ASTRA_PRICING_EFFECTIVE_AT = "2026-12-07T15:39:15.000Z";
+// The promotion ends at midnight March 1 in Pacific Standard Time.
+const GPT_6_2_ASTRA_ULTRAFAST_LIST_AT = "2027-03-01T08:00:00.000Z";
+const ASTRA_PRICING_CATALOG: OpenAiCostPricingCatalog = Object.freeze({
+  version: "2026-12-07-astra-service-cache-v1",
+  effectiveAt: ASTRA_PRICING_EFFECTIVE_AT,
+  verifiedAt: ASTRA_PRICING_EFFECTIVE_AT,
+  sourceUrls: Object.freeze([
+    "https://developers.openai.com/api/docs/pricing.md",
+    "https://developers.openai.com/api/docs/models/gpt-6-astra",
+    "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+  ]),
+  modelRules: Object.freeze([
+    ...currentRules("gpt-6-astra", ["10", "1", "12.5", "25", "50"], ["20", "2", "25", "50", "75"],
+      ["20", "2", "25", "50", "100"], ["40", "4", "50", "100", "150"]),
+    currentRule("gpt-6-astra", "ultrafast", ["60", "6", "75", "150", "300"], ["120", "12", "150", "300", "450"]),
+    ...currentRules("gpt-6.2-astra", ["8", "0.4", "10", "20", "40"], ["16", "0.8", "20", "40", "60"],
+      ["16", "0.8", "20", "40", "80"], ["32", "1.6", "40", "80", "120"]),
+    Object.freeze({
+      ...currentRule("gpt-6.2-astra", "ultrafast", ["24", "1.2", "30", "60", "120"], ["48", "2.4", "60", "120", "180"]),
+      effectiveUntil: GPT_6_2_ASTRA_ULTRAFAST_LIST_AT,
+    }),
+    currentRule("gpt-6.2-astra", "ultrafast", ["48", "2.4", "60", "120", "240"], ["96", "4.8", "120", "240", "360"]),
+  ]),
+  webSearch: WEB_SEARCH_PRICING,
+});
+
 // Old tariff versions remain recoverable; terminal reads never call the calculator.
 export const OPENAI_COST_PRICING_CATALOGS = Object.freeze([
   { ...LEGACY_PRICING_CATALOG, effectiveUntil: PREVIOUS_PRICING_EFFECTIVE_AT },
   { ...PREVIOUS_PRICING_CATALOG, effectiveUntil: OPENAI_COST_PRICING_EFFECTIVE_AT },
   OPENAI_COST_PRICING_CATALOG,
   GPT_6_2_SOL_STANDARD_CATALOG,
+  ASTRA_PRICING_CATALOG,
 ]);
 
 type PricingInput = Readonly<{
@@ -280,7 +308,7 @@ export function calculateOpenAiOperationCost(input: PricingInput,
       processing: tier === "default" ? "standard" : tier,
       sourceUrls: catalog.sourceUrls ?? null,
       verifiedAt: catalog.verifiedAt ?? null,
-      effectiveUntil: catalog.effectiveUntil ?? null,
+      effectiveUntil: pricing.effectiveUntil ?? catalog.effectiveUntil ?? null,
       contextBand: longContext ? "long" : "short",
       longContextThresholdInputTokens: pricing.longContext?.thresholdInputTokens ?? null,
       tokenUnit: "per_million",
@@ -360,7 +388,8 @@ function calculateImageGenerationCost(input: OpenAiImageGenerationEvidence | nul
 function selectPricingCatalog(startedAt: string, appliedModel?: string | null): OpenAiCostPricingCatalog {
   const normalized = timestamp(startedAt);
   return [...OPENAI_COST_PRICING_CATALOGS].reverse().find((entry) => normalized && normalized >= entry.effectiveAt &&
-    (entry !== GPT_6_2_SOL_STANDARD_CATALOG || appliedModel === "gpt-6.2-sol"))
+    (entry !== GPT_6_2_SOL_STANDARD_CATALOG || appliedModel === "gpt-6.2-sol") &&
+    (entry !== ASTRA_PRICING_CATALOG || appliedModel === "gpt-6-astra" || appliedModel === "gpt-6.2-astra"))
     ?? OPENAI_COST_PRICING_CATALOGS[0];
 }
 

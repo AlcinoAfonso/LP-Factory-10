@@ -1017,6 +1017,7 @@
 - O trigger `openai_workload_configuration_revisions_append_only` rejeita UPDATE e DELETE inclusive quando houver privilégio superior ao grant operacional.
 
 - D23A/E21 (migration `20261129181000_e21_lp_creative_image_model.sql`, a aplicar antes do runtime): adiciona o workload `landing_page_creative` a sete allowlists sem alterar as outras unidades; bootstrap GPT-6.2-Sol/high/Standard com `gpt-image-2.6-sunburst` em Preview/Production. Candidate v3, promoção v2 e descarte v2 preservam as RPCs anteriores, revalidam o modelo de imagem contra o catálogo e usam as ativações e rollback existentes. Proof metadata do bootstrap não substitui QA real da ferramenta.
+- E21 Astra (migration `20261207154110_e21_astra_service_tiers.sql`, apply pendente): amplia as constraints de candidata/revisão e a gravação v2 delegada pelas v3/v4 para Standard, Fast e Ultrafast em `gpt-6-astra` e `gpt-6.2-astra`. Completa os esforços ausentes somente para identidades Astra já disponíveis no catálogo global. Identidade ausente requer cadastro e liberação no Admin. Candidatas, provas e ativações seguem por ambiente.
 
 1.30 openai_workload_configuration_activations
 1.30.1 Função e colunas
