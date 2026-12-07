@@ -6,7 +6,7 @@ import { createClient } from '@/supabase/server';
 import type * as Access from './types';
 import { mapAccountFromDB, mapMemberFromDB, type AccountInfo, type MemberInfo } from './adapters/accountAdapter';
 import { readAccessContext } from './adapters/accessContextAdapter';
-import { accessUserIdFromAuthLookup } from './auth-user-result';
+import { accessUserIdFromAuthLookup, describeAccessAuthLookup } from './auth-user-result';
 
 type Input = {
   params?: { account?: string };
@@ -14,6 +14,7 @@ type Input = {
   userId?: string;
   route?: string;
   requestId?: string;
+  authTraceId?: string;
   throwOnReadError?: boolean;
 };
 
@@ -37,7 +38,15 @@ export async function getAccessContext(input?: Input): Promise<AccessContextLega
   let userId = input?.userId;
   if (!userId) {
     const supabase = await createClient();
-    userId = accessUserIdFromAuthLookup(await supabase.auth.getUser(), input?.throwOnReadError) ?? undefined;
+    const auth = await supabase.auth.getUser();
+    if (input?.authTraceId) {
+      console.info(JSON.stringify({
+        event: 'access_context_ssr_auth',
+        request_id: input.authTraceId,
+        outcome: describeAccessAuthLookup(auth),
+      }));
+    }
+    userId = accessUserIdFromAuthLookup(auth, input?.throwOnReadError) ?? undefined;
     if (!userId) return null;
   }
 

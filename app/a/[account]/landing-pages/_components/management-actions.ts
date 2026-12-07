@@ -17,6 +17,9 @@ export async function createLandingPageAction(
   try {
     landingPageId = await createLandingPageBrief(account, id, name, tasks);
   } catch (error) {
+    if (error instanceof Error && error.message === "landing_page_access_denied") {
+      return "A sessão atual não pode criar Landing Pages nesta conta. Reabra a conta com uma sessão autorizada.";
+    }
     if (error instanceof Error && error.message === "landing_page_niche_required") {
       return "Defina o nicho oficial da conta para criar a Landing Page.";
     }

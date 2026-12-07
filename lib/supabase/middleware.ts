@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { ACCESS_CONTEXT_TRACE_HEADER, describeAccessAuthLookup } from "../access/auth-user-result"
 
 type CookieToSet = {
   name: string
@@ -7,10 +8,16 @@ type CookieToSet = {
   options?: Parameters<NextResponse["cookies"]["set"]>[2]
 }
 
-export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  })
+export async function updateSession(request: NextRequest, trace?: { prefetch: boolean }) {
+  const requestId = trace ? crypto.randomUUID() : null
+  function nextResponse() {
+    if (!requestId) return NextResponse.next({ request })
+
+    const headers = new Headers(request.headers)
+    headers.set(ACCESS_CONTEXT_TRACE_HEADER, requestId)
+    return NextResponse.next({ request: { headers } })
+  }
+  let supabaseResponse = nextResponse()
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -22,9 +29,7 @@ export async function updateSession(request: NextRequest) {
         },
         setAll(cookiesToSet: CookieToSet[]) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-          supabaseResponse = NextResponse.next({
-            request,
-          })
+          supabaseResponse = nextResponse()
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options),
           )
@@ -37,7 +42,15 @@ export async function updateSession(request: NextRequest) {
   // supabase.auth.getUser(). A simple mistake could make it very hard to debug
   // issues with users being randomly logged out.
 
-  await supabase.auth.getUser()
+  const auth = await supabase.auth.getUser()
+  if (trace) {
+    console.info(JSON.stringify({
+      event: "access_context_middleware_auth",
+      request_id: requestId,
+      outcome: describeAccessAuthLookup(auth),
+      prefetch: trace.prefetch,
+    }))
+  }
 
   return supabaseResponse
 }

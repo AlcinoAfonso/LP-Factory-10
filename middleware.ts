@@ -55,10 +55,11 @@ export async function middleware(request: NextRequest) {
     const segs = pathname.split("/");
     const sub = segs[2] || "";
     if (sub && sub !== "home") {
-      const res = await updateSession(request);
+      const prefetch = isPrefetch(request);
+      const res = await updateSession(request, { prefetch });
 
       // Persistir somente em navegação real (evita regressão por prefetch de <Link>)
-      if (!isPrefetch(request)) {
+      if (!prefetch) {
         res.cookies.set("last_account_subdomain", sub, {
           httpOnly: true,
           sameSite: "lax",

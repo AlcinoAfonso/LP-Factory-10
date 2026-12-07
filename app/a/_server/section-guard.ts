@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { headers, cookies } from "next/headers";
+import { ACCESS_CONTEXT_TRACE_HEADER } from "@/lib/access/auth-user-result";
 import { getAccessContext } from "@/lib/access/getAccessContext";
 import { getUserEmail } from "@/lib/auth/authAdapter";
 
@@ -8,13 +9,15 @@ export async function getClientAccountSectionContext(slug: string) {
 
   const t0 = Date.now();
   const hdrs = await headers();
-  const requestId = hdrs.get("x-request-id") ?? undefined;
+  const traceId = hdrs.get(ACCESS_CONTEXT_TRACE_HEADER);
+  const requestId = traceId ?? hdrs.get("x-request-id") ?? undefined;
   const route = `/a/${cleanSlug}`;
 
   const ctx = await getAccessContext({
     params: { account: cleanSlug },
     route,
     requestId,
+    authTraceId: traceId ?? undefined,
   });
 
   const latency_ms = Date.now() - t0;
