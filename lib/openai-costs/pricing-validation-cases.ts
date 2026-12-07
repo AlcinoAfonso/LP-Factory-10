@@ -103,6 +103,7 @@ export async function validatePricingCorrection() {
   assert.throws(() => operationFinancialTerminal(closed, { ...terminal, appliedServiceTier: "default" }), /conflict/);
   assert.equal(operationFinishRpc(terminal, financial).p_cost_usd, "0.0399");
   validateGpt62SolStandard();
+  validateAstraPricing();
   validateMultimodalImageEvidence();
   await validateTransportEvidence();
   console.log("PASS D10 pricing: official tiers/context/mixed retention/search/missing evidence/closed replay");
@@ -210,6 +211,49 @@ function validateGpt62SolStandard() {
   assert.equal(openAiFinancialCoverage(model, "fast", startedAt).covered, false);
   assert.deepEqual(calculateOpenAiOperationCost({ ...base, startedAt }), calculateOpenAiOperationCost(base),
     "the scoped tariff must leave existing models' prices and snapshot versions intact");
+}
+
+function validateAstraPricing() {
+  const effectiveAt = "2026-12-07T15:39:15.000Z";
+  const promotionEnd = "2027-03-01T08:00:00.000Z";
+  const lastPromotionMoment = "2027-03-01T07:59:59.999Z";
+  const cases = [
+    ["gpt-6-astra", "default", effectiveAt, "2.8215", "5.59802"],
+    ["gpt-6-astra", "priority", effectiveAt, "5.623", "11.17604"],
+    ["gpt-6-astra", "ultrafast", effectiveAt, "16.829", "33.48812"],
+    ["gpt-6.2-astra", "default", effectiveAt, "2.2596", "4.479216"],
+    ["gpt-6.2-astra", "fast", effectiveAt, "4.4992", "8.938432"],
+    ["gpt-6.2-astra", "ultrafast", lastPromotionMoment, "6.7388", "13.397648"],
+    ["gpt-6.2-astra", "ultrafast", promotionEnd, "13.4576", "26.775296"],
+  ] as const;
+  for (const [model, tier, startedAt, shortCost, longCost] of cases) {
+    for (const [inputTokens, band, cost] of [[272_000, "short", shortCost], [272_001, "long", longCost]] as const) {
+      const result = calculateOpenAiOperationCost({
+        ...base, model, appliedModel: model, appliedServiceTier: tier, startedAt,
+        cacheWriteTokens30m: 3000, cacheWriteTokens12h: 4000,
+        usage: { inputTokens, cachedInputTokens: 4000, cacheWriteTokens: 7000, outputTokens: 1000,
+          reasoningTokens: 500, totalTokens: inputTokens + 1000 },
+        webSearchRequested: true, webSearchCallCount: 2,
+      });
+      assert.equal(result.pricingSnapshot?.contextBand, band);
+      assert.equal(result.costUsd, cost, `${model}/${tier}/${startedAt}/${band}`);
+      assert.equal(result.pricingEffectiveAt, effectiveAt);
+      assert.equal(result.pricingSnapshot?.effectiveUntil, startedAt === lastPromotionMoment ? promotionEnd : null);
+      assert.equal(openAiFinancialCoverage(model, tier, startedAt).covered, true);
+    }
+  }
+  for (const model of ["gpt-6-astra", "gpt-6.2-astra"]) {
+    const input = { ...base, model, appliedModel: model, startedAt: effectiveAt };
+    const snapshot = `${model}-2099-01-01`;
+    assert.equal(calculateOpenAiOperationCost({ ...input, startedAt: "2026-12-07T15:39:14.999Z" }).costUsd, null);
+    assert.equal(calculateOpenAiOperationCost({ ...input, appliedModel: snapshot }).costUsd, null);
+    assert.equal(calculateOpenAiOperationCost({ ...input, appliedServiceTier: "flex" }).costUsd, null);
+    const imageGeneration = openAiCostImageGenerationEvidence({
+      output: [{ type: "image_generation_call" }],
+    }, true, "gpt-image-2.6-sunburst");
+    assert.equal(calculateOpenAiOperationCost({ ...input, imageGeneration }).costUnavailableReason, "image_tool_usage_incomplete");
+  }
+  assert.deepEqual(calculateOpenAiOperationCost({ ...base, startedAt: effectiveAt }), calculateOpenAiOperationCost(base));
 }
 
 async function validateTransportEvidence() {

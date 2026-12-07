@@ -2,6 +2,7 @@ import { confirmedCostRecorder } from "../openai-costs/fixtures/confirmed-record
 import assert from "node:assert/strict";
 import { requestOpenAiResponses, type OpenAiResponsesResult } from "../openai-responses/openAiResponsesAdapter";
 import { readWithOpenAiTierCompatibility } from "./adapters/operationalConfigurationAdapterCore";
+import type { OpenAiReasoningEffort } from "./contracts";
 import {
   listOpenAiServiceTiers, isEligibleOpenAiServiceTier, openAiServiceTierWasApplied,
   createOpenAiWorkloadSuccessEvent, resolveOpenAiProductWorkload, type OpenAiWorkloadEvent,
@@ -12,6 +13,10 @@ export async function validateOpenAiServiceTiers() {
   assert.deepEqual(listOpenAiServiceTiers("gpt-6.1-sol"), ["default", "fast", "ultrafast"]);
   assert.deepEqual(listOpenAiServiceTiers("gpt-6.1-terra"), ["default", "fast"]);
   assert.equal(isEligibleOpenAiServiceTier("gpt-6.1-terra", "ultrafast"), false);
+  for (const model of ["gpt-6-astra", "gpt-6.2-astra"]) {
+    assert.deepEqual(listOpenAiServiceTiers(model, "landing_page_creative"), ["default", "fast", "ultrafast"]);
+    assert.equal(isEligibleOpenAiServiceTier(model, "flex", "landing_page_creative"), false);
+  }
   for (const model of ["gpt-6-sol", "GPT-6-Luna", "gpt-6-luna-unknown", "gpt-5.4-mini"]) {
     assert.deepEqual(listOpenAiServiceTiers(model), []);
     assert.equal(isEligibleOpenAiServiceTier(model, "fast"), false);
@@ -26,12 +31,16 @@ export async function validateOpenAiServiceTiers() {
     ["fast", "default", "fast", "gpt-6-luna"], ["default", "auto", "default", "gpt-6-luna"],
     ["ultrafast", undefined, "ultrafast", "gpt-6.1-sol"],
     ["fast", undefined, "fast", "gpt-6.1-terra"],
+    ["fast", undefined, "fast", "gpt-6-astra"],
+    ["ultrafast", undefined, "ultrafast", "gpt-6.2-astra"],
     [null, undefined, undefined, "gpt-6-luna"], [null, "default", "default", "gpt-6-luna"],
   ] as const) {
     const events: OpenAiWorkloadEvent[] = [];
     let sent: Record<string, unknown> = {};
+    const reasoningEffort: OpenAiReasoningEffort = model === "gpt-6-astra" || model === "gpt-6.2-astra"
+      ? "high" : resolved.value.reasoningEffort;
     const result: OpenAiResponsesResult<boolean> = await requestOpenAiResponses({
-      apiKey: "fixture-key", configuration: { ...resolved.value, model, serviceTier: tier },
+      apiKey: "fixture-key", configuration: { ...resolved.value, model, serviceTier: tier, reasoningEffort },
       environment: "development", executionOrigin: "administrative_proof",
       financialContext: { universe: "lp_factory", attributionStatus: "attributed", accountId: null },
       request: legacyRequest ? { service_tier: legacyRequest } : {},
@@ -47,7 +56,7 @@ export async function validateOpenAiServiceTiers() {
     assert.equal(result.ok, true);
     assert.equal(sent.service_tier, expected);
     assert.equal(sent.model, model);
-    assert.equal((sent.reasoning as { effort: string }).effort, resolved.value.reasoningEffort);
+    assert.equal((sent.reasoning as { effort: string }).effort, reasoningEffort);
     assert.equal(events[0].requestedServiceTier, expected ?? null);
     assert.equal(events[0].appliedServiceTier, tier ?? "default");
   }

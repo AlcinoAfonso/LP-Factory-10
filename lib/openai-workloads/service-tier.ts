@@ -4,7 +4,7 @@ import type { OpenAiProductWorkloadId, OpenAiServiceTier } from "./contracts";
 export function listOpenAiServiceTiers(model: string, workload?: OpenAiProductWorkloadId): readonly OpenAiServiceTier[] {
   if (model === "gpt-6.2-sol" && (workload === "communication_base_agent" || workload === "landing_page_creative")) return ["default"];
   if (model === "gpt-6-luna") return ["default", "fast"];
-  if (model === "gpt-6.1-sol") return ["default", "fast", "ultrafast"];
+  if (model === "gpt-6.1-sol" || model === "gpt-6-astra" || model === "gpt-6.2-astra") return ["default", "fast", "ultrafast"];
   if (model === "gpt-6.1-terra") return ["default", "fast"];
   return [];
 }
