@@ -53,6 +53,28 @@ test("preserves the approved prompt texts and supplies only the authorized conte
   assert.equal(creation.request.tool_choice, "auto");
 });
 
+test("V15 adds only a visual reference to the unchanged V14 creation request", () => {
+  const original = creativeCreationRequest({ webSearch, imageGeneration }, frozenInput);
+  const visualReference = {
+    type: "input_image",
+    image_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xn1sAAAAASUVORK5CYII=",
+    detail: "auto",
+  } as const;
+  const experimental = creativeCreationRequest({ webSearch, imageGeneration }, frozenInput, visualReference);
+  assert.equal(original.promptVersion, "d23a-creation-v14");
+  assert.equal(experimental.promptVersion, "d23a-creation-v15");
+  assert.deepEqual(experimental.request, {
+    ...original.request,
+    input: [{ role: "user", content: [
+      ...frozenInput,
+      { type: "input_text", text: "Utilize a imagem anexa apenas como referência de elegância, leveza e proporcionalidade tipográfica, sem reproduzir sua identidade visual ou limitar sua liberdade criativa. Não inclua a imagem na landing page." },
+      visualReference,
+    ] }],
+  });
+  assert.deepEqual(experimental.parseResponse(response(page)), original.parseResponse(response(page)));
+  assert.deepEqual(original.request.input, [{ role: "user", content: frozenInput }]);
+});
+
 test("transports a consultative reply or a free-form summary and rejects incomplete and refused output", () => {
   const dialogue = creativeDialogueRequest(niche, []);
   for (const reply of [
