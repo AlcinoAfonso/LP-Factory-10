@@ -38,6 +38,8 @@ Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
 
 Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
 
+Você pode utilizar fontes tipográficas do Google Fonts, referenciando-as no HTML ou CSS, quando considerar que podem elevar a qualidade visual da landing page.
+
 Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
 const dialogueSchema = z.strictObject({
@@ -96,7 +98,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v12";
+export const creativeCreationPromptVersion = "d23a-creation-v13";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
