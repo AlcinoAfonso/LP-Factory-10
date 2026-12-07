@@ -34,7 +34,7 @@ A partir do nicho, das tarefas e das informações e materiais pertinentes da Ba
 
 Você tem autonomia para tomar todas as decisões estratégicas, estruturais, textuais e visuais.
 
-Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
+Quando houver cabeçalho de navegação, mantenha-o fixo apenas no desktop.
 
 Utilize Web Search, geração de imagens e fontes do Google Fonts (referenciadas no HTML ou CSS) quando considerar que elevam a qualidade do resultado.
 
@@ -96,7 +96,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v14";
+export const creativeCreationPromptVersion = "d23a-creation-v16";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
