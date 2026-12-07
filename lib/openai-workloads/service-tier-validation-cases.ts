@@ -2,6 +2,7 @@ import { confirmedCostRecorder } from "../openai-costs/fixtures/confirmed-record
 import assert from "node:assert/strict";
 import { requestOpenAiResponses, type OpenAiResponsesResult } from "../openai-responses/openAiResponsesAdapter";
 import { readWithOpenAiTierCompatibility } from "./adapters/operationalConfigurationAdapterCore";
+import type { OpenAiReasoningEffort } from "./contracts";
 import {
   listOpenAiServiceTiers, isEligibleOpenAiServiceTier, openAiServiceTierWasApplied,
   createOpenAiWorkloadSuccessEvent, resolveOpenAiProductWorkload, type OpenAiWorkloadEvent,
@@ -36,7 +37,8 @@ export async function validateOpenAiServiceTiers() {
   ] as const) {
     const events: OpenAiWorkloadEvent[] = [];
     let sent: Record<string, unknown> = {};
-    const reasoningEffort = model === "gpt-6-astra" || model === "gpt-6.2-astra" ? "high" : resolved.value.reasoningEffort;
+    const reasoningEffort: OpenAiReasoningEffort = model === "gpt-6-astra" || model === "gpt-6.2-astra"
+      ? "high" : resolved.value.reasoningEffort;
     const result: OpenAiResponsesResult<boolean> = await requestOpenAiResponses({
       apiKey: "fixture-key", configuration: { ...resolved.value, model, serviceTier: tier, reasoningEffort },
       environment: "development", executionOrigin: "administrative_proof",
