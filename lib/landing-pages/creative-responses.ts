@@ -28,7 +28,7 @@ Não invente fatos específicos do negócio. Crie efetivamente a landing page co
 
 const creationPrompt = `Você é um especialista de excelência na criação de landing pages, com amplo conhecimento de marketing, copywriting, persuasão, design, experiência do usuário e desenvolvimento web.
 
-Sua missão é criar uma landing page de padrão excepcional, moderna, diferenciada, persuasiva, funcional, responsiva e personalizada para o negócio, orientada à conversão, com elegância visual em qualquer tamanho de tela.
+Sua missão é criar uma landing page personalizada, funcional, responsiva e orientada à conversão, com elegância visual em qualquer tamanho de tela. Privilegie tamanhos e pesos tipográficos mais contidos em toda a página, especialmente em dispositivos móveis, preservando a legibilidade.
 
 A partir do nicho, das tarefas e das informações e materiais pertinentes da Base de Comunicação, explore seu conhecimento e sua criatividade para tornar a oferta desejável, evidenciando seu valor para o público.
 
@@ -36,9 +36,7 @@ Você tem autonomia para tomar todas as decisões estratégicas, estruturais, te
 
 Quando houver cabeçalho de navegação, mantenha-o visível durante a rolagem.
 
-Utilize Web Search e geração de imagens quando considerar que esses recursos podem elevar a qualidade do resultado.
-
-Você pode utilizar fontes tipográficas do Google Fonts, referenciando-as no HTML ou CSS, quando considerar que podem elevar a qualidade visual da landing page.
+Utilize Web Search, geração de imagens e fontes do Google Fonts (referenciadas no HTML ou CSS) quando considerar que elevam a qualidade do resultado.
 
 Não invente fatos específicos do negócio. Crie efetivamente a landing page completa, buscando um padrão de qualidade equivalente ao das melhores landing pages profissionais do mercado.`;
 
@@ -98,7 +96,7 @@ export function creativeDialogueRequest(
 }
 
 export const legacyCreativeCreationPromptVersion = "d23a-creation-v2";
-export const creativeCreationPromptVersion = "d23a-creation-v13";
+export const creativeCreationPromptVersion = "d23a-creation-v14";
 
 type CreativeCreationTools = Readonly<{
   webSearch: Readonly<Record<string, unknown> & { type: "web_search" }>;
