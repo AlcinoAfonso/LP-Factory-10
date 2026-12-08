@@ -178,6 +178,78 @@ test("exposes only bounded local editing events to the Dashboard", () => {
   assert.equal(readManualEditFrameEvent({ type: "file", request: { kind: "entry" } }), null);
 });
 
+test("selects the button from its label, while keeping the clicked text available", () => {
+  const destination = "data-d23-edit-destination";
+  type TextNode = { nodeType: number; isConnected: boolean; parentElement: FixtureElement; data: string };
+  class FixtureElement {
+    nodeType = 1;
+    isConnected = true;
+    childNodes: TextNode[] = [];
+    properties = new Map<string, [string, string]>();
+    style = {
+      getPropertyValue: (name: string) => this.properties.get(name)?.[0] ?? "",
+      getPropertyPriority: (name: string) => this.properties.get(name)?.[1] ?? "",
+      setProperty: (name: string, value: string, priority: string) => { this.properties.set(name, [value, priority]); },
+    };
+
+    constructor(readonly tag: string, readonly display: string, readonly parentElement: FixtureElement | null = null) {}
+    matches(selector: string) { return selector === this.tag; }
+    closest() { return null; }
+    getAttribute(name: string) {
+      return this.tag === "a" && name === destination ? "https://example.invalid/contato" : null;
+    }
+    hasAttribute(name: string) { return this.getAttribute(name) !== null; }
+    contains(node: TextNode) {
+      return node.parentElement === this || node.parentElement.parentElement === this;
+    }
+    scrollIntoView() {}
+  }
+  const body = new FixtureElement("body", "block");
+  const button = new FixtureElement("a", "inline-flex", body);
+  const buttonLabel = new FixtureElement("span", "inline", button);
+  const plainLink = new FixtureElement("a", "inline", body);
+  buttonLabel.childNodes.push({ nodeType: 3, isConnected: true, parentElement: buttonLabel, data: "Converse sobre sua página" });
+  plainLink.childNodes.push({ nodeType: 3, isConnected: true, parentElement: plainLink, data: "Ver a entrega" });
+  const events: ManualEditFrameEvent[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      assert.ok(event);
+      events.push(event);
+    },
+  };
+  const handlers = new Map<string, (event: object) => void>();
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, URL, Element: FixtureElement, HTMLElement: FixtureElement, HTMLButtonElement: class {},
+    Node: { TEXT_NODE: 3 },
+    addEventListener: handlers.set.bind(handlers),
+    document: {
+      body,
+      createRange: () => ({ selectNodeContents() {}, getClientRects: () => [{ left: 0, top: 0, right: 10, bottom: 10 }] }),
+    },
+    getComputedStyle: (element: FixtureElement) => ({
+      display: element.display, visibility: "visible", fontFamily: "sans-serif", fontSize: "16px",
+      fontWeight: "400", backgroundImage: "none", backgroundColor: "rgba(0, 0, 0, 0)", color: "rgb(0, 0, 0)",
+    }),
+    MutationObserver: class { observe() {} },
+  });
+  const click = handlers.get("click");
+  assert.ok(click);
+  click({ isTrusted: true, button: 0, target: buttonLabel, clientX: 4, clientY: 4, preventDefault() {}, stopImmediatePropagation() {} });
+  const selected = events.at(-1);
+  assert.ok(selected?.type === "selection" && selected.kind === "button" && selected.appearance && selected.textId);
+  assert.equal(selected.text, "Converse sobre sua página");
+  assert.ok(selected.choices?.some(choice => choice.kind === "text" && choice.id === selected.textId));
+  port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "#ccff00" } });
+  assert.equal(button.style.getPropertyValue("background-color"), "#ccff00");
+  assert.equal(buttonLabel.style.getPropertyValue("background-color"), "");
+  click({ isTrusted: true, button: 0, target: plainLink, clientX: 4, clientY: 4, preventDefault() {}, stopImmediatePropagation() {} });
+  const linkSelection = events.at(-1);
+  assert.ok(linkSelection?.type === "selection" && linkSelection.kind === "text");
+  assert.ok(linkSelection.choices?.some(choice => choice.kind === "link"));
+});
+
 test("retires an edited target when the page replaces its text and selects it with the new original", () => {
   const parentElement = {
     closest: () => null,

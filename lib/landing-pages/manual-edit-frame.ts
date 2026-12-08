@@ -163,7 +163,10 @@ export const installManualEdit = String.raw`
       if (!target || !valid(target)) return;
       selected = target;
       const { id, kind, element } = target;
-      const textTarget = kind === "text" ? target : kind === "button" ? targetFor(firstText(element) ?? element) : null;
+      const clickedText = kind === "button" && choices?.find(choice =>
+        valid(choice) && choice.kind === "text" && element.contains(choice.node));
+      const textTarget = kind === "text" ? target
+        : kind === "button" ? clickedText || targetFor(firstText(element) ?? element) : null;
       const currentChoices = choices ?? [target, ...containingTargets(element)];
       context = Array.from(new Map(currentChoices.filter(valid).map(choice => [choice.id, choice])).values());
       clearOutline();
@@ -180,6 +183,11 @@ export const installManualEdit = String.raw`
         destination: target.destination, appearance: styled ? readAppearance(element) : undefined,
         families: kind === "text" ? knownFamilies() : undefined, choices: context.map(describe),
       });
+    }
+
+    function selectDirect(text, choices) {
+      const primary = choices[0]?.kind === "button" ? choices[0] : text ?? choices[0];
+      if (primary) select(primary, false, text ? [primary, text, ...choices] : choices);
     }
 
     function selectByOrder(direction) {
@@ -226,16 +234,13 @@ export const installManualEdit = String.raw`
           if (!rects?.length) continue;
           if (Array.from(rects).some(rect => event.clientX >= rect.left && event.clientX <= rect.right &&
               event.clientY >= rect.top && event.clientY <= rect.bottom)) {
-            const text = targetFor(node);
-            if (text) select(text, false, [text, ...choices]);
+            selectDirect(targetFor(node), choices);
             return;
           }
           if (current === starting) fallback ??= node;
         }
       }
-      const text = fallback && targetFor(fallback);
-      if (text) select(text, false, [text, ...choices]);
-      else if (choices.length) select(choices[0], false, choices);
+      selectDirect(fallback && targetFor(fallback), choices);
     }, true);
 
     addEventListener("keydown", event => {
@@ -249,7 +254,7 @@ export const installManualEdit = String.raw`
         event.preventDefault();
         event.stopImmediatePropagation();
         const text = firstText(event.target);
-        select(targetFor(text ?? event.target), false);
+        selectDirect(text && targetFor(text), containingTargets(event.target));
       }
     }, true);
 
