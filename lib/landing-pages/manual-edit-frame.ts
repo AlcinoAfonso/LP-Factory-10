@@ -79,6 +79,10 @@ export const installManualEdit = String.raw`
           (element instanceof HTMLButtonElement && element.type === "submit" ? element.form?.getAttribute(destinationAttr) : null);
         if (destination && destination.length <= ${manualEditDestinationLimit} && destinationPattern.test(destination)) {
           target.destination = destination;
+          const owner = element.hasAttribute(destinationAttr) ? element : element.form;
+          target.link = [attributeState(element, destinationAttr), attributeState(element, "href"),
+            attributeState(element, "formaction")];
+          if (owner && owner !== element) target.link.push(attributeState(owner, destinationAttr), attributeState(owner, "action"));
         }
       }
       ids.set(node, target.id);
@@ -237,16 +241,37 @@ export const installManualEdit = String.raw`
     }, true);
 
     function valid(target) {
-      return Boolean(target?.node.isConnected && (target.kind !== "text" || target.node.data === target.expected));
+      if (!target?.node.isConnected) return false;
+      if (target.kind === "text") return target.node.data === target.expected;
+      if (target.kind === "appearance") {
+        return Array.from(target.originals.values()).every(change => stillStyled(target.element, change));
+      }
+      if (target.link && !target.link.every(attributeUnchanged)) return false;
+      if (target.image) {
+        const current = imageAttributes(target.element);
+        return current.length === target.image.attributes.length && target.image.attributes.every(
+          (attribute, index) => attribute.node === current[index].node && attributeUnchanged(attribute),
+        );
+      }
+      return true;
     }
 
     function invalidate(id) {
       const target = targets.get(id);
       targets.delete(id);
       edited.delete(id);
-      if (target.kind === "appearance") styles.delete(target.node);
-      else ids.delete(target.node);
-      if (target.image) releaseUrl(target.image.url);
+      if (target.kind === "appearance") {
+        styles.delete(target.node);
+        if (target.node.isConnected) {
+          for (const change of target.originals.values()) {
+            if (stillStyled(target.element, change)) restoreStyle(target.element, change);
+          }
+        }
+      } else {
+        ids.delete(target.node);
+      }
+      if (target.link && target.node.isConnected) restoreAttribute(target.link[0]);
+      if (target.image) resetImage(target);
       if (selected?.id === id) {
         selected = null;
         clearOutline();
@@ -291,16 +316,18 @@ export const installManualEdit = String.raw`
       const style = target.element.style;
       const prior = target.originals.get(property);
       if (value === null) {
-        if (prior) style.setProperty(cssName, prior.inline, prior.priority);
+        if (prior) restoreStyle(target.element, prior);
         target.originals.delete(property);
       } else {
         const cssValue = styleValue(property, value);
         if (cssValue === null) return;
-        if (!prior) target.originals.set(property, {
+        const original = prior ?? {
+          name: cssName,
           value: readAppearance(target.element)[property],
           inline: style.getPropertyValue(cssName), priority: style.getPropertyPriority(cssName),
-        });
+        };
         style.setProperty(cssName, cssValue, "important");
+        target.originals.set(property, { ...original, expected: style.getPropertyValue(cssName), expectedPriority: style.getPropertyPriority(cssName) });
       }
       mark(target.id, target.originals.size > 0);
     }
@@ -309,15 +336,43 @@ export const installManualEdit = String.raw`
       if (!target.destination || typeof value !== "string" || value.length > ${manualEditDestinationLimit} ||
           !destinationPattern.test(value)) return;
       // Keep the proposed destination inert inside the private editor.
-      target.element.setAttribute(destinationAttr, value);
+      const attribute = target.link[0];
+      if (value === target.destination) restoreAttribute(attribute);
+      else target.element.setAttribute(destinationAttr, value);
+      attribute.expected = target.element.getAttribute(destinationAttr);
       mark(target.id, value !== target.destination);
+    }
+
+    function stillStyled(element, change) {
+      return element.style.getPropertyValue(change.name) === change.expected &&
+        element.style.getPropertyPriority(change.name) === change.expectedPriority;
+    }
+
+    function restoreStyle(element, change) {
+      element.style.setProperty(change.name, change.inline, change.priority);
+    }
+
+    function attributeState(node, name) {
+      const original = node.getAttribute(name);
+      return { node, name, original, expected: original };
+    }
+
+    function attributeUnchanged({ node, name, expected }) {
+      return node.isConnected && node.getAttribute(name) === expected;
+    }
+
+    function restoreAttribute(attribute) {
+      if (!attributeUnchanged(attribute) || attribute.original === attribute.expected) return;
+      const { node, name, original } = attribute;
+      if (original === null) node.removeAttribute(name);
+      else node.setAttribute(name, original);
     }
 
     function imageAttributes(element) {
       const picture = element.parentElement?.tagName === "PICTURE" ? element.parentElement : null;
       const sources = picture ? Array.from(picture.querySelectorAll(":scope > source")) : [];
       return [[element, "src"], [element, "srcset"], ...sources.map(source => [source, "srcset"])]
-        .map(([node, name]) => ({ node, name, original: node.getAttribute(name) }));
+        .map(([node, name]) => attributeState(node, name));
     }
 
     function editImage(target, bytes, mime) {
@@ -326,9 +381,11 @@ export const installManualEdit = String.raw`
       const previous = target.image;
       const attributes = previous?.attributes ?? imageAttributes(target.element);
       const url = makeUrl(new ImageBlob([bytes], { type: mime }));
-      for (const { node, name } of attributes) {
+      for (const attribute of attributes) {
+        const { node, name } = attribute;
         if (name === "src") node.setAttribute(name, url);
         else node.removeAttribute(name);
+        attribute.expected = node.getAttribute(name);
       }
       target.image = { url, attributes };
       if (previous) releaseUrl(previous.url);
@@ -338,10 +395,7 @@ export const installManualEdit = String.raw`
     function resetImage(target) {
       if (!target.image) return;
       const { attributes, url } = target.image;
-      for (const { node, name, original } of attributes) {
-        if (original === null) node.removeAttribute(name);
-        else node.setAttribute(name, original);
-      }
+      attributes.forEach(restoreAttribute);
       releaseUrl(url);
       target.image = undefined;
       mark(target.id, false);
@@ -350,7 +404,10 @@ export const installManualEdit = String.raw`
     const observer = new MutationObserver(() => {
       for (const id of edited) if (!valid(targets.get(id))) invalidate(id);
     });
-    observer.observe(document, { subtree: true, childList: true, characterData: true });
+    observer.observe(document, {
+      subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ["style", "src", "srcset", "href", "action", "formaction", destinationAttr],
+    });
 
     addEventListener("pagehide", () => {
       for (const target of targets.values()) if (target.image) releaseUrl(target.image.url);

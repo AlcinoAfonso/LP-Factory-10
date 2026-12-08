@@ -235,6 +235,59 @@ test("retires an edited target when the page replaces its text and selects it wi
   ]);
 });
 
+test("keeps a new authored image source when the previous edit is retired", () => {
+  class PictureElement {
+    nodeType = 1;
+    tagName = "IMG";
+    isConnected = true;
+    parentElement = null;
+    values = new Map([["src", "blob:original"], ["srcset", "blob:original 1x"]]);
+    style = { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} };
+    closest() { return null; }
+    matches(selector: string) { return selector === "img"; }
+    getAttribute(name: string) { return this.values.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.values.set(name, value); }
+    removeAttribute(name: string) { this.values.delete(name); }
+    scrollIntoView() {}
+  }
+  const image = new PictureElement();
+  const events: ManualEditFrameEvent[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      assert.ok(event);
+      events.push(event);
+    },
+  };
+  let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, ArrayBuffer,
+    URL: { createObjectURL: () => "blob:replacement", revokeObjectURL() {} },
+    HTMLElement: PictureElement, HTMLButtonElement: class {},
+    Node: { TEXT_NODE: 3 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
+    getComputedStyle: () => ({ visibility: "visible" }),
+    addEventListener() {},
+    document: { body: {}, createTreeWalker: () => ({ nextNode: () => image }) },
+    MutationObserver: class {
+      constructor(callback: () => void) { onMutation = callback; }
+      observe() {}
+    },
+  });
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  port.onmessage({ data: { type: "image", id: 1, bytes: new ArrayBuffer(3), mime: "image/png" } });
+  onMutation();
+  assert.equal(image.getAttribute("src"), "blob:replacement");
+  assert.equal(image.getAttribute("srcset"), null);
+
+  image.setAttribute("src", "blob:updated-by-page");
+  onMutation();
+  port.onmessage({ data: { type: "image-reset", id: 1 } });
+  assert.equal(image.getAttribute("src"), "blob:updated-by-page");
+  assert.equal(image.getAttribute("srcset"), "blob:original 1x");
+  assert.deepEqual(events.at(-1), { type: "unavailable", id: 1 });
+});
+
 test("expands a shared stylesheet once even when every ancestor imports it twice", async () => {
   const templates = new Map([["entry", await preparePreviewText('<link rel="stylesheet" href="0.css">', "index.html", "entry")]]);
   const expansions = new Map<number, number>();
