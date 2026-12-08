@@ -2303,10 +2303,21 @@ Conferido em 2026-11-07
 
 2026-11-27
 
-- Estado: a Supabase disponibilizou PostgREST v17.1 em todas as regiões para projetos hospedados elegíveis a upgrade. O ganho publicado, cerca de 89% no tempo de verificação ES256, mede a validação do token e não a latência total da aplicação. A versão efetiva da Data API e a assinatura predominante do projeto não foram confirmadas.
+- Estado: a Supabase disponibilizou PostgREST v17.1 em todas as regiões para projetos hospedados elegíveis a upgrade. O ganho publicado, cerca de 89% no tempo de verificação ES256, mede a validação do token e não a latência total da aplicação. O `docs/platform-config.md` 4.3 documenta ECC P-256 como chave atual. A versão efetiva da Data API e o algoritmo observado no ambiente ainda requerem conferência.
 - Ação e prioridade: horizonte Starter, condicional à próxima revisão aprovada da Data API ou a um gargalo medido de validação JWT. Confirmar versão, algoritmo, impacto de upgrade no ambiente e custo incremental zero antes de propor mudança.
 - Permanece como referência de latência para uma API já usada pelo Core. Encerrar com benefício e compatibilidade demonstrados no ambiente alvo e documentação reconciliada, ou inaplicabilidade comprovada.
 - Fonte: [changelog da Data API](https://supabase.com/changelog/data-api-faster-jwt-verification).
+
+---
+
+## 83 — Versionamento de objetos e políticas de ciclo de vida no Storage *(🧪 Public alpha; dependente de recorte)*
+
+2026-12-01
+
+- A configuração por bucket preserva versões após sobrescrita ou exclusão e permite restauração. Políticas de ciclo de vida podem expirar versões antigas. Uma vez ativada, a configuração pode ser suspensa e as versões retidas continuam a ocupar storage.
+- Valor: recuperação operacional de materiais ou arquivos privados quando houver necessidade aprovada. Comparar com o histórico de versões do aplicativo e com a política de retenção do bucket. A versão de um objeto não recompõe sozinha registro de negócio, manifesto ou permissões do aplicativo.
+- Horizonte indefinido. Avaliar somente para um bucket com requisito real de recuperação. Validar acesso a versões anteriores, expiração, recuperação e custo incremental zero. A retenção adicional consome a quota de storage. A catalogação não autoriza ativação.
+- Fontes [anúncio](https://supabase.com/changelog/object-versioning-lifecycle-policies), [guia de versionamento](https://supabase.com/docs/guides/storage/buckets/object-versioning) e [ciclo de vida](https://supabase.com/docs/guides/storage/buckets/lifecycle-policies).
 
 ---
 
