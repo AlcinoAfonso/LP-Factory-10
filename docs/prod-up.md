@@ -182,9 +182,9 @@ Aplicar às experiências generativas do Google os mesmos fundamentos de SEO: es
 
 ---
 
-## 7 — Google Preferred Sources *(🟩 Disponível globalmente)*
+## 7 — Google Favorites (antes Preferred Sources) *(🟩 Disponível globalmente)*
 2025-09-15  
-Atualizado em 2026-07-20
+Atualizado em 2026-12-08
 
 ### Descrição  
 O Google permite que usuários escolham domínios ou subdomínios como fontes preferidas. Conteúdo recente dessas fontes pode ganhar destaque em Top Stories e, onde disponível, em AI Mode e AI Overviews. Sites elegíveis podem usar o deeplink ou os assets oficiais para convidar leitores a fazer essa escolha.
@@ -204,7 +204,8 @@ O Google permite que usuários escolham domínios ou subdomínios como fontes pr
 
 ### Fonte Oficial
 
-- [Google — Help your readers find your site through preferred sources](https://developers.google.com/search/docs/appearance/preferred-sources)
+- [Google — Favorites in Google Search](https://developers.google.com/search/docs/appearance/favorites)
+- A atualização de 04/12 permite escolher o rótulo de fonte ou criador com `data-label`. O atributo antigo de botão continua funcionando. Em AI Mode e AI Overviews, o domínio precisa também estar incluído nos recursos generativos do Search Console.
 
 ---
 
@@ -717,6 +718,8 @@ Avaliar somente quando houver:
 3. preço, templates, opt-in, consentimento, retenção e políticas mapeados;
 4. handoff humano, fallback e desligamento definidos;
 5. comparação objetiva com operação manual, integração própria e agentes OpenAI.
+
+Em 02/12/2026, a Meta passou a documentar atribuição de chamadas de parceiros quando o app pertence ao cliente e bloqueou mudanças de endereço-base em conectores existentes. Se um recorte aprovado operar contas de terceiros, validar a atribuição e a troca de destino sem interromper as ferramentas em uso. [Changelog do Meta Business Agent](https://developers.facebook.com/documentation/meta-business-agent/changelog).
 
 ### Dependências, riscos e limites
 
