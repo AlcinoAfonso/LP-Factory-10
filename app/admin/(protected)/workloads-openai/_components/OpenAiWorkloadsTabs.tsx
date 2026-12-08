@@ -29,8 +29,8 @@ export function OpenAiWorkloadsTabs({ models, workloads }: Readonly<{
   }
 
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-card" aria-label="Governança OpenAI">
-      <div className="flex border-b border-border px-4 pt-2 sm:px-5" role="tablist" aria-label="Área de governança OpenAI">
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-card" aria-label="Configuração OpenAI">
+      <div className="flex border-b border-border px-3 sm:px-5" role="tablist" aria-label="Áreas de configuração OpenAI">
         <button
           ref={modelTabRef}
           type="button"

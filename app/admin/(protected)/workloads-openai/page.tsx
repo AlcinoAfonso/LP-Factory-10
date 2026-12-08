@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { requirePlatformAdmin } from "@/lib/access/guards";
 import {
   listOpenAiWorkloadPresentations,
@@ -13,6 +12,7 @@ import { projectOpenAiWorkloadConfigurationOptions } from "@/openai-workloads/ad
 import { readNicheTranscriptionCatalog } from "@/openai-workloads/adapters/nicheTranscriptionConfigurationAdapter";
 import { OpenAiConfigurationManager } from "./_components/OpenAiConfigurationManager";
 import { OpenAiModelCatalogManager } from "./_components/OpenAiModelCatalogManager";
+import { OpenAiWorkloadsHelp } from "./_components/OpenAiWorkloadsHelp";
 import { OpenAiWorkloadsTabs } from "./_components/OpenAiWorkloadsTabs";
 import { AgentBaseQaPanel } from "./_components/AgentBaseQaPanel";
 
@@ -44,13 +44,11 @@ export default async function OpenAiWorkloadsPage() {
     : [];
 
   return (
-    <div className="space-y-8">
-      <AdminPageHeader
-        eyebrow="Governança OpenAI"
-        title="Workloads OpenAI"
-        description="Gerencie o catálogo global de novas escolhas e, separadamente, o lifecycle ativo de cada workload em Preview e Production. Nenhuma candidata altera o runtime antes da ativação humana."
-        meta={`${presentations.length} workloads técnicos`}
-      />
+    <div className="space-y-3">
+      <header className="flex items-center justify-between gap-2 sm:justify-start">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Workloads OpenAI</h1>
+        <OpenAiWorkloadsHelp />
+      </header>
 
       <OpenAiWorkloadsTabs
         models={
