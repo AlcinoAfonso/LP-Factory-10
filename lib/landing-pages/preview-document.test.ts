@@ -284,8 +284,60 @@ test("keeps a new authored image source when the previous edit is retired", () =
   onMutation();
   port.onmessage({ data: { type: "image-reset", id: 1 } });
   assert.equal(image.getAttribute("src"), "blob:updated-by-page");
-  assert.equal(image.getAttribute("srcset"), "blob:original 1x");
+  assert.equal(image.getAttribute("srcset"), null);
   assert.deepEqual(events.at(-1), { type: "unavailable", id: 1 });
+});
+
+test("does not offer an old declared destination after the page changes the live link", () => {
+  const destination = "data-d23-edit-destination";
+  const attributes = new Map([[destination, "https://example.invalid/original"]]);
+  class Anchor {
+    nodeType = 1;
+    isConnected = true;
+    parentElement = null;
+    style = { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} };
+    closest() { return null; }
+    matches(selector: string) { return selector === "a"; }
+    hasAttribute(name: string) { return attributes.has(name); }
+    getAttribute(name: string) { return attributes.get(name) ?? null; }
+    setAttribute(name: string, value: string) { attributes.set(name, value); }
+    removeAttribute(name: string) { attributes.delete(name); }
+    scrollIntoView() {}
+  }
+  const link = new Anchor();
+  const events: ManualEditFrameEvent[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      assert.ok(event);
+      events.push(event);
+    },
+  };
+  let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, URL,
+    HTMLElement: Anchor, HTMLButtonElement: class {},
+    Node: { TEXT_NODE: 3 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
+    getComputedStyle: () => ({ visibility: "visible", display: "inline", backgroundImage: "none", backgroundColor: "rgba(0, 0, 0, 0)" }),
+    addEventListener() {},
+    document: { body: {}, createTreeWalker: () => ({ nextNode: () => link }) },
+    MutationObserver: class {
+      constructor(callback: () => void) { onMutation = callback; }
+      observe() {}
+    },
+  });
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  assert.equal(events[1].type === "selection" && events[1].destination, "https://example.invalid/original");
+  port.onmessage({ data: { type: "destination", id: 1, value: "#editado" } });
+  assert.equal(attributes.get(destination), "#editado");
+  link.setAttribute("href", "#autoral");
+  onMutation();
+  assert.deepEqual(events.at(-1), { type: "unavailable", id: 1 });
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  const after = events.at(-1);
+  assert.ok(after?.type === "selection" && after.destination === undefined);
+  assert.equal(attributes.get("href"), "#autoral");
 });
 
 test("expands a shared stylesheet once even when every ancestor imports it twice", async () => {

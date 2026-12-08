@@ -20,6 +20,7 @@ export const installManualEdit = String.raw`
     const styleNames = { family: "font-family", size: "font-size", weight: "font-weight", color: "color", background: "background-color" };
     const ids = new WeakMap();
     const styles = new WeakMap();
+    const changedDestinations = new WeakSet();
     const targets = new Map();
     const edited = new Set();
     let sequence = 0;
@@ -75,19 +76,31 @@ export const installManualEdit = String.raw`
         if (!text || text.length > ${manualEditTextLimit}) return null;
         Object.assign(target, { original: node.data, text, expected: node.data });
       } else {
-        const destination = element.getAttribute(destinationAttr) ??
-          (element instanceof HTMLButtonElement && element.type === "submit" ? element.form?.getAttribute(destinationAttr) : null);
-        if (destination && destination.length <= ${manualEditDestinationLimit} && destinationPattern.test(destination)) {
-          target.destination = destination;
-          const owner = element.hasAttribute(destinationAttr) ? element : element.form;
-          target.link = [attributeState(element, destinationAttr), attributeState(element, "href"),
-            attributeState(element, "formaction")];
-          if (owner && owner !== element) target.link.push(attributeState(owner, destinationAttr), attributeState(owner, "action"));
-        }
+        if (kind === "link" || kind === "button") readDestination(target);
       }
       ids.set(node, target.id);
       targets.set(target.id, target);
       return target;
+    }
+
+    function readDestination(target) {
+      const { element } = target;
+      if (changedDestinations.has(element)) return;
+      const form = element instanceof HTMLButtonElement && element.type === "submit" ? element.form : null;
+      const owner = element.hasAttribute(destinationAttr) ? element : form;
+      const destination = owner?.getAttribute(destinationAttr);
+      if (!destination || destination.length > ${manualEditDestinationLimit} || !destinationPattern.test(destination)) return;
+      if (element.matches("a")) {
+        const expectedHref = destination.startsWith("#") ? "about:srcdoc" + destination : null;
+        if (element.getAttribute("href") !== expectedHref) return;
+      } else {
+        const declared = owner.getAttribute(owner === element ? "formaction" : "action");
+        if (declared?.trim() !== destination) return;
+      }
+      target.destination = destination;
+      target.link = [attributeState(element, destinationAttr), attributeState(element, "href"),
+        attributeState(element, "formaction")];
+      if (owner !== element) target.link.push(attributeState(owner, destinationAttr), attributeState(owner, "action"));
     }
 
     function appearance(element) {
@@ -270,8 +283,16 @@ export const installManualEdit = String.raw`
       } else {
         ids.delete(target.node);
       }
-      if (target.link && target.node.isConnected) restoreAttribute(target.link[0]);
-      if (target.image) resetImage(target);
+      if (target.link && target.node.isConnected) {
+        if (!target.link.every(attributeUnchanged)) changedDestinations.add(target.node);
+        restoreAttribute(target.link[0]);
+      }
+      if (target.image) {
+        // On authored changes, restore only the fallback src. Old srcset candidates could
+        // override the page's new source. A user reset restores the full untouched set.
+        restoreAttribute(target.image.attributes[0]);
+        releaseUrl(target.image.url);
+      }
       if (selected?.id === id) {
         selected = null;
         clearOutline();

@@ -14,6 +14,10 @@ export type ManualEditDraft = Map<number, Partial<Record<DraftField, string>>>;
 const targetLabels: Record<ManualEditKind, string> = {
   text: "Trecho do texto", button: "Botão", link: "Link", image: "Imagem", section: "Seção",
 };
+const weightLabels: Readonly<Record<number, string>> = {
+  100: "Fino", 200: "Extraleve", 300: "Leve", 400: "Normal", 500: "Médio",
+  600: "Seminegrito", 700: "Negrito", 800: "Extranegrito", 900: "Muito pesado",
+};
 
 function targetLabel(kind: ManualEditKind, label?: string) {
   return kind === "section" && label ? "Seção — " + label : label ?? targetLabels[kind];
@@ -38,7 +42,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
   const invalidSize = kind === "text" && appearance &&
     (!size || Number(size) < manualEditFontSize.min || Number(size) > manualEditFontSize.max);
   const familyOptions = [...new Set([appearance?.family, ...(families ?? [])].filter(Boolean))];
-  const weightOptions = [...new Set([100, 200, 300, 400, 500, 600, 700, 800, 900, ...(appearance ? [appearance.weight] : [])])]
+  const weightOptions = [...new Set([...Object.keys(weightLabels).map(Number), ...(appearance ? [appearance.weight] : [])])]
     .sort((a, b) => a - b);
   const label = kind === "text" && heading ? "Trecho do título" : targetLabel(kind);
 
@@ -86,7 +90,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
                   <FormFieldLabel htmlFor="landing-page-edit-weight">Peso</FormFieldLabel>
                   <Select id="landing-page-edit-weight" className="min-h-11" value={pending?.weight ?? appearance.weight} disabled={disabled}
                     onChange={(event) => onStyle("weight", event.target.value, String(appearance.weight))}>
-                    {weightOptions.map((weight) => <option key={weight} value={weight}>{weight}</option>)}
+                    {weightOptions.map((weight) => <option key={weight} value={weight}>{weightLabels[weight] ?? `Peso atual (${weight})`}</option>)}
                   </Select>
                 </div>
               </div>
