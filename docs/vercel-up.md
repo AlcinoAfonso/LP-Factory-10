@@ -852,6 +852,7 @@ Catalogado em 2026-10-14
 ### Status no Projeto
 
 - Status: recursos opcionais não adotados; Next.js 16.4.5 somente pelo patch `vercel#34`, com React/React DOM 19.2.1 preservados.
+- A versão 16.5.0 adiciona diagnóstico de requisições em desenvolvimento, análise de build e reutilização de cache remoto entre deploys. Avaliar esses recursos apenas diante de ganho mensurável. Fonte [Next.js 16.5](https://nextjs.org/blog/next-16-5).
 - Evidência: manifesto no SHA inicial; sem configuração `cacheComponents` encontrada.
 - Natureza de uso: evolução transversal da stack; recursos opcionais dependem de recorte.
 - Relação com a stack: complementa `vercel#29`, sem substituir a prioridade de segurança de `vercel#34`.
@@ -883,7 +884,7 @@ Catalogado em 2026-10-14
 ### Estado, valor e limites
 
 - Adoção não comprovada; sem `@vercel/otel` ou instrumentation encontrado. Busca de traces por dashboard/CLI pode ajudar em latência entre etapas que os logs atuais não esclareçam.
-- GA em todos os planos; retenção Hobby3dias e Pro/Enterprise14dias. Tracing automático anunciado para projetos novos Next.js16.5 não comprova ativação neste projeto16.3.8.
+- GA em todos os planos; retenção Hobby3dias e Pro/Enterprise14dias. Tracing automático anunciado para projetos novos em Next.js 16.5 não comprova ativação neste projeto em 16.4.5.
 - Prioridade condicional, horizonte indefinido. Gatilho: incidente/gargalo real, vantagem sobre logs atuais e custo zero validado. Sampling, dados sensíveis e retenção exigem recorte próprio; traces não substituem evidência durável.
 - Encerrar com adoção validada/ABC ou rejeição fundamentada. Nenhuma instrumentação ou configuração alterada.
 - Fonte: [anúncio oficial](https://vercel.com/changelog/vercel-tracing-is-now-generally-available).
@@ -932,6 +933,17 @@ Catalogado em 2026-10-14
 - Aplicabilidade: a Base de Comunicação já recebe materiais com limite de imagem de 4 MiB. O beta não altera esse contrato funcional. Avaliar apenas se um fluxo aprovado exigir um arquivo maior e o limite de transporte for a causa demonstrada. Comparar com envio direto ao Storage e manter a autorização dos arquivos no fluxo competente.
 - Horizonte indefinido. A documentação vigente limita Hobby a 2 GB, abaixo dos 4 GB exigidos pelo beta. Manter no radar. Reavaliar a elegibilidade, o efeito no middleware e o custo incremental se houver um fluxo aprovado e uma opção compatível com o plano.
 - Fontes: [changelog Vercel](https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib) e [memória das Functions por plano](https://vercel.com/docs/functions/configuring-functions/memory).
+
+---
+
+## 41 — Next.js: aviso prévio da atualização de segurança de dezembro *(🟨 Publicação prevista para 15/12/2026)*
+
+2026-12-01
+
+- Estado: o projeto está em Next.js e `eslint-config-next` 16.4.5. O fornecedor anunciou correções de segurança para 15/12 na linha 16.5.x. A versão 16.5.0 foi publicada em 02/12; os advisories de dezembro e o alvo corrigido ainda estavam pendentes em 08/12.
+- Ação transversal prioritária quando publicados: comparar faixa afetada com a versão efetiva e confirmar versão corrigida, compatibilidade e custo incremental zero. Caso aplicável, preparar atualização corretiva mínima e validar build hospedado e os fluxos críticos antes de publicação autorizada. Manter os recursos opcionais fora desse recorte. Se inaplicável, encerrar com a evidência oficial.
+- O aviso prévio não muda a conclusão do Debate 18E, referente à atualização anterior. A intervenção de dezembro exige deliberação própria.
+- Fontes [aviso oficial de dezembro](https://nextjs.org/blog/upcoming-nextjs-security-release-december-2026) e [release 16.5.0](https://github.com/vercel/next.js/releases/tag/v16.5.0).
 
 ---
 
