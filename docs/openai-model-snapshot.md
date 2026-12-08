@@ -2,7 +2,7 @@
 
 ## 1. Autoridade, validade e fontes
 
-- Data da fotografia técnica: 01/12/2026; baseline anterior de 14/09/2026, reorganizado em 22/09/2026.
+- Data da fotografia técnica: 08/12/2026; baseline anterior de 14/09/2026, reorganizado em 22/09/2026.
 - Objetivo: manter uma fotografia técnica itemizada e rastreável das capacidades OpenAI relevantes ao LP Factory 10.
 - Este documento não define sozinho modelo, `reasoning.effort`, tool, arquitetura ou configuração de produção e não autoriza adoção.
 - A configuração efetiva permanece em `docs/platform-config.md`; a governança das decisões por workload permanece em `docs/gestor-automations.md` e no caso competente do roadmap.
@@ -268,7 +268,7 @@
 - Maturidade: documentada; política efetiva das contas do projeto não foi inspecionada.
 - Cobertura documentada: `default`, `flex` e `priority`; `fast` é avaliado como `priority`, e Scale Tier fica fora dessa policy. Rejeição gera erro400 de `service_tier`.
 - Limites: `auto` ou parâmetro omitido também depende do tier resolvido permitido. Não alterar settings, credenciais, allowlist ou configuração E21 nesta catalogação; nenhuma nova implementação recomendada sem caso e custo zero comprovados.
-- Fontes: changelog e guia oficial Error codes.
+- Desde 04/12/2026, a Admin API permite consultar e ajustar no nível da organização os tiers opcionais delegáveis aos projetos. A mesma superfície administra políticas de criação de chaves de usuário e de service account. Essas operações exigem chave administrativa e não pertencem ao runtime dos workloads. Fontes [Changelog OpenAI](https://developers.openai.com/api/docs/changelog) e guia oficial Error codes.
 
 ### `OAI-C20` — Revisão automática de ações na Agents API
 
@@ -285,6 +285,14 @@
 - Maturidade: código, migration e webhook publicados em Production, conforme o recibo do PR. A prova de conclusão com resposta real, versão privada salva e contabilização pertence ao D23.
 - Limite: preservar a janela aprovada para esse workload. A adoção em outro fluxo depende de necessidade, compatibilidade de retenção, idempotência e recuperação validadas no caso competente.
 - Fontes: [Background mode](https://developers.openai.com/api/docs/guides/background), [Webhooks](https://developers.openai.com/api/docs/guides/webhooks) e [PR #1215](https://github.com/AlcinoAfonso/LP-Factory-10/pull/1215).
+
+### `OAI-C22` — Health Alerts da OpenAI
+
+- Natureza: regras de saúde por métricas do tráfego da API, como taxa de erro, taxa de acertos no cache, aproximação de rate limit e fallback de tier por capacidade. A entrega pode usar e-mail ou webhooks conforme a elegibilidade da organização.
+- Aplicabilidade: avaliar quando houver incidente recorrente sem sinal adequado nos logs atuais. Começar por uma regra do provedor e um responsável pela triagem. Confirmar volume suficiente, elegibilidade e custo incremental zero.
+- Maturidade: documentada desde 03/12/2026. Sem adoção comprovada. A entrega e a avaliação das métricas são assíncronas. A consulta do detalhe de notificação por webhook exige chave da Admin API.
+- Limite: a catalogação não autoriza cadastrar alertas, criar consumidor ou usar credencial privilegiada. Encerrar mediante validação do alerta e da triagem, com documentação reconciliada, ou inaplicabilidade.
+- Fonte [Health Alerts](https://developers.openai.com/api/docs/guides/health-alerts).
 
 ## 5. Aplicabilidade e registro de decisões
 
