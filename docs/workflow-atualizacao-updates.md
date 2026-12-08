@@ -1,5 +1,5 @@
 22/07/2026 — Workflow de Atualização dos Catálogos de Updates
-Atualizado em 08/11/2026
+Atualizado em 08/12/2026
 
 Fontes: chat, repositório e documentos indicados nos itens 2 e 3
 
@@ -82,8 +82,8 @@ Fontes secundárias podem apoiar, mas não substituir a fonte oficial.
    - pesquisar recursos novos, alterados, deprecados ou superados, cobrindo os pilares e canais estratégicos do `README.md`;
    - avaliar função, natureza de uso, relação com a stack, caso de uso, valor, maturidade das fontes, custo, complexidade, segurança, manutenção, dependências, riscos e horizonte;
    - registrar horizonte como Starter, Lite, Pro, Ultra ou indefinido quando houver evidência suficiente, sem transformar a classificação em decisão final de plano;
-   - classificar a forma de aplicação como dependente de recorte ou transversal ao projeto:
-     - dependente de recorte quando a utilidade e a aplicação precisarem ser decididas em cada execução, fase ou recorte;
+   - classificar cada update em um de dois tipos:
+     - específico de plataforma ou canal (dependente de recorte) quando a utilidade e a aplicação precisarem ser decididas em cada execução, fase ou recorte;
      - transversal quando o recurso afetar stack, segurança, operação ou governança do projeto como um todo e exigir avaliação técnica ou operacional própria antes de eventual implementação;
    - exigir hipótese de superioridade e gatilho objetivo para recurso sobreposto ou substituto;
    - classificar itens existentes como manter, ajustar ou arquivar/absorver, e recursos pesquisados como adicionar, não adicionar ou não validado;
@@ -180,7 +180,8 @@ Os itens 1 a 10 compõem o relatório de cada catálogo. O item 11 é produzido 
    - listar drafts anteriores detectados e confirmar que não foi criado segundo draft para o mesmo alvo e rodada;
    - entregar um resumo curto do que foi feito, com catálogos analisados, alterações, URLs dos PRs, SHAs revisados, resultados dos reviews e checks, merges confirmados na `main` ou justificativas de ausência de delta, bloqueios, lacunas e conclusão geral;
    - resumir a cobertura OpenAI, as fontes oficiais consultadas, as capacidades técnicas alteradas ou a justificativa de ausência de delta no snapshot;
-   - separar os updates novos ou materialmente ajustados entre dependentes de recorte e transversais ao projeto, indicando prioridade atual, relação com o caminho crítico, momento ou gatilho recomendado e fluxo competente para avaliação;
+   - separar os updates novos ou materialmente ajustados pelos tipos do item 4.2, indicando prioridade atual, relação com o caminho crítico, momento ou gatilho recomendado e fluxo competente para avaliação;
+   - no capítulo 1, incluir `Destaques por plataforma` com uma seleção breve dos updates específicos adicionados ou materialmente ajustados na rodada. Priorizar o benefício concreto para os fluxos atuais ou planejados do LP Factory 10. Para cada destaque, informar ID, plataforma ou canal, o que mudou, valor para o projeto, quando vale avaliar ou usar e link do registro. Se a rodada não tiver destaque relevante, indicar a ausência em uma frase;
    - reapresentar todos os recursos transversais ainda ativos nos catálogos resultantes, mesmo quando não forem novos nem tiverem mudado na rodada, deixando de reapresentá-los somente depois que saírem do catálogo ativo conforme a regra do item 4.2;
    - informar, para cada pendência transversal, ID e título, estado atual, ação pendente, prioridade, motivo da permanência, momento ou gatilho recomendado, mudança desde a rodada anterior — registrando `permanece pendente, sem mudança de prioridade` quando nada tiver mudado — e critério de encerramento;
    - deixar explícito que a orientação de prioridade não autoriza implementação;
