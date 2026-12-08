@@ -45,7 +45,7 @@ export default async function OpenAiWorkloadsPage() {
 
   return (
     <div className="space-y-3">
-      <header className="flex items-center justify-between gap-2 sm:justify-start">
+      <header className="flex items-center gap-2">
         <h1 className="text-2xl font-semibold tracking-tight text-foreground">Workloads OpenAI</h1>
         <OpenAiWorkloadsHelp />
       </header>
