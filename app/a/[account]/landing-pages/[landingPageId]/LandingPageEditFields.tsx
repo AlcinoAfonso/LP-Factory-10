@@ -114,7 +114,8 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
         </div>
       )}
       {(appearance && editableFormatting || copied) && (
-        <div role="group" aria-label="Pincel de formatação" className="space-y-1 border-b border-border pb-2">
+        <fieldset className="min-w-0 space-y-1 border-b border-border pb-2">
+          <legend className="text-sm font-medium">Pincel de formatação</legend>
           <div className="flex flex-wrap gap-1">
             {appearance && editableFormatting && (
               <Button ref={copyButton} type="button" variant="secondary" className="min-h-11 border border-border px-2"
@@ -138,7 +139,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
               ? (result.changed ? "Formatação aplicada na prévia." : "Este elemento já tem essa formatação.")
               : `Formatação de ${formattingLabels[copied.kind]} copiada. ${canApply ? "Aplique ao elemento selecionado." : `Selecione outro elemento do tipo ${formattingLabels[copied.kind]}.`}`)}
           </p>
-        </div>
+        </fieldset>
       )}
       {appearance && editableFormatting && (
         <>
