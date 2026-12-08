@@ -21,6 +21,7 @@ export const installManualEdit = String.raw`
     const ids = new WeakMap();
     const styles = new WeakMap();
     const changedDestinations = new WeakSet();
+    const authoredFamilies = new Set();
     const targets = new Map();
     const edited = new Set();
     let sequence = 0;
@@ -177,10 +178,12 @@ export const installManualEdit = String.raw`
       clearOutline = () => previous.forEach(([property, value, priority]) => element.style.setProperty(property, value, priority));
       if (scroll) element.scrollIntoView({ block: "nearest", inline: "nearest" });
       const styled = kind === "text" || kind === "button" || kind === "section";
+      const currentAppearance = styled ? readAppearance(element) : undefined;
+      if (kind === "text" && currentAppearance) authoredFamilies.add(currentAppearance.family);
       post({
         type: "selection", id, kind, heading: kind === "text" && Boolean(element.closest(heading)),
         text: textTarget?.text, textId: textTarget?.kind === "text" ? textTarget.id : undefined,
-        destination: target.destination, appearance: styled ? readAppearance(element) : undefined,
+        destination: target.destination, appearance: currentAppearance,
         families: kind === "text" ? knownFamilies() : undefined, choices: context.map(describe),
       });
     }
@@ -325,13 +328,16 @@ export const installManualEdit = String.raw`
     }
 
     function styleValue(property, value) {
-      if (property === "family" && typeof value === "string" && knownFamilies().includes(value)) {
-        return genericFonts.includes(value) ? value : JSON.stringify(value);
+      if (property === "family" && typeof value === "string") {
+        if (knownFamilies().includes(value)) return genericFonts.includes(value) ? value : JSON.stringify(value);
+        // The brush can reuse a font stack already read from this preview's CSS.
+        if (authoredFamilies.has(value)) return value;
       }
       if (property === "size" && Number.isFinite(value) && value >= ${manualEditFontSize.min} && value <= ${manualEditFontSize.max}) {
         return value + "px";
       }
       if (property === "weight" && Number.isInteger(value) && value >= 1 && value <= 1000) return String(value);
+      if (property === "background" && value === "transparent") return value;
       if ((property === "color" || property === "background") && typeof value === "string" && /^#[\da-f]{6}$/i.test(value)) return value;
       return null;
     }

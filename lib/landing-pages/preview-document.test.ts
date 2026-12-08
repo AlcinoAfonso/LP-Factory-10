@@ -244,6 +244,10 @@ test("selects the button from its label, while keeping the clicked text availabl
   port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "#ccff00" } });
   assert.equal(button.style.getPropertyValue("background-color"), "#ccff00");
   assert.equal(buttonLabel.style.getPropertyValue("background-color"), "");
+  port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "transparent" } });
+  assert.equal(button.style.getPropertyValue("background-color"), "transparent");
+  port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: null } });
+  assert.equal(button.style.getPropertyValue("background-color"), "");
   click({ isTrusted: true, button: 0, target: plainLink, clientX: 4, clientY: 4, preventDefault() {}, stopImmediatePropagation() {} });
   const linkSelection = events.at(-1);
   assert.ok(linkSelection?.type === "selection" && linkSelection.kind === "text");
@@ -305,6 +309,53 @@ test("retires an edited target when the page replaces its text and selects it wi
     { type: "unavailable", id: 1 },
     { type: "selection", id: 3, text: "Texto atualizado pela página", heading: false },
   ]);
+});
+
+test("replays an observed font stack without accepting a new one from an edit command", () => {
+  const authoredFamily = '"Plus Jakarta Sans", sans-serif';
+  const styles = new Map<string, string>();
+  const element = {
+    isConnected: true,
+    closest: () => null,
+    scrollIntoView() {},
+    style: {
+      getPropertyValue: (name: string) => styles.get(name) ?? "",
+      getPropertyPriority: () => "",
+      setProperty: (name: string, value: string) => styles.set(name, value),
+    },
+  };
+  const node = { nodeType: 3, data: "Título da LP", isConnected: true, parentElement: element };
+  const targetIds: number[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      if (event?.type === "selection" && event.appearance) targetIds.push(event.appearance.id);
+    },
+  };
+  let family = authoredFamily;
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, URL, addEventListener() {},
+    Node: { TEXT_NODE: 3 }, NodeFilter: { SHOW_TEXT: 4 }, HTMLElement: class {},
+    getComputedStyle: () => ({
+      visibility: "visible", fontFamily: family, fontSize: "16px", fontWeight: "400",
+      color: "rgb(0, 0, 0)", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none",
+    }),
+    document: {
+      body: {},
+      createTreeWalker: () => ({ nextNode: () => node }),
+    },
+    MutationObserver: class { observe() {} },
+  });
+
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  const [id] = targetIds;
+  assert.ok(id);
+  family = "Georgia, serif";
+  port.onmessage({ data: { type: "style", id, property: "family", value: authoredFamily } });
+  assert.equal(styles.get("font-family"), authoredFamily);
+  port.onmessage({ data: { type: "style", id, property: "family", value: "Unobserved, monospace" } });
+  assert.equal(styles.get("font-family"), authoredFamily);
 });
 
 test("keeps a new authored image source when the previous edit is retired", () => {

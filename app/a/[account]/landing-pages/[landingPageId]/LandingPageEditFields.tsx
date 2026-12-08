@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormFieldError, FormFieldHint, FormFieldLabel } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -24,7 +25,24 @@ function targetLabel(kind: ManualEditKind, label?: string) {
   return kind === "section" && label ? "Seção — " + label : label ?? targetLabels[kind];
 }
 
-const stylable = (kind: ManualEditKind) => kind === "text" || kind === "button" || kind === "section";
+const styleProperties = {
+  title: ["family", "size", "weight", "color"],
+  text: ["family", "size", "weight", "color"],
+  button: ["color", "background"],
+  section: ["background"],
+} as const satisfies Record<string, readonly ManualEditStyle[]>;
+
+type FormattingKind = keyof typeof styleProperties;
+type CopiedFormatting = {
+  kind: FormattingKind;
+  source: number;
+  styles: [ManualEditStyle, string][];
+  result?: { target: number; changed: boolean };
+};
+
+const formattingLabels: Record<FormattingKind, string> = {
+  title: "título", text: "texto", button: "botão", section: "seção",
+};
 
 export function LandingPageEditFields({ selection, draft, disabled, onTarget, onText, onDestination, onStyle }: {
   selection: ManualEditSelection;
@@ -35,20 +53,49 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
   onDestination: (value: string) => void;
   onStyle: (property: ManualEditStyle, value: string, original: string | null) => void;
 }) {
+  const [copied, setCopied] = useState<CopiedFormatting | null>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const fieldPanel = useRef<HTMLDivElement>(null);
   const { id, kind, heading, choices, appearance, families, text, textId, destination } = selection;
+  const formattingKind = kind === "text" && heading ? "title" : kind;
+  const editableFormatting = formattingKind !== "link" && formattingKind !== "image" ? formattingKind : null;
   const pending = appearance ? draft.get(appearance.id) : undefined;
   const nextDestination = draft.get(id)?.destination ?? destination;
   const invalidDestination = nextDestination !== undefined && readManualEditDestination(nextDestination) === null;
   const size = pending?.size ?? String(appearance?.size ?? "");
   const invalidSize = kind === "text" && appearance &&
     (!size || Number(size) < manualEditFontSize.min || Number(size) > manualEditFontSize.max);
-  const familyOptions = [...new Set([appearance?.family, ...(families ?? [])].filter(Boolean))];
-  const weightOptions = [...new Set([...Object.keys(weightLabels).map(Number), ...(appearance ? [appearance.weight] : [])])]
+  const familyOptions = [...new Set([appearance?.family, pending?.family, ...(families ?? [])].filter(Boolean))];
+  const weightOptions = [...new Set([...Object.keys(weightLabels).map(Number), appearance?.weight, Number(pending?.weight)]
+    .filter((weight): weight is number => weight !== undefined && Number.isFinite(weight)))]
     .sort((a, b) => a - b);
   const label = kind === "text" && heading ? "Trecho do título" : targetLabel(kind);
+  const canApply = copied && appearance && editableFormatting === copied.kind && appearance.id !== copied.source;
+  const result = copied?.result;
+
+  function currentStyle(property: ManualEditStyle, original: string | number | null) {
+    return pending?.[property] ?? String(original ?? "transparent");
+  }
+
+  function copyFormatting() {
+    if (!appearance || !editableFormatting || invalidSize) return;
+    const styles = styleProperties[editableFormatting].map((property): [ManualEditStyle, string] => [
+      property, currentStyle(property, appearance[property]),
+    ]);
+    setCopied({ kind: editableFormatting, source: appearance.id, styles });
+  }
+
+  function applyFormatting() {
+    if (!canApply || !copied || !appearance) return;
+    const changes = copied.styles.filter(([property, value]) => value !== currentStyle(property, appearance[property]));
+    for (const [property, value] of changes) {
+      onStyle(property, value, String(appearance[property] ?? "transparent"));
+    }
+    setCopied({ ...copied, result: { target: appearance.id, changed: changes.length > 0 } });
+  }
 
   return (
-    <div className="space-y-2">
+    <div ref={fieldPanel} tabIndex={-1} className="space-y-2">
       {choices && choices.length > 1 ? (
         <div className="space-y-1">
           <FormFieldLabel htmlFor="landing-page-edit-target">Editar</FormFieldLabel>
@@ -66,7 +113,34 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
             onChange={(event) => onText(event.target.value)} />
         </div>
       )}
-      {appearance && stylable(kind) && (
+      {(appearance && editableFormatting || copied) && (
+        <div role="group" aria-label="Pincel de formatação" className="space-y-1 border-b border-border pb-2">
+          <div className="flex flex-wrap gap-1">
+            {appearance && editableFormatting && (
+              <Button ref={copyButton} type="button" variant="secondary" className="min-h-11 border border-border px-2"
+                disabled={disabled || Boolean(invalidSize)} onClick={copyFormatting}>Copiar formatação</Button>
+            )}
+            {copied && (
+              <>
+                <Button type="button" variant="secondary" className="min-h-11 border border-border px-2"
+                  disabled={disabled || !canApply} onClick={applyFormatting}>Aplicar formatação</Button>
+                <Button type="button" variant="secondary" className="min-h-11 px-2"
+                  onClick={() => {
+                    setCopied(null);
+                    const button = copyButton.current;
+                    (button && !button.disabled ? button : fieldPanel.current)?.focus({ preventScroll: true });
+                  }}>Limpar pincel</Button>
+              </>
+            )}
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
+            {copied && (result && appearance?.id === result.target
+              ? (result.changed ? "Formatação aplicada na prévia." : "Este elemento já tem essa formatação.")
+              : `Formatação de ${formattingLabels[copied.kind]} copiada. ${canApply ? "Aplique ao elemento selecionado." : `Selecione outro elemento do tipo ${formattingLabels[copied.kind]}.`}`)}
+          </p>
+        </div>
+      )}
+      {appearance && editableFormatting && (
         <>
           {kind === "text" && (
             <>
@@ -106,7 +180,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
             )}
             {kind !== "text" && (
               <LandingPageColorField key={appearance.id + "-background"} id="landing-page-edit-background" label="Cor de fundo"
-                value={pending?.background ?? appearance.background} disabled={disabled}
+                value={pending?.background === "transparent" ? null : pending?.background ?? appearance.background} disabled={disabled}
                 onChange={(value) => onStyle("background", value, appearance.background)} />
             )}
           </div>
