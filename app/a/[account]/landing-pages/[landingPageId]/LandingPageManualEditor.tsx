@@ -3,16 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FeedbackMessage } from "@/components/ui/feedback-message";
-import { FormFieldLabel } from "@/components/ui/form-field";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import {
-  manualEditQuery, manualEditTextLimit, readManualEditFrameEvent,
-  type ManualEditCommand, type ManualEditSelection,
+  manualEditFontSize, manualEditQuery, readManualEditDestination, readManualEditFrameEvent,
+  type ManualEditCommand, type ManualEditSelection, type ManualEditStyle,
 } from "../../../../../lib/landing-pages/manual-edit-protocol";
 import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
 import { useDefinitionDialogHistory } from "../_components/use-definition-dialog-history";
+import { LandingPageEditFields, type DraftField, type ManualEditDraft } from "./LandingPageEditFields";
+import { LandingPageImagePicker } from "./LandingPageImagePicker";
 import { previewFrameWidthClass, type LandingPageViewport } from "./preview-frame-width";
 
 type FrameState = "loading" | "ready" | "failed";
@@ -25,11 +25,11 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   const [frameState, setFrameState] = useState<FrameState>("loading");
   const [attempt, setAttempt] = useState(0);
   const [selection, setSelection] = useState<EditSelection | null>(null);
-  const [value, setValue] = useState("");
-  const [dirty, setDirty] = useState(false);
+  const [draft, setDraft] = useState<ManualEditDraft>(new Map());
+  const dirty = draft.size > 0;
   const [hasUnappliedEdits, setHasUnappliedEdits] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const edits = useRef(new Map<number, string>());
+  const edits = useRef<ManualEditDraft>(new Map());
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const discard = useRef<HTMLDialogElement>(null);
@@ -69,8 +69,30 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
     continueEditing.current?.focus();
   }
 
-  function send(command: ManualEditCommand) {
-    port.current?.postMessage(command);
+  function send(command: ManualEditCommand, transfer: Transferable[] = []) {
+    port.current?.postMessage(command, transfer);
+  }
+
+  function updateDraft(id: number, property: DraftField, value?: string) {
+    const fields = { ...edits.current.get(id) };
+    if (value === undefined) delete fields[property];
+    else fields[property] = value;
+    const next = new Map(edits.current);
+    if (Object.keys(fields).length) next.set(id, fields);
+    else next.delete(id);
+    edits.current = next;
+    setDraft(next);
+  }
+
+  function editStyle(property: ManualEditStyle, value: string, original: string | null) {
+    const appearance = selection?.appearance;
+    if (!appearance || selection.unavailable) return;
+    const restore = value === original;
+    updateDraft(appearance.id, property, restore ? undefined : value);
+    const numeric = property === "size" || property === "weight";
+    if (!restore && property === "size" &&
+        (!value || Number(value) < manualEditFontSize.min || Number(value) > manualEditFontSize.max)) return;
+    send({ type: "style", id: appearance.id, property, value: restore ? null : numeric ? Number(value) : value });
   }
 
   function connect(frame: HTMLIFrameElement, versionSrc: string) {
@@ -99,15 +121,16 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
       } else if (ready && event.type === "selection") {
         setMessage(null);
         setSelection(event);
-        setValue(edits.current.get(event.id) ?? event.text);
       } else if (ready && event.type === "close") {
         if (discard.current?.open) discard.current.close();
         else requestClose();
       } else if (ready && event.type === "unavailable") {
-        setSelection((current) => current?.id === event.id ? { ...current, unavailable: true } : current);
+        setSelection((current) => current &&
+          (current.id === event.id || current.textId === event.id || current.appearance?.id === event.id)
+          ? { ...current, unavailable: true } : current);
         if (edits.current.has(event.id)) setHasUnappliedEdits(true);
       } else if (ready && event.type === "empty") {
-        setMessage("Nenhum texto selecionável está visível.");
+        setMessage("Nenhum elemento selecionável está visível.");
       }
     };
     const stopFiles = connectLandingPagePreview(frame.contentWindow, versionSrc, fail, channel.port2);
@@ -121,13 +144,17 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   }
 
   function editText(text: string) {
-    if (!selection || selection.unavailable) return;
-    setValue(text);
+    if (!selection?.textId || selection.unavailable) return;
     setMessage(null);
-    if (text === selection.text) edits.current.delete(selection.id);
-    else edits.current.set(selection.id, text);
-    setDirty(edits.current.size > 0);
-    send({ type: "text", id: selection.id, text });
+    updateDraft(selection.textId, "text", text === selection.text ? undefined : text);
+    send({ type: "text", id: selection.textId, text });
+  }
+
+  function editDestination(value: string) {
+    if (!selection?.destination || selection.unavailable) return;
+    updateDraft(selection.id, "destination", value === selection.destination ? undefined : value);
+    const destination = readManualEditDestination(value);
+    if (destination !== null) send({ type: "destination", id: selection.id, value: destination });
   }
 
   return (
@@ -150,12 +177,11 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         onClose={(event) => {
           if (event.target !== event.currentTarget) return;
           disconnect.current?.();
-          edits.current.clear();
+          edits.current = new Map();
           setEditTarget(null);
-          setDirty(false);
+          setDraft(edits.current);
           setHasUnappliedEdits(false);
           setSelection(null);
-          setValue("");
           setMessage(null);
           closeHistory();
           trigger.current?.focus({ preventScroll: true });
@@ -165,7 +191,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
           <div className="flex h-full flex-col">
             <header className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 ring-1 ring-border sm:px-4">
               <div className="min-w-0">
-                <h2 id="landing-page-edit-title" className="text-base font-semibold">Editar textos</h2>
+                <h2 id="landing-page-edit-title" className="text-base font-semibold">Editar página</h2>
                 <p className="text-sm text-muted-foreground">Versão {editTarget.version}</p>
               </div>
               <div className="flex items-center gap-2">
@@ -199,36 +225,47 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                   sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={(event) => connect(event.currentTarget, editTarget.src)}
                   className={`h-full w-full border-0 bg-white ${frameState === "ready" ? "block" : "hidden"} ${previewFrameWidthClass[viewport]}`} />
               </div>
-              <div className="relative max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto px-3 py-2 ring-1 ring-border sm:px-4 xl:max-h-none xl:w-72">
+              <div className="relative max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto px-3 py-2 ring-1 ring-border sm:px-4 xl:max-h-none xl:w-80">
                 <p role="status" className="text-sm text-muted-foreground">
                   {dirty ? "Rascunho nesta sessão." : "As alterações ficam nesta sessão."}
                 </p>
                 {frameState === "ready" && (
                   <div className="flex flex-wrap gap-1">
-                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar texto anterior"
+                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar elemento anterior"
                       onClick={() => send({ type: "select", direction: "previous" })}>Anterior</Button>
-                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar próximo texto"
+                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar próximo elemento"
                       onClick={() => send({ type: "select", direction: "next" })}>Próximo</Button>
                   </div>
                 )}
                 {selection ? (
-                  <div className="space-y-1">
-                    <FormFieldLabel htmlFor="landing-page-edit-text">
-                      {selection.heading ? "Trecho do título" : "Trecho do texto"}
-                    </FormFieldLabel>
-                    <Textarea id="landing-page-edit-text" rows={3} maxLength={manualEditTextLimit}
-                      value={value} readOnly={frameState !== "ready" || selection.unavailable}
-                      onChange={(event) => editText(event.target.value)} />
-                  </div>
+                  <>
+                    <LandingPageEditFields selection={selection} draft={draft}
+                      disabled={frameState !== "ready" || Boolean(selection.unavailable)}
+                      onTarget={(id) => send({ type: "target", id })}
+                      onText={editText} onDestination={editDestination} onStyle={editStyle} />
+                    {selection.kind === "image" && (
+                      <LandingPageImagePicker key={selection.id} src={editTarget.src}
+                        name={draft.get(selection.id)?.image}
+                        disabled={frameState !== "ready" || Boolean(selection.unavailable)}
+                        onImage={(bytes, mime, name) => {
+                          updateDraft(selection.id, "image", name);
+                          send({ type: "image", id: selection.id, bytes, mime }, [bytes]);
+                        }}
+                        onReset={() => {
+                          updateDraft(selection.id, "image");
+                          send({ type: "image-reset", id: selection.id });
+                        }} />
+                    )}
+                  </>
                 ) : frameState === "ready" && (
-                  <p className="text-sm text-muted-foreground">Selecione um trecho da página para editar.</p>
+                  <p className="text-sm text-muted-foreground">Selecione um elemento na prévia para editar.</p>
                 )}
                 {message && <FeedbackMessage tone="warning">{message}</FeedbackMessage>}
                 {(hasUnappliedEdits || selection?.unavailable) && (
                   <FeedbackMessage tone="warning">
                     {hasUnappliedEdits
                       ? "A página mudou e parte do rascunho ficou fora da prévia."
-                      : "Este trecho mudou na visualização. Selecione o texto novamente para continuar."}
+                      : "Este elemento mudou na visualização. Selecione-o novamente para continuar."}
                   </FeedbackMessage>
                 )}
               </div>
@@ -238,7 +275,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         <dialog ref={discard} aria-labelledby="landing-page-discard-title" aria-describedby="landing-page-discard-description"
           className="w-[calc(100%-2rem)] max-w-sm space-y-3 rounded-lg border border-border bg-background p-4 text-foreground shadow-lg backdrop:bg-black/50">
           <h3 id="landing-page-discard-title" className="text-base font-semibold">Descartar alterações?</h3>
-          <p id="landing-page-discard-description" className="text-sm text-muted-foreground">Os textos editados nesta sessão serão perdidos.</p>
+          <p id="landing-page-discard-description" className="text-sm text-muted-foreground">As alterações desta sessão serão perdidas.</p>
           <div className="flex flex-wrap gap-2">
             <Button ref={continueEditing} type="button" className="min-h-11" onClick={() => discard.current?.close()}>
               Continuar editando

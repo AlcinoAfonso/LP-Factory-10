@@ -4,7 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { installManualEdit } from "./manual-edit-frame";
 import {
-  manualEditTextLimit, readManualEditFrameEvent,
+  manualEditTextLimit, readManualEditDestination, readManualEditFrameEvent,
   type ManualEditCommand, type ManualEditFrameEvent,
 } from "./manual-edit-protocol";
 import { preparePreviewText, validatePreviewReferences } from "./preview-document";
@@ -59,6 +59,26 @@ test("keeps an opaque preview, local fragment links and scripts with no content 
   const frame = renderPreviewFrame();
   assert.match(frame, /<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Landing Page" srcdoc="&lt;!doctype html&gt;/);
   assert.doesNotMatch(frame, /allow-same-origin|window\.localFixture|data:text\/html/);
+});
+
+test("exposes declared destinations only as inert editor metadata and rejects unsupported schemes", async () => {
+  const source = '<a href="https://example.invalid/contact" target="_blank">Contact</a>' +
+    '<a href="#contact">Local</a><button formaction="/other">Action</button><button>FAQ</button>' +
+    '<p data-d23-edit-destination="https://example.invalid/untrusted">Text</p>';
+  const normal = await preparePreviewText(source, entryFile, "entry");
+  const editor = await preparePreviewText(source, entryFile, "entry", true);
+  assert.doesNotMatch(normal.text, /data-d23-edit-destination="https:\/\/example\.invalid\/contact"/);
+  assert.match(editor.text, /<a data-d23-edit-destination="https:\/\/example\.invalid\/contact">Contact<\/a>/);
+  assert.match(editor.text, /href="about:srcdoc#contact" data-d23-edit-destination="#contact"/);
+  assert.match(editor.text, /data-d23-edit-destination="\/other"/);
+  assert.match(editor.text, /<button>FAQ<\/button>/);
+  assert.doesNotMatch(editor.text, /href="https:|\/untrusted|target=/);
+  assert.equal(readManualEditDestination(" javascript:void(0) "), null);
+  assert.equal(readManualEditDestination("https://user@example.invalid"), null);
+  assert.equal(readManualEditDestination("#"), "#");
+  assert.equal(readManualEditDestination("/contato"), "/contato");
+  assert.equal(readManualEditDestination("//example.invalid/path"), null);
+  assert.equal(readManualEditDestination("mailto:contact@example.invalid"), "mailto:contact@example.invalid");
 });
 
 test("validates the original references without composing a bundled preview or applying its former budgets", async () => {
@@ -147,10 +167,12 @@ test("installs the opt-in edit port after closing file access and opening the is
 });
 
 test("exposes only bounded local editing events to the Dashboard", () => {
-  const selection = { type: "selection", id: 1, text: "<strong>Texto literal</strong>", heading: true };
+  const selection = { type: "selection", id: 1, kind: "text", text: "<strong>Texto literal</strong>", heading: true };
   assert.deepEqual(readManualEditFrameEvent(selection), selection);
   assert.equal(readManualEditFrameEvent({ ...selection, text: "a".repeat(manualEditTextLimit + 1) }), null);
   assert.equal(readManualEditFrameEvent({ ...selection, id: -1 }), null);
+  assert.equal(readManualEditFrameEvent({ ...selection, kind: "form" }), null);
+  assert.equal(readManualEditFrameEvent({ ...selection, families: Array(41).fill("Font") }), null);
   assert.equal(readManualEditFrameEvent({ type: "unavailable" }), null);
   assert.deepEqual(readManualEditFrameEvent({ type: "unavailable", id: 1 }), { type: "unavailable", id: 1 });
   assert.equal(readManualEditFrameEvent({ type: "file", request: { kind: "entry" } }), null);
@@ -162,7 +184,7 @@ test("retires an edited target when the page replaces its text and selects it wi
     scrollIntoView() {},
     style: { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} },
   };
-  const node = { data: "Original", isConnected: true, parentElement };
+  const node = { nodeType: 3, data: "Original", isConnected: true, parentElement };
   const events: ManualEditFrameEvent[] = [];
   const port = {
     onmessage: (_event: { data: ManualEditCommand }) => {},
@@ -175,7 +197,14 @@ test("retires an edited target when the page replaces its text and selects it wi
   let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
   runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
     port,
+    Blob, URL,
     addEventListener() {},
+    Node: { TEXT_NODE: 3 },
+    HTMLElement: class {},
+    getComputedStyle: () => ({
+      visibility: "visible", fontFamily: "serif", fontSize: "16px", fontWeight: "400",
+      color: "rgb(0, 0, 0)", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none",
+    }),
     document: {
       body: { contains: () => true },
       createTreeWalker: () => ({ nextNode: () => node }),
@@ -196,11 +225,13 @@ test("retires an edited target when the page replaces its text and selects it wi
   assert.equal(node.data, "Texto atualizado pela página");
   port.onmessage({ data: { type: "select", direction: "next" } });
 
-  assert.deepEqual(events, [
+  assert.deepEqual(events.map((event) => event.type === "selection" ? {
+    type: event.type, id: event.id, text: event.text, heading: event.heading,
+  } : event), [
     { type: "ready" },
     { type: "selection", id: 1, text: "Original", heading: false },
     { type: "unavailable", id: 1 },
-    { type: "selection", id: 2, text: "Texto atualizado pela página", heading: false },
+    { type: "selection", id: 3, text: "Texto atualizado pela página", heading: false },
   ]);
 });
 

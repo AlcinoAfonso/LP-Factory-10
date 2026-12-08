@@ -352,10 +352,10 @@ export async function readLandingPageDeliveryFiles(
 }
 
 export async function readLandingPageFile(
-  accountSubdomain: string, landingPageId: string, versionId: string, request: PreviewRequest,
+  accountSubdomain: string, landingPageId: string, versionId: string, request: PreviewRequest, requireEditor = false,
 ) {
   if (!UUID.test(landingPageId) || !UUID.test(versionId)) return null;
-  const { accountId, client } = await requireAccess(accountSubdomain, false);
+  const { accountId, client } = await requireAccess(accountSubdomain, requireEditor);
   const id = normalizeId(landingPageId);
   const { data: version, error: versionError } = await client.from(TABLE)
     .select("id, entry_file, files")

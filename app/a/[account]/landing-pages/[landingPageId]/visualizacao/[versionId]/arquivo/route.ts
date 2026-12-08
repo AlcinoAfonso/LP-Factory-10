@@ -1,3 +1,5 @@
+import { manualLandingPageEditEnabled } from "../../../../../../../../lib/landing-pages/manual-edit-environment";
+import { manualEditQuery } from "../../../../../../../../lib/landing-pages/manual-edit-protocol";
 import { readLandingPageFile } from "../../../../../../../../lib/landing-pages/persistence";
 import { preparePreviewText } from "../../../../../../../../lib/landing-pages/preview-document";
 import type { PreviewRequest } from "../../../../../../../../lib/landing-pages/preview-protocol";
@@ -22,14 +24,19 @@ function parseRequest(params: URLSearchParams): PreviewRequest | null {
 export async function GET(request: Request, { params }: {
   params: Promise<{ account: string; landingPageId: string; versionId: string }>;
 }) {
-  const fileRequest = parseRequest(new URL(request.url).searchParams);
+  const query = new URL(request.url).searchParams;
+  const fileRequest = parseRequest(query);
+  const editing = query.get(manualEditQuery) === "1";
   if (!fileRequest || request.headers.get("sec-fetch-site") !== "same-origin" ||
       request.headers.get("sec-fetch-dest") !== "empty") {
     return new Response(null, { status: 404, headers });
   }
+  if (editing && (fileRequest.kind !== "entry" || !manualLandingPageEditEnabled())) {
+    return new Response(null, { status: 404, headers });
+  }
   try {
     const { account, landingPageId, versionId } = await params;
-    const file = await readLandingPageFile(account, landingPageId, versionId, fileRequest);
+    const file = await readLandingPageFile(account, landingPageId, versionId, fileRequest, editing);
     if (!file) return new Response(null, { status: 404, headers });
     if (fileRequest.kind === "asset" || fileRequest.kind === "script") {
       const mime = file.contentType?.split(";", 1)[0]?.trim();
@@ -41,7 +48,7 @@ export async function GET(request: Request, { params }: {
       } });
     }
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await new Response(file.stream).arrayBuffer());
-    const template = await preparePreviewText(text, file.path, fileRequest.kind);
+    const template = await preparePreviewText(text, file.path, fileRequest.kind, editing);
     return new Response(new Blob([JSON.stringify(template)]).stream(), { headers: {
       ...headers, "Content-Type": "application/json; charset=utf-8",
     } });

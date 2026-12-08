@@ -5,6 +5,7 @@ import postcss from "postcss";
 import cssValue from "postcss-value-parser";
 import { isFontMediaType, validatePackagedFont } from "./font-files";
 import { googleFontReference, type GoogleFontReference } from "./google-font-reference";
+import { manualEditDestinationAttribute, readManualEditDestination } from "./manual-edit-protocol";
 import type { PreviewRequest, PreviewResourceKind, PreviewTemplate } from "./preview-protocol";
 
 const virtualOrigin = "https://landing-page.invalid";
@@ -62,6 +63,7 @@ type PreviewTextKind = "entry" | "style" | "module";
 async function processPreviewText(
   source: string, path: string, kind: PreviewTextKind,
   inspection?: { validateFont?: (path: string) => void; collectGoogleFont?: (font: GoogleFontReference) => void },
+  editing = false,
 ): Promise<PreviewTemplate> {
   const render = !inspection;
   const nonce = render ? randomUUID().replaceAll("-", "") : "";
@@ -155,8 +157,15 @@ async function processPreviewText(
         defaultTreeAdapter.detachNode(node);
         continue;
       }
+      const destination = editing
+        ? tagName === "a" ? get("href") : tagName === "button" ? get("formaction") : tagName === "form" ? get("action") : undefined
+        : undefined;
       node.attrs = node.attrs.filter((attribute) => !["target", "formtarget", "ping", "integrity"].includes(attribute.name) &&
+        !(editing && attribute.name === manualEditDestinationAttribute) &&
         !((tagName === "a" || tagName === "area") && attribute.name === "href" && !attribute.value.startsWith("#")));
+      if (destination) node.attrs.push({
+        name: manualEditDestinationAttribute, value: readManualEditDestination(destination.value) ?? "",
+      });
       if (tagName === "a" || tagName === "area") {
         const href = get("href");
         if (href) href.value = `about:srcdoc${href.value}`;
@@ -211,8 +220,8 @@ async function processPreviewText(
   return { text, references, imports: [...imports].map(([specifier, path]) => ({ specifier, path })), importMapMarker };
 }
 
-export function preparePreviewText(source: string, path: string, kind: PreviewTextKind) {
-  return processPreviewText(source, path, kind);
+export function preparePreviewText(source: string, path: string, kind: PreviewTextKind, editing = false) {
+  return processPreviewText(source, path, kind, undefined, editing && kind === "entry");
 }
 
 export async function findGoogleFontReferences(
