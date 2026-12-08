@@ -3,6 +3,7 @@ import { FormFieldError, FormFieldHint, FormFieldLabel } from "@/components/ui/f
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { LandingPageColorField } from "./LandingPageColorField";
 import {
   manualEditDestinationLimit, manualEditFontSize, manualEditTextLimit, readManualEditDestination,
   type ManualEditKind, type ManualEditSelection, type ManualEditStyle,
@@ -97,23 +98,16 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
               {invalidSize && <FormFieldError id="landing-page-edit-size-error">Informe um tamanho entre 1 e 512 px.</FormFieldError>}
             </>
           )}
-          <div className={kind === "button" ? "grid grid-cols-2 gap-2" : ""}>
+          <div className="space-y-3">
             {kind !== "section" && (
-              <div className="space-y-1">
-                <FormFieldLabel htmlFor="landing-page-edit-color">Cor do texto</FormFieldLabel>
-                <Input id="landing-page-edit-color" className="min-h-11 px-2 py-1" type="color"
-                  value={pending?.color ?? appearance.color} disabled={disabled}
-                  onInput={(event) => onStyle("color", event.currentTarget.value, appearance.color)} />
-              </div>
+              <LandingPageColorField key={appearance.id + "-text"} id="landing-page-edit-color" label="Cor do texto"
+                value={pending?.color ?? appearance.color} disabled={disabled}
+                onChange={(value) => onStyle("color", value, appearance.color)} />
             )}
             {kind !== "text" && (
-              <div className="space-y-1">
-                <FormFieldLabel htmlFor="landing-page-edit-background">Cor de fundo</FormFieldLabel>
-                <Input id="landing-page-edit-background" className="min-h-11 px-2 py-1" type="color"
-                  value={pending?.background ?? appearance.background ?? "#ffffff"} disabled={disabled}
-                  onInput={(event) => onStyle("background", event.currentTarget.value, appearance.background)} />
-                {appearance.background === null && !pending?.background && <FormFieldHint>Sem cor sólida.</FormFieldHint>}
-              </div>
+              <LandingPageColorField key={appearance.id + "-background"} id="landing-page-edit-background" label="Cor de fundo"
+                value={pending?.background ?? appearance.background} disabled={disabled}
+                onChange={(value) => onStyle("background", value, appearance.background)} />
             )}
           </div>
           {appearance.layeredBackground && kind !== "text" && (
