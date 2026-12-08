@@ -67,25 +67,13 @@ export function OpenAiConfigurationManager({
   );
 
   return (
-    <section className="space-y-4 p-4 sm:p-5" aria-labelledby="managed-workloads-title">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Configuração por função
-          </p>
-          <h2 id="managed-workloads-title" className="mt-1 text-lg font-semibold text-foreground">
-            Workloads gerenciados
-          </h2>
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-            Selecione um ambiente e abra somente a função que precisa de ajuste. A
-            configuração ativa continua independente do catálogo de novas escolhas.
-          </p>
-        </div>
-
+    <div className="space-y-3 p-3 sm:px-5 sm:py-4">
+      <div className="flex flex-col items-start gap-1">
+        <span id="openai-workloads-environment" className="text-xs font-semibold text-muted-foreground">Ambiente</span>
         <div
-          className="inline-flex w-full rounded-lg border border-border bg-muted p-1 sm:w-auto"
+          className="inline-flex max-w-full rounded-lg border border-border bg-muted p-1"
           role="group"
-          aria-label="Ambiente dos workloads"
+          aria-labelledby="openai-workloads-environment"
         >
           {environments.map((candidate) => {
             const selected = candidate === environment;
@@ -93,7 +81,7 @@ export function OpenAiConfigurationManager({
               <button
                 key={candidate}
                 type="button"
-                className={`min-h-11 flex-1 rounded-md px-4 py-2 text-sm font-medium outline-none transition focus-visible:ring-4 focus-visible:ring-brand-600/30 sm:flex-none ${
+                className={`min-h-11 rounded-md px-3 py-2 text-sm font-medium outline-none transition focus-visible:ring-4 focus-visible:ring-brand-600/30 sm:px-4 ${
                   selected
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:bg-background/70 hover:text-foreground"
@@ -191,7 +179,7 @@ export function OpenAiConfigurationManager({
         Preview e Production mantêm candidatas, provas, revisões, ativações e rollback
         independentes. Trocar o seletor não mistura os estados.
       </p>
-    </section>
+    </div>
   );
 }
 
