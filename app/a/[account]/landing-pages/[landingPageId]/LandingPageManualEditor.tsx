@@ -12,6 +12,7 @@ import {
 import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
 import { useDefinitionDialogHistory } from "../_components/use-definition-dialog-history";
 import { LandingPageEditFields, type DraftField, type ManualEditDraft } from "./LandingPageEditFields";
+import { LandingPageEditorIcon } from "./LandingPageEditorIcon";
 import { LandingPageImagePicker } from "./LandingPageImagePicker";
 import { previewFrameWidthClass, type LandingPageViewport } from "./preview-frame-width";
 
@@ -189,20 +190,22 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         className="fixed inset-0 !m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-background p-0 text-foreground">
         {editTarget && (
           <div className="flex h-full flex-col">
-            <header className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 ring-1 ring-border sm:px-4">
+            <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 px-2.5 py-1 ring-1 ring-border sm:flex-wrap sm:px-4 sm:py-2">
               <div className="min-w-0">
-                <h2 id="landing-page-edit-title" className="text-base font-semibold">Editar página</h2>
-                <p className="text-sm text-muted-foreground">Versão {editTarget.version}</p>
+                <h2 id="landing-page-edit-title" className="text-sm font-semibold leading-tight sm:text-base">Editar página</h2>
+                <p className="text-xs text-muted-foreground sm:text-sm">Versão {editTarget.version}</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                 <Select aria-label="Modo de visualização da edição" value={viewport}
                   onChange={(event) => setViewport(event.target.value === "mobile" ? "mobile" : "desktop")}
-                  className="min-h-11 max-w-28">
+                  className="min-h-11 w-[6rem] max-w-28 px-2 text-xs sm:w-full sm:px-3 sm:text-sm">
                   <option value="desktop">Desktop</option>
                   <option value="mobile">Celular</option>
                 </Select>
-                <Button type="button" variant="secondary" className="min-h-11 border border-border" onClick={requestClose}>
-                  Fechar edição
+                <Button type="button" variant="secondary" aria-label="Fechar edição" title="Fechar edição"
+                  className="min-h-11 min-w-11 border border-border px-0 sm:px-4" onClick={requestClose}>
+                  <span className="sm:hidden"><LandingPageEditorIcon name="close" /></span>
+                  <span className="hidden sm:inline">Fechar edição</span>
                 </Button>
               </div>
             </header>
@@ -225,18 +228,28 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                   sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={(event) => connect(event.currentTarget, editTarget.src)}
                   className={`h-full w-full border-0 bg-white ${frameState === "ready" ? "block" : "hidden"} ${previewFrameWidthClass[viewport]}`} />
               </div>
-              <div className="relative max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto px-3 py-2 ring-1 ring-border sm:px-4 xl:max-h-none xl:w-80">
-                <p role="status" className="text-sm text-muted-foreground">
-                  {dirty ? "Rascunho nesta sessão." : "As alterações ficam nesta sessão."}
-                </p>
-                {frameState === "ready" && (
-                  <div className="flex flex-wrap gap-1">
-                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar elemento anterior"
-                      onClick={() => send({ type: "select", direction: "previous" })}>Anterior</Button>
-                    <Button type="button" variant="secondary" className="min-h-11 px-2" aria-label="Selecionar próximo elemento"
-                      onClick={() => send({ type: "select", direction: "next" })}>Próximo</Button>
-                  </div>
-                )}
+              <div className="relative max-h-[34dvh] shrink-0 space-y-1.5 overflow-y-auto px-2.5 py-1 ring-1 ring-border sm:max-h-[42dvh] sm:space-y-2 sm:px-4 sm:py-2 xl:max-h-none xl:w-80">
+                <div className="flex items-center justify-between gap-1 sm:block sm:space-y-2">
+                  <p role="status" className="text-xs text-muted-foreground sm:text-sm">
+                    {dirty ? "Rascunho nesta sessão." : "As alterações ficam nesta sessão."}
+                  </p>
+                  {frameState === "ready" && (
+                    <div className="flex shrink-0 gap-0.5 sm:gap-1">
+                      <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0 sm:px-2"
+                        aria-label="Selecionar elemento anterior" title="Selecionar elemento anterior"
+                        onClick={() => send({ type: "select", direction: "previous" })}>
+                        <span className="sm:hidden"><LandingPageEditorIcon name="previous" /></span>
+                        <span className="hidden sm:inline">Anterior</span>
+                      </Button>
+                      <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0 sm:px-2"
+                        aria-label="Selecionar próximo elemento" title="Selecionar próximo elemento"
+                        onClick={() => send({ type: "select", direction: "next" })}>
+                        <span className="sm:hidden"><LandingPageEditorIcon name="next" /></span>
+                        <span className="hidden sm:inline">Próximo</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
                 {selection ? (
                   <>
                     <LandingPageEditFields selection={selection} draft={draft}

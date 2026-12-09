@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { LandingPageColorField } from "./LandingPageColorField";
+import { LandingPageEditorIcon } from "./LandingPageEditorIcon";
 import {
   manualEditDestinationLimit, manualEditFontSize, manualEditTextLimit, readManualEditDestination,
   type ManualEditKind, type ManualEditSelection, type ManualEditStyle,
@@ -33,6 +34,7 @@ const styleProperties = {
 } as const satisfies Record<string, readonly ManualEditStyle[]>;
 
 type FormattingKind = keyof typeof styleProperties;
+const appearanceProperties = ["family", "size", "weight", "color", "background"] as const;
 type CopiedFormatting = {
   kind: FormattingKind;
   source: number;
@@ -60,6 +62,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
   const formattingKind = kind === "text" && heading ? "title" : kind;
   const editableFormatting = formattingKind !== "link" && formattingKind !== "image" ? formattingKind : null;
   const pending = appearance ? draft.get(appearance.id) : undefined;
+  const hasStyleEdits = appearanceProperties.some((property) => pending?.[property] !== undefined);
   const nextDestination = draft.get(id)?.destination ?? destination;
   const invalidDestination = nextDestination !== undefined && readManualEditDestination(nextDestination) === null;
   const size = pending?.size ?? String(appearance?.size ?? "");
@@ -94,11 +97,22 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
     setCopied({ ...copied, result: { target: appearance.id, changed: changes.length > 0 } });
   }
 
+  function restoreAppearance() {
+    if (!appearance || !pending) return;
+    for (const property of appearanceProperties) {
+      if (pending[property] === undefined) continue;
+      const original = String(appearance[property] ?? "");
+      onStyle(property, original, original);
+    }
+    const button = copyButton.current;
+    (button && !button.disabled ? button : fieldPanel.current)?.focus({ preventScroll: true });
+  }
+
   return (
-    <div ref={fieldPanel} tabIndex={-1} className="space-y-2">
+    <div ref={fieldPanel} tabIndex={-1} className="space-y-1.5 sm:space-y-2">
       {choices && choices.length > 1 ? (
         <div className="space-y-1">
-          <FormFieldLabel htmlFor="landing-page-edit-target">Editar</FormFieldLabel>
+          <FormFieldLabel className="text-xs sm:text-sm" htmlFor="landing-page-edit-target">Editar</FormFieldLabel>
           <Select id="landing-page-edit-target" className="min-h-11" value={id}
             onChange={(event) => onTarget(Number(event.target.value))}>
             {choices.map((choice) => <option key={choice.id} value={choice.id}>{targetLabel(choice.kind, choice.label)}</option>)}
@@ -107,34 +121,53 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
       ) : kind !== "text" && <p className="text-sm font-medium">{label}</p>}
       {text !== undefined && textId !== undefined && (
         <div className="space-y-1">
-          <FormFieldLabel htmlFor="landing-page-edit-text">{kind === "button" ? "Texto do botão" : label}</FormFieldLabel>
-          <Textarea id="landing-page-edit-text" rows={3} maxLength={manualEditTextLimit}
+          <FormFieldLabel className="text-xs sm:text-sm" htmlFor="landing-page-edit-text">{kind === "button" ? "Texto do botão" : label}</FormFieldLabel>
+          <Textarea id="landing-page-edit-text" rows={3} maxLength={manualEditTextLimit} className="max-sm:h-14 max-sm:min-h-14 max-sm:px-2 max-sm:py-1.5"
             value={draft.get(textId)?.text ?? text} readOnly={disabled}
             onChange={(event) => onText(event.target.value)} />
         </div>
       )}
       {(appearance && editableFormatting || copied) && (
-        <fieldset className="min-w-0 space-y-1 border-b border-border pb-2">
-          <legend className="text-sm font-medium">Pincel de formatação</legend>
-          <div className="flex flex-wrap gap-1">
+        <fieldset className="min-w-0 space-y-1 border-b border-border pb-1 sm:pb-2">
+          <legend className="sr-only sm:not-sr-only sm:text-sm sm:font-medium">Pincel de formatação</legend>
+          <div className="flex flex-wrap items-center gap-1">
             {appearance && editableFormatting && (
-              <Button ref={copyButton} type="button" variant="secondary" className="min-h-11 border border-border px-2"
-                disabled={disabled || Boolean(invalidSize)} onClick={copyFormatting}>Copiar formatação</Button>
+              <Button ref={copyButton} type="button" variant="secondary" className="group relative min-h-11 min-w-11 border border-border !px-2"
+                aria-label="Copiar formatação" title="Copiar formatação"
+                disabled={disabled || Boolean(invalidSize)} onClick={copyFormatting}>
+                <LandingPageEditorIcon name="brush" />
+                <span className="text-xs sm:hidden">Copiar</span>
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-0 z-10 hidden whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background group-focus-visible:block">
+                  Copiar formatação
+                </span>
+              </Button>
             )}
             {copied && (
               <>
-                <Button type="button" variant="secondary" className="min-h-11 border border-border px-2"
-                  disabled={disabled || !canApply} onClick={applyFormatting}>Aplicar formatação</Button>
-                <Button type="button" variant="secondary" className="min-h-11 px-2"
+                <Button type="button" variant="secondary" className="min-h-11 border border-border !px-2 max-sm:text-xs"
+                  aria-label="Aplicar formatação" disabled={disabled || !canApply} onClick={applyFormatting}>
+                  Aplicar<span className="hidden sm:inline">formatação</span>
+                </Button>
+                <Button type="button" variant="secondary" className="min-h-11 !px-2 max-sm:text-xs" aria-label="Limpar pincel"
                   onClick={() => {
                     setCopied(null);
                     const button = copyButton.current;
                     (button && !button.disabled ? button : fieldPanel.current)?.focus({ preventScroll: true });
-                  }}>Limpar pincel</Button>
+                  }}>Limpar<span className="hidden sm:inline">pincel</span></Button>
               </>
             )}
+            {hasStyleEdits && (
+              <Button type="button" variant="secondary" className="group relative ml-auto min-h-11 min-w-11 border border-border !px-0"
+                aria-label="Restaurar aparência original" title="Restaurar aparência original"
+                disabled={disabled} onClick={restoreAppearance}>
+                <LandingPageEditorIcon name="restore" />
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-full right-0 z-10 hidden whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background group-focus-visible:block">
+                  Restaurar aparência original
+                </span>
+              </Button>
+            )}
           </div>
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-xs text-muted-foreground sm:text-sm">
             {copied && (result && appearance?.id === result.target
               ? (result.changed ? "Formatação aplicada na prévia." : "Este elemento já tem essa formatação.")
               : `Formatação de ${formattingLabels[copied.kind]} copiada. ${canApply ? "Aplique ao elemento selecionado." : `Selecione outro elemento do tipo ${formattingLabels[copied.kind]}.`}`)}
@@ -173,7 +206,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
               {invalidSize && <FormFieldError id="landing-page-edit-size-error">Informe um tamanho entre 1 e 512 px.</FormFieldError>}
             </>
           )}
-          <div className="space-y-3">
+          <div className="space-y-2 sm:space-y-3">
             {kind !== "section" && (
               <LandingPageColorField key={appearance.id + "-text"} id="landing-page-edit-color" label="Cor do texto"
                 value={pending?.color ?? appearance.color} disabled={disabled}
@@ -187,16 +220,6 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
           </div>
           {appearance.layeredBackground && kind !== "text" && (
             <FormFieldHint>O fundo existente pode cobrir a cor.</FormFieldHint>
-          )}
-          {pending && (
-            <Button type="button" variant="secondary" className="min-h-11" disabled={disabled} onClick={() => {
-              for (const property of ["family", "size", "weight", "color", "background"] as const) {
-                if (pending[property] !== undefined) {
-                  const original = appearance[property];
-                  onStyle(property, original === null ? "" : String(original), original === null ? "" : String(original));
-                }
-              }
-            }}>Restaurar aparência</Button>
           )}
         </>
       )}
