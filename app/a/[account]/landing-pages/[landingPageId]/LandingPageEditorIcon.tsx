@@ -2,7 +2,7 @@ const paths = {
   close: "m6 6 12 12M18 6 6 18",
   previous: "m15 6-6 6 6 6",
   next: "m9 6 6 6-6 6",
-  brush: "m14 6 4-4 4 4-8 8-4-4 4-4ZM10 10l-4 4m8 0-4 4m0 0c-2 3-5 3-8 3 2-2 1-5 4-7 2-1 5 2 4 4Z",
+  brush: "M4 3h16v10H4zM4 10h16M8 7v3m4-3v3m4-3v3M9 13v3h1v4a2 2 0 0 0 4 0v-4h1v-3",
   restore: "m9 5-5 5 5 5m-5-5h9a5 5 0 0 1 0 10h-2",
 } as const;
 

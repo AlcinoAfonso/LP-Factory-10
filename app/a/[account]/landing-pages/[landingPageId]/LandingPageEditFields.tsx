@@ -39,7 +39,6 @@ type CopiedFormatting = {
   kind: FormattingKind;
   source: number;
   styles: [ManualEditStyle, string][];
-  result?: { target: number; changed: boolean };
 };
 
 const formattingLabels: Record<FormattingKind, string> = {
@@ -56,6 +55,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
   onStyle: (property: ManualEditStyle, value: string, original: string | null) => void;
 }) {
   const [copied, setCopied] = useState<CopiedFormatting | null>(null);
+  const [formattingFeedback, setFormattingFeedback] = useState<{ target: number; message: string } | null>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
   const fieldPanel = useRef<HTMLDivElement>(null);
   const { id, kind, heading, choices, appearance, families, text, textId, destination } = selection;
@@ -74,7 +74,9 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
     .sort((a, b) => a - b);
   const label = kind === "text" && heading ? "Trecho do título" : targetLabel(kind);
   const canApply = copied && appearance && editableFormatting === copied.kind && appearance.id !== copied.source;
-  const result = copied?.result;
+  const feedbackTarget = appearance?.id ?? id;
+  const formattingMessage = formattingFeedback?.target === feedbackTarget ? formattingFeedback.message
+    : copied && `Formatação de ${formattingLabels[copied.kind]} no pincel. ${canApply ? "Aplique ao elemento selecionado." : `Selecione outro elemento do tipo ${formattingLabels[copied.kind]}.`}`;
 
   function currentStyle(property: ManualEditStyle, original: string | number | null) {
     return pending?.[property] ?? String(original ?? "transparent");
@@ -85,6 +87,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
     const styles = styleProperties[editableFormatting].map((property): [ManualEditStyle, string] => [
       property, currentStyle(property, appearance[property]),
     ]);
+    setFormattingFeedback(null);
     setCopied({ kind: editableFormatting, source: appearance.id, styles });
   }
 
@@ -94,7 +97,21 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
     for (const [property, value] of changes) {
       onStyle(property, value, String(appearance[property] ?? "transparent"));
     }
-    setCopied({ ...copied, result: { target: appearance.id, changed: changes.length > 0 } });
+    setFormattingFeedback({
+      target: appearance.id,
+      message: changes.length ? "Formatação aplicada na prévia." : "Este elemento já tem essa formatação.",
+    });
+  }
+
+  function focusFormattingTool() {
+    const button = copyButton.current;
+    (button && !button.disabled ? button : fieldPanel.current)?.focus({ preventScroll: true });
+  }
+
+  function emptyBrush() {
+    setCopied(null);
+    setFormattingFeedback({ target: feedbackTarget, message: "Pincel vazio. As alterações na página foram mantidas." });
+    focusFormattingTool();
   }
 
   function restoreAppearance() {
@@ -104,8 +121,8 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
       const original = String(appearance[property] ?? "");
       onStyle(property, original, original);
     }
-    const button = copyButton.current;
-    (button && !button.disabled ? button : fieldPanel.current)?.focus({ preventScroll: true });
+    setFormattingFeedback({ target: appearance.id, message: "Aparência original restaurada." });
+    focusFormattingTool();
   }
 
   return (
@@ -132,15 +149,25 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
           <legend className="sr-only sm:not-sr-only sm:text-sm sm:font-medium">Pincel de formatação</legend>
           <div className="flex flex-wrap items-center gap-1">
             {appearance && editableFormatting && (
-              <Button ref={copyButton} type="button" variant="secondary" className="group relative min-h-11 min-w-11 border border-border !px-2"
-                aria-label="Copiar formatação" title="Copiar formatação"
-                disabled={disabled || Boolean(invalidSize)} onClick={copyFormatting}>
-                <LandingPageEditorIcon name="brush" />
-                <span className="text-xs sm:hidden">Copiar</span>
-                <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-0 z-10 hidden whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background group-focus-visible:block">
-                  Copiar formatação
-                </span>
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button ref={copyButton} type="button" variant="secondary" className="group relative min-h-11 min-w-11 border border-border !px-2"
+                  aria-label="Pincel de formatação — copiar formatação" title="Copiar formatação"
+                  disabled={disabled || Boolean(invalidSize)} onClick={copyFormatting}>
+                  <LandingPageEditorIcon name="brush" />
+                  <span className="text-xs sm:hidden">Pincel</span>
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-0 z-10 hidden whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background group-focus-visible:block">
+                    Copiar formatação
+                  </span>
+                </Button>
+                <Button type="button" variant="secondary" className="group relative min-h-11 min-w-11 border border-border !px-0"
+                  aria-label="Restaurar aparência original" title="Restaurar aparência original"
+                  disabled={disabled || !hasStyleEdits} onClick={restoreAppearance}>
+                  <LandingPageEditorIcon name="restore" />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-0 z-10 hidden whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background group-focus-visible:block">
+                    Restaurar aparência original
+                  </span>
+                </Button>
+              </div>
             )}
             {copied && (
               <>
@@ -148,32 +175,16 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
                   aria-label="Aplicar formatação" disabled={disabled || !canApply} onClick={applyFormatting}>
                   Aplicar<span className="hidden sm:inline">formatação</span>
                 </Button>
-                <Button type="button" variant="secondary" className="min-h-11 !px-2 max-sm:text-xs" aria-label="Limpar pincel"
-                  onClick={() => {
-                    setCopied(null);
-                    const button = copyButton.current;
-                    (button && !button.disabled ? button : fieldPanel.current)?.focus({ preventScroll: true });
-                  }}>Limpar<span className="hidden sm:inline">pincel</span></Button>
+                <Button type="button" variant="secondary" className="min-h-11 !px-2 max-sm:text-xs"
+                  aria-label="Esvaziar pincel" title="Remover a formatação guardada no pincel" onClick={emptyBrush}>
+                  Esvaziar<span className="hidden min-[375px]:inline">pincel</span>
+                </Button>
               </>
             )}
-            {hasStyleEdits && (
-              <Button type="button" variant="secondary" className="group relative ml-auto min-h-11 min-w-11 border border-border !px-0"
-                aria-label="Restaurar aparência original" title="Restaurar aparência original"
-                disabled={disabled} onClick={restoreAppearance}>
-                <LandingPageEditorIcon name="restore" />
-                <span aria-hidden="true" className="pointer-events-none absolute bottom-full right-0 z-10 hidden whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background group-focus-visible:block">
-                  Restaurar aparência original
-                </span>
-              </Button>
-            )}
           </div>
-          <p role="status" className="text-xs text-muted-foreground sm:text-sm">
-            {copied && (result && appearance?.id === result.target
-              ? (result.changed ? "Formatação aplicada na prévia." : "Este elemento já tem essa formatação.")
-              : `Formatação de ${formattingLabels[copied.kind]} copiada. ${canApply ? "Aplique ao elemento selecionado." : `Selecione outro elemento do tipo ${formattingLabels[copied.kind]}.`}`)}
-          </p>
         </fieldset>
       )}
+      <p role="status" className="text-xs text-muted-foreground sm:text-sm">{formattingMessage}</p>
       {appearance && editableFormatting && (
         <>
           {kind === "text" && (
