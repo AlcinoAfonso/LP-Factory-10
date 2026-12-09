@@ -4,7 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { installManualEdit } from "./manual-edit-frame";
 import {
-  manualEditTextLimit, readManualEditFrameEvent,
+  manualEditTextLimit, readManualEditDestination, readManualEditFrameEvent,
   type ManualEditCommand, type ManualEditFrameEvent,
 } from "./manual-edit-protocol";
 import { preparePreviewText, validatePreviewReferences } from "./preview-document";
@@ -59,6 +59,26 @@ test("keeps an opaque preview, local fragment links and scripts with no content 
   const frame = renderPreviewFrame();
   assert.match(frame, /<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Landing Page" srcdoc="&lt;!doctype html&gt;/);
   assert.doesNotMatch(frame, /allow-same-origin|window\.localFixture|data:text\/html/);
+});
+
+test("exposes declared destinations only as inert editor metadata and rejects unsupported schemes", async () => {
+  const source = '<a href="https://example.invalid/contact" target="_blank">Contact</a>' +
+    '<a href="#contact">Local</a><button formaction="/other">Action</button><button>FAQ</button>' +
+    '<p data-d23-edit-destination="https://example.invalid/untrusted">Text</p>';
+  const normal = await preparePreviewText(source, entryFile, "entry");
+  const editor = await preparePreviewText(source, entryFile, "entry", true);
+  assert.doesNotMatch(normal.text, /data-d23-edit-destination="https:\/\/example\.invalid\/contact"/);
+  assert.match(editor.text, /<a data-d23-edit-destination="https:\/\/example\.invalid\/contact">Contact<\/a>/);
+  assert.match(editor.text, /href="about:srcdoc#contact" data-d23-edit-destination="#contact"/);
+  assert.match(editor.text, /data-d23-edit-destination="\/other"/);
+  assert.match(editor.text, /<button>FAQ<\/button>/);
+  assert.doesNotMatch(editor.text, /href="https:|\/untrusted|target=/);
+  assert.equal(readManualEditDestination(" javascript:void(0) "), null);
+  assert.equal(readManualEditDestination("https://user@example.invalid"), null);
+  assert.equal(readManualEditDestination("#"), "#");
+  assert.equal(readManualEditDestination("/contato"), "/contato");
+  assert.equal(readManualEditDestination("//example.invalid/path"), null);
+  assert.equal(readManualEditDestination("mailto:contact@example.invalid"), "mailto:contact@example.invalid");
 });
 
 test("validates the original references without composing a bundled preview or applying its former budgets", async () => {
@@ -147,13 +167,91 @@ test("installs the opt-in edit port after closing file access and opening the is
 });
 
 test("exposes only bounded local editing events to the Dashboard", () => {
-  const selection = { type: "selection", id: 1, text: "<strong>Texto literal</strong>", heading: true };
+  const selection = { type: "selection", id: 1, kind: "text", text: "<strong>Texto literal</strong>", heading: true };
   assert.deepEqual(readManualEditFrameEvent(selection), selection);
   assert.equal(readManualEditFrameEvent({ ...selection, text: "a".repeat(manualEditTextLimit + 1) }), null);
   assert.equal(readManualEditFrameEvent({ ...selection, id: -1 }), null);
+  assert.equal(readManualEditFrameEvent({ ...selection, kind: "form" }), null);
+  assert.equal(readManualEditFrameEvent({ ...selection, families: Array(41).fill("Font") }), null);
   assert.equal(readManualEditFrameEvent({ type: "unavailable" }), null);
   assert.deepEqual(readManualEditFrameEvent({ type: "unavailable", id: 1 }), { type: "unavailable", id: 1 });
   assert.equal(readManualEditFrameEvent({ type: "file", request: { kind: "entry" } }), null);
+});
+
+test("selects the button from its label, while keeping the clicked text available", () => {
+  const destination = "data-d23-edit-destination";
+  type TextNode = { nodeType: number; isConnected: boolean; parentElement: FixtureElement; data: string };
+  class FixtureElement {
+    nodeType = 1;
+    isConnected = true;
+    childNodes: TextNode[] = [];
+    properties = new Map<string, [string, string]>();
+    style = {
+      getPropertyValue: (name: string) => this.properties.get(name)?.[0] ?? "",
+      getPropertyPriority: (name: string) => this.properties.get(name)?.[1] ?? "",
+      setProperty: (name: string, value: string, priority: string) => { this.properties.set(name, [value, priority]); },
+    };
+
+    constructor(readonly tag: string, readonly display: string, readonly parentElement: FixtureElement | null = null) {}
+    matches(selector: string) { return selector === this.tag; }
+    closest() { return null; }
+    getAttribute(name: string) {
+      return this.tag === "a" && name === destination ? "https://example.invalid/contato" : null;
+    }
+    hasAttribute(name: string) { return this.getAttribute(name) !== null; }
+    contains(node: TextNode) {
+      return node.parentElement === this || node.parentElement.parentElement === this;
+    }
+    scrollIntoView() {}
+  }
+  const body = new FixtureElement("body", "block");
+  const button = new FixtureElement("a", "inline-flex", body);
+  const buttonLabel = new FixtureElement("span", "inline", button);
+  const plainLink = new FixtureElement("a", "inline", body);
+  buttonLabel.childNodes.push({ nodeType: 3, isConnected: true, parentElement: buttonLabel, data: "Converse sobre sua página" });
+  plainLink.childNodes.push({ nodeType: 3, isConnected: true, parentElement: plainLink, data: "Ver a entrega" });
+  const events: ManualEditFrameEvent[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      assert.ok(event);
+      events.push(event);
+    },
+  };
+  const handlers = new Map<string, (event: object) => void>();
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, URL, Element: FixtureElement, HTMLElement: FixtureElement, HTMLButtonElement: class {},
+    Node: { TEXT_NODE: 3 },
+    addEventListener: handlers.set.bind(handlers),
+    document: {
+      body,
+      createRange: () => ({ selectNodeContents() {}, getClientRects: () => [{ left: 0, top: 0, right: 10, bottom: 10 }] }),
+    },
+    getComputedStyle: (element: FixtureElement) => ({
+      display: element.display, visibility: "visible", fontFamily: "sans-serif", fontSize: "16px",
+      fontWeight: "400", backgroundImage: "none", backgroundColor: "rgba(0, 0, 0, 0)", color: "rgb(0, 0, 0)",
+    }),
+    MutationObserver: class { observe() {} },
+  });
+  const click = handlers.get("click");
+  assert.ok(click);
+  click({ isTrusted: true, button: 0, target: buttonLabel, clientX: 4, clientY: 4, preventDefault() {}, stopImmediatePropagation() {} });
+  const selected = events.at(-1);
+  assert.ok(selected?.type === "selection" && selected.kind === "button" && selected.appearance && selected.textId);
+  assert.equal(selected.text, "Converse sobre sua página");
+  assert.ok(selected.choices?.some(choice => choice.kind === "text" && choice.id === selected.textId));
+  port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "#ccff00" } });
+  assert.equal(button.style.getPropertyValue("background-color"), "#ccff00");
+  assert.equal(buttonLabel.style.getPropertyValue("background-color"), "");
+  port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "transparent" } });
+  assert.equal(button.style.getPropertyValue("background-color"), "transparent");
+  port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: null } });
+  assert.equal(button.style.getPropertyValue("background-color"), "");
+  click({ isTrusted: true, button: 0, target: plainLink, clientX: 4, clientY: 4, preventDefault() {}, stopImmediatePropagation() {} });
+  const linkSelection = events.at(-1);
+  assert.ok(linkSelection?.type === "selection" && linkSelection.kind === "text");
+  assert.ok(linkSelection.choices?.some(choice => choice.kind === "link"));
 });
 
 test("retires an edited target when the page replaces its text and selects it with the new original", () => {
@@ -162,7 +260,7 @@ test("retires an edited target when the page replaces its text and selects it wi
     scrollIntoView() {},
     style: { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} },
   };
-  const node = { data: "Original", isConnected: true, parentElement };
+  const node = { nodeType: 3, data: "Original", isConnected: true, parentElement };
   const events: ManualEditFrameEvent[] = [];
   const port = {
     onmessage: (_event: { data: ManualEditCommand }) => {},
@@ -175,7 +273,14 @@ test("retires an edited target when the page replaces its text and selects it wi
   let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
   runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
     port,
+    Blob, URL,
     addEventListener() {},
+    Node: { TEXT_NODE: 3 },
+    HTMLElement: class {},
+    getComputedStyle: () => ({
+      visibility: "visible", fontFamily: "serif", fontSize: "16px", fontWeight: "400",
+      color: "rgb(0, 0, 0)", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none",
+    }),
     document: {
       body: { contains: () => true },
       createTreeWalker: () => ({ nextNode: () => node }),
@@ -196,12 +301,166 @@ test("retires an edited target when the page replaces its text and selects it wi
   assert.equal(node.data, "Texto atualizado pela página");
   port.onmessage({ data: { type: "select", direction: "next" } });
 
-  assert.deepEqual(events, [
+  assert.deepEqual(events.map((event) => event.type === "selection" ? {
+    type: event.type, id: event.id, text: event.text, heading: event.heading,
+  } : event), [
     { type: "ready" },
     { type: "selection", id: 1, text: "Original", heading: false },
     { type: "unavailable", id: 1 },
-    { type: "selection", id: 2, text: "Texto atualizado pela página", heading: false },
+    { type: "selection", id: 3, text: "Texto atualizado pela página", heading: false },
   ]);
+});
+
+test("replays an observed font stack without accepting a new one from an edit command", () => {
+  const authoredFamily = '"Plus Jakarta Sans", sans-serif';
+  const styles = new Map<string, string>();
+  const element = {
+    isConnected: true,
+    closest: () => null,
+    scrollIntoView() {},
+    style: {
+      getPropertyValue: (name: string) => styles.get(name) ?? "",
+      getPropertyPriority: () => "",
+      setProperty: (name: string, value: string) => styles.set(name, value),
+    },
+  };
+  const node = { nodeType: 3, data: "Título da LP", isConnected: true, parentElement: element };
+  const targetIds: number[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      if (event?.type === "selection" && event.appearance) targetIds.push(event.appearance.id);
+    },
+  };
+  let family = authoredFamily;
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, URL, addEventListener() {},
+    Node: { TEXT_NODE: 3 }, NodeFilter: { SHOW_TEXT: 4 }, HTMLElement: class {},
+    getComputedStyle: () => ({
+      visibility: "visible", fontFamily: family, fontSize: "16px", fontWeight: "400",
+      color: "rgb(0, 0, 0)", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none",
+    }),
+    document: {
+      body: {},
+      createTreeWalker: () => ({ nextNode: () => node }),
+    },
+    MutationObserver: class { observe() {} },
+  });
+
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  const [id] = targetIds;
+  assert.ok(id);
+  family = "Georgia, serif";
+  port.onmessage({ data: { type: "style", id, property: "family", value: authoredFamily } });
+  assert.equal(styles.get("font-family"), authoredFamily);
+  port.onmessage({ data: { type: "style", id, property: "family", value: "Unobserved, monospace" } });
+  assert.equal(styles.get("font-family"), authoredFamily);
+});
+
+test("keeps a new authored image source when the previous edit is retired", () => {
+  class PictureElement {
+    nodeType = 1;
+    tagName = "IMG";
+    isConnected = true;
+    parentElement = null;
+    values = new Map([["src", "blob:original"], ["srcset", "blob:original 1x"]]);
+    style = { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} };
+    closest() { return null; }
+    matches(selector: string) { return selector === "img"; }
+    getAttribute(name: string) { return this.values.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.values.set(name, value); }
+    removeAttribute(name: string) { this.values.delete(name); }
+    scrollIntoView() {}
+  }
+  const image = new PictureElement();
+  const events: ManualEditFrameEvent[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      assert.ok(event);
+      events.push(event);
+    },
+  };
+  let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, ArrayBuffer,
+    URL: { createObjectURL: () => "blob:replacement", revokeObjectURL() {} },
+    HTMLElement: PictureElement, HTMLButtonElement: class {},
+    Node: { TEXT_NODE: 3 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
+    getComputedStyle: () => ({ visibility: "visible" }),
+    addEventListener() {},
+    document: { body: {}, createTreeWalker: () => ({ nextNode: () => image }) },
+    MutationObserver: class {
+      constructor(callback: () => void) { onMutation = callback; }
+      observe() {}
+    },
+  });
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  port.onmessage({ data: { type: "image", id: 1, bytes: new ArrayBuffer(3), mime: "image/png" } });
+  onMutation();
+  assert.equal(image.getAttribute("src"), "blob:replacement");
+  assert.equal(image.getAttribute("srcset"), null);
+
+  image.setAttribute("src", "blob:updated-by-page");
+  onMutation();
+  port.onmessage({ data: { type: "image-reset", id: 1 } });
+  assert.equal(image.getAttribute("src"), "blob:updated-by-page");
+  assert.equal(image.getAttribute("srcset"), null);
+  assert.deepEqual(events.at(-1), { type: "unavailable", id: 1 });
+});
+
+test("does not offer an old declared destination after the page changes the live link", () => {
+  const destination = "data-d23-edit-destination";
+  const attributes = new Map([[destination, "https://example.invalid/original"]]);
+  class Anchor {
+    nodeType = 1;
+    isConnected = true;
+    parentElement = null;
+    style = { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} };
+    closest() { return null; }
+    matches(selector: string) { return selector === "a"; }
+    hasAttribute(name: string) { return attributes.has(name); }
+    getAttribute(name: string) { return attributes.get(name) ?? null; }
+    setAttribute(name: string, value: string) { attributes.set(name, value); }
+    removeAttribute(name: string) { attributes.delete(name); }
+    scrollIntoView() {}
+  }
+  const link = new Anchor();
+  const events: ManualEditFrameEvent[] = [];
+  const port = {
+    onmessage: (_event: { data: ManualEditCommand }) => {},
+    postMessage(message: unknown) {
+      const event = readManualEditFrameEvent(message);
+      assert.ok(event);
+      events.push(event);
+    },
+  };
+  let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+    port, Blob, URL,
+    HTMLElement: Anchor, HTMLButtonElement: class {},
+    Node: { TEXT_NODE: 3 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
+    getComputedStyle: () => ({ visibility: "visible", display: "inline", backgroundImage: "none", backgroundColor: "rgba(0, 0, 0, 0)" }),
+    addEventListener() {},
+    document: { body: {}, createTreeWalker: () => ({ nextNode: () => link }) },
+    MutationObserver: class {
+      constructor(callback: () => void) { onMutation = callback; }
+      observe() {}
+    },
+  });
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  assert.equal(events[1].type === "selection" && events[1].destination, "https://example.invalid/original");
+  port.onmessage({ data: { type: "destination", id: 1, value: "#editado" } });
+  assert.equal(attributes.get(destination), "#editado");
+  link.setAttribute("href", "#autoral");
+  onMutation();
+  assert.deepEqual(events.at(-1), { type: "unavailable", id: 1 });
+  port.onmessage({ data: { type: "select", direction: "next" } });
+  const after = events.at(-1);
+  assert.ok(after?.type === "selection" && after.destination === undefined);
+  assert.equal(attributes.get("href"), "#autoral");
 });
 
 test("expands a shared stylesheet once even when every ancestor imports it twice", async () => {

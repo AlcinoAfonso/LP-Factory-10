@@ -1,4 +1,5 @@
 import { previewFrameConnect, type PreviewRequest } from "./preview-protocol";
+import { manualEditQuery } from "./manual-edit-protocol";
 
 type FileMessage = { type: "file"; id: number; request: PreviewRequest };
 // Bound simultaneous downloads while allowing the whole manifest to be traversed.
@@ -27,6 +28,7 @@ export function connectLandingPagePreview(frame: Window, previewPath: string, on
     try {
       const url = new URL(previewPath + "/arquivo", window.location.origin);
       url.searchParams.set("kind", request.kind);
+      if (editPort && request.kind === "entry") url.searchParams.set(manualEditQuery, "1");
       if (request.kind !== "entry") url.searchParams.set("path", request.path);
       const response = await fetch(url, {
         signal: abort.signal, credentials: "same-origin", cache: "no-store", redirect: "error",
