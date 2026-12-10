@@ -14,6 +14,8 @@ type Props = {
   criteria: readonly Criterion[];
   dateOrders: readonly AccountOrderChoice[];
   domainOrders: readonly AccountOrderChoice[];
+  showColumns: boolean;
+  toggleColumnsHref: string;
   clearHref: string;
 };
 
@@ -32,7 +34,7 @@ function removalLabel({ label, value }: Criterion) {
   return `Remover filtro ${label}: ${value}`;
 }
 
-export function AccountListControls({ total, criteria, dateOrders, domainOrders, clearHref }: Props) {
+export function AccountListControls({ total, criteria, dateOrders, domainOrders, showColumns, toggleColumnsHref, clearHref }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const available = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLUListElement>(null);
@@ -40,8 +42,7 @@ export function AccountListControls({ total, criteria, dateOrders, domainOrders,
   const [fits, setFits] = useState(false);
   const hasCriteria = criteria.length > 0;
   const dateLabel = dateOrders.find(({ selected }) => selected)?.shortLabel;
-  const domainOrder = domainOrders.find(({ selected }) => selected);
-  const domainLabel = domainOrder ? `Domínio ${domainOrder.shortLabel}` : undefined;
+  const domainLabel = domainOrders.find(({ selected }) => selected)?.shortLabel;
 
   useLayoutEffect(() => {
     const row = available.current;
@@ -76,16 +77,24 @@ export function AccountListControls({ total, criteria, dateOrders, domainOrders,
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-foreground">Contas</h1>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {total !== null && <span role="status">{`${total} registro${total === 1 ? "" : "s"}`}</span>}
-          <AccountListPopover title="Ordenar colunas ocultas" align="end" width={208} trigger={
+          <AccountListPopover title="Colunas" align="end" width={240} trigger={
             <button type="button" className={`${compactControl} lg:hidden`}>
-              <span className="sr-only">Ordenar colunas ocultas: </span>
-              <span className="relative min-[561px]:hidden">{domainLabel ?? dateLabel ?? "Mais ordens"}</span>
-              <span className="relative hidden min-[561px]:inline">{domainLabel ?? "Mais ordens"}</span>
+              <span className="relative">Colunas</span>
+              {domainLabel && <span className="sr-only">, Domínio {domainLabel}</span>}
+              {dateLabel && <span className="sr-only min-[561px]:hidden">, Criada em: {dateLabel}</span>}
               <Chevron />
             </button>
           }>
             {() => (
               <>
+                <div className="mb-2 border-b border-border pb-2">
+                  <Dialog.Close asChild>
+                    <Link href={toggleColumnsHref} scroll={false} prefetch={false} className={`flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-primary hover:bg-muted ${accountControlFocus}`}>
+                      <span className="min-[561px]:hidden">{showColumns ? "Ocultar Domínio e data" : "Mostrar Domínio e data"}</span>
+                      <span className="hidden min-[561px]:inline">{showColumns ? "Ocultar Domínio" : "Mostrar Domínio"}</span>
+                    </Link>
+                  </Dialog.Close>
+                </div>
                 <section className="min-[561px]:hidden" aria-label="Criada em">
                   <p className="px-2 text-xs font-medium text-muted-foreground">Criada em</p>
                   <AccountOrderOptions options={dateOrders} />

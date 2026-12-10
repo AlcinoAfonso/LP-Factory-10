@@ -49,9 +49,15 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
   const status = selectedStatus?.[0] ?? "";
   const selectedOrder = allOrders.find((value) => value === getParamValue(params.order)) ?? "recent";
   const order = selectedOrder === "recent" ? "" : selectedOrder;
-  const filters = { q: search, niche, status, order };
-  const withoutSearch = { niche, status, order };
-  const withoutNiche = { q: search, status, order };
+  const showColumns = getParamValue(params.columns) === "all";
+  const columns = showColumns ? "all" : "";
+  const filters = { q: search, niche, status, order, columns };
+  const withoutSearch = { niche, status, order, columns };
+  const withoutNiche = { q: search, status, order, columns };
+  const domainVisibility = showColumns ? "" : "hidden lg:table-cell";
+  const dateVisibility = showColumns ? "" : "hidden min-[561px]:table-cell";
+  const accountWidth = showColumns ? "w-32 lg:w-[34%] xl:w-[30%]" : "w-[38%] min-[390px]:w-2/5 min-[561px]:w-[34%] xl:w-[30%]";
+  const fixedAccountColumn = showColumns ? "sticky left-0 z-10 lg:static lg:z-auto" : "";
   function orderOptions(column: keyof typeof ordersByColumn): AccountOrderChoice[] {
     return ordersByColumn[column].map((value) => {
       const ascending = value.endsWith("-asc") || value === "oldest";
@@ -73,7 +79,7 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
   const criteria = [
     { label: "Conta", value: search, removeHref: accountsHref(withoutSearch) },
     { label: "Nicho", value: niche, removeHref: accountsHref(withoutNiche) },
-    { label: "Status", value: status ? selectedStatus?.[1] ?? "" : "", removeHref: accountsHref({ q: search, niche, order }) },
+    { label: "Status", value: status ? selectedStatus?.[1] ?? "" : "", removeHref: accountsHref({ q: search, niche, order, columns }) },
   ].filter(({ value }) => value);
   const result = await listAdminAccounts({ search, status, niche, order: selectedOrder, page: Number(getParamValue(params.page)) });
   const pageCount = Math.ceil(result.total / ADMIN_PAGE_SIZE);
@@ -85,14 +91,22 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
         criteria={criteria}
         dateOrders={dateOrders}
         domainOrders={domainOrders}
-        clearHref={accountsHref({ order })}
+        showColumns={showColumns}
+        toggleColumnsHref={accountsHref({ ...filters, columns: showColumns ? "" : "all", page: result.page > 1 ? String(result.page) : "" })}
+        clearHref={accountsHref({ order, columns })}
       />
 
-      <div className="overflow-x-auto">
-        <table className="w-full divide-y divide-border text-[13px] leading-[1.125rem] xl:table-fixed">
+      {showColumns && <p className="text-xs text-muted-foreground lg:hidden">Deslize a tabela para ver as colunas à direita.</p>}
+      <div
+        className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        tabIndex={showColumns ? 0 : undefined}
+        role={showColumns ? "region" : undefined}
+        aria-label={showColumns ? "Tabela de contas com todas as colunas" : undefined}
+      >
+        <table className={`w-full divide-y divide-border text-[13px] leading-[1.125rem] xl:table-fixed ${showColumns ? "min-w-[41rem] lg:min-w-0" : ""}`}>
           <thead className="bg-muted/60 text-left text-xs font-medium uppercase text-muted-foreground">
             <tr>
-              <th scope="col" aria-sort={nameOrders.find(({ selected }) => selected)?.direction} className="w-[38%] px-2 min-[390px]:w-2/5 min-[561px]:w-[34%] xl:w-[30%]">
+              <th scope="col" aria-sort={nameOrders.find(({ selected }) => selected)?.direction} className={`px-2 ${accountWidth} ${fixedAccountColumn} ${showColumns ? "bg-muted lg:bg-transparent" : ""}`}>
                 <AccountColumnFilter label="Conta" orders={nameOrders} filter={{ kind: "text", name: "q", activeValue: search, otherFilters: withoutSearch, clearHref: accountsHref(withoutSearch) }} />
               </th>
               <th scope="col" aria-sort={nicheOrders.find(({ selected }) => selected)?.direction} className="px-2 xl:w-[28%]">
@@ -113,10 +127,10 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
                   }}
                 />
               </th>
-              <th scope="col" aria-sort={domainOrders.find(({ selected }) => selected)?.direction} className="hidden px-2 lg:table-cell">
+              <th scope="col" aria-sort={domainOrders.find(({ selected }) => selected)?.direction} className={`px-2 ${domainVisibility} ${showColumns ? "min-w-36 lg:min-w-0" : ""}`}>
                 <AccountColumnFilter label="Domínio" orders={domainOrders} />
               </th>
-              <th scope="col" aria-sort={dateOrders.find(({ selected }) => selected)?.direction} className="hidden px-2 min-[561px]:table-cell xl:w-32">
+              <th scope="col" aria-sort={dateOrders.find(({ selected }) => selected)?.direction} className={`px-2 xl:w-32 ${dateVisibility}`}>
                 <AccountColumnFilter label="Criada em" orders={dateOrders} />
               </th>
             </tr>
@@ -124,7 +138,7 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
           <tbody className="divide-y divide-border">
             {result.items.map((account) => (
               <tr key={account.id}>
-                <td className="px-2 py-1 [overflow-wrap:anywhere]">
+                <td className={`px-2 py-1 [overflow-wrap:anywhere] ${fixedAccountColumn} ${showColumns ? "bg-surface-app lg:bg-transparent" : ""}`}>
                   <Link
                     className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm font-medium text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     href={`/admin/contas/${account.id}`}
@@ -138,10 +152,10 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
                 <td className="px-1 py-1 min-[561px]:px-2">
                   <AdminStatusBadge tone={accountStatusTone(account.status)}>{account.status}</AdminStatusBadge>
                 </td>
-                <td className="hidden px-2 py-1 text-muted-foreground [overflow-wrap:anywhere] lg:table-cell">
+                <td className={`px-2 py-1 text-muted-foreground [overflow-wrap:anywhere] ${domainVisibility}`}>
                   {account.domain ?? "-"}
                 </td>
-                <td className="hidden whitespace-nowrap px-2 py-1 text-xs tabular-nums text-muted-foreground min-[561px]:table-cell">
+                <td className={`whitespace-nowrap px-2 py-1 text-xs tabular-nums text-muted-foreground ${dateVisibility}`}>
                   {formatAdminDate(account.createdAt)}
                 </td>
               </tr>
