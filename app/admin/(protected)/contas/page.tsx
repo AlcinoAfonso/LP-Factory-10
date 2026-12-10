@@ -4,7 +4,10 @@ import { AdminStatusBadge, accountStatusTone } from "@/components/admin/AdminSta
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatAdminDate, getParamValue } from "@/lib/admin/adminFormat";
 import { listAdminAccounts } from "@/lib/admin/adapters/adminReadOnlyAdapter";
+import type { AdminAccountOrder } from "@/lib/admin/adapters/adminAccountsAdapter";
+import { ADMIN_PAGE_SIZE, cleanAdminSearch } from "@/lib/admin/adapters/adminReadOnlyHelpers";
 import { AccountColumnFilter } from "./AccountColumnFilter";
+import { AccountListControls } from "./AccountListControls";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,6 +24,14 @@ const accountStatusOptions = [
   ["suspended", "Suspensas"],
 ] as const;
 
+const orderChoices = [
+  { value: "recent", label: "Mais recentes", shortLabel: "Recentes" },
+  { value: "name-asc", label: "Nome A–Z", shortLabel: "A–Z" },
+  { value: "name-desc", label: "Nome Z–A", shortLabel: "Z–A" },
+] as const satisfies ReadonlyArray<{ value: AdminAccountOrder; label: string; shortLabel: string }>;
+
+const pageLinkClass = "inline-flex min-h-11 items-center rounded-md px-2 text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 function accountsHref(filters: Record<string, string>) {
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
   return query.size ? `/admin/contas?${query}` : "/admin/contas";
@@ -28,40 +39,48 @@ function accountsHref(filters: Record<string, string>) {
 
 export default async function AdminAccountsPage({ searchParams }: AdminAccountsPageProps) {
   const params = (await searchParams) ?? {};
-  const search = getParamValue(params.q).trim();
+  const search = cleanAdminSearch(getParamValue(params.q));
   const niche = getParamValue(params.niche).trim().slice(0, 120);
   const selectedStatus = accountStatusOptions.find(([value]) => value === getParamValue(params.status));
   const status = selectedStatus?.[0] ?? "";
-  const result = await listAdminAccounts({ search, status, niche });
+  const selectedOrder = orderChoices.find(({ value }) => value === getParamValue(params.order)) ?? orderChoices[0];
+  const order = selectedOrder.value === "recent" ? "" : selectedOrder.value;
+  const filters = { q: search, niche, status, order };
+  const withoutSearch = { niche, status, order };
+  const withoutNiche = { q: search, status, order };
+  const orderOptions = orderChoices.map(({ value, label, shortLabel }) => ({
+    label,
+    shortLabel,
+    href: accountsHref({ ...filters, order: value === "recent" ? "" : value }),
+    selected: selectedOrder.value === value,
+  }));
+  const criteria = [
+    { label: "Conta", value: search, removeHref: accountsHref(withoutSearch) },
+    { label: "Nicho", value: niche, removeHref: accountsHref(withoutNiche) },
+    { label: "Status", value: status ? selectedStatus?.[1] ?? "" : "", removeHref: accountsHref({ q: search, niche, order }) },
+  ].filter(({ value }) => value);
+  const result = await listAdminAccounts({ search, status, niche, order: selectedOrder.value, page: Number(getParamValue(params.page)) });
+  const pageCount = Math.ceil(result.total / ADMIN_PAGE_SIZE);
 
   return (
     <div className="space-y-3">
-      <div className="flex min-h-11 items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Contas</h1>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {!result.error && <span role="status">{`${result.total} registro${result.total === 1 ? "" : "s"}`}</span>}
-          {(search || status || niche) && (
-            <Link
-              className="inline-flex h-11 items-center rounded-md px-2 font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              href="/admin/contas"
-              scroll={false}
-              aria-label="Limpar busca e filtros"
-            >
-              Limpar
-            </Link>
-          )}
-        </div>
-      </div>
+      <AccountListControls
+        total={result.error ? null : result.total}
+        criteria={criteria}
+        order={orderOptions.find(({ selected }) => selected) ?? orderOptions[0]}
+        orderOptions={orderOptions}
+        clearHref={accountsHref({ order })}
+      />
 
       <div className="overflow-x-auto">
         <table className="w-full divide-y divide-border text-[13px] leading-[1.125rem] xl:table-fixed">
           <thead className="bg-muted/60 text-left text-xs font-medium uppercase text-muted-foreground">
             <tr>
               <th scope="col" className="w-[38%] px-2 min-[390px]:w-2/5 min-[561px]:w-[34%] xl:w-[30%]">
-                <AccountColumnFilter label="Conta" activeValue={search} otherFilters={{ niche, status }} clearHref={accountsHref({ niche, status })} />
+                <AccountColumnFilter label="Conta" activeValue={search} otherFilters={withoutSearch} clearHref={accountsHref(withoutSearch)} />
               </th>
               <th scope="col" className="px-2 xl:w-[28%]">
-                <AccountColumnFilter label="Nicho" activeValue={niche} otherFilters={{ q: search, status }} clearHref={accountsHref({ q: search, status })} />
+                <AccountColumnFilter label="Nicho" activeValue={niche} otherFilters={withoutNiche} clearHref={accountsHref(withoutNiche)} />
               </th>
               <th scope="col" className="w-px px-1 min-[561px]:px-2 xl:w-28">
                 <AccountColumnFilter
@@ -69,7 +88,7 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
                   activeValue={status ? selectedStatus?.[1] ?? "" : ""}
                   options={accountStatusOptions.map(([value, label]) => ({
                     label,
-                    href: accountsHref({ q: search, niche, status: value }),
+                    href: accountsHref({ ...filters, status: value }),
                     selected: value === status,
                   }))}
                 />
@@ -111,6 +130,21 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
           title={result.error ? "Não foi possível carregar as contas" : "Nenhuma conta encontrada"}
           description={result.error ? "Tente novamente em instantes." : undefined}
         />
+      )}
+      {pageCount > 1 && (
+        <nav className="flex flex-wrap items-center justify-end gap-x-2 text-sm text-muted-foreground" aria-label="Paginação de contas">
+          <span className="mr-auto text-xs">Página {result.page} de {pageCount}</span>
+          {result.page > 1 && (
+            <Link className={pageLinkClass} href={accountsHref({ ...filters, page: result.page === 2 ? "" : String(result.page - 1) })}>
+              Página anterior
+            </Link>
+          )}
+          {result.page < pageCount && (
+            <Link className={pageLinkClass} href={accountsHref({ ...filters, page: String(result.page + 1) })}>
+              Próxima página
+            </Link>
+          )}
+        </nav>
       )}
     </div>
   );
