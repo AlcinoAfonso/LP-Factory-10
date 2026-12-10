@@ -344,13 +344,31 @@ test("selects the button, groups it for review and locates only its changed targ
   assert.ok(linkSelection.choices?.some(choice => choice.kind === "link"));
 });
 
-test("retires an edited target when the page replaces its text and selects it with the new original", () => {
+function textEditFrameFixture() {
+  type TextMutation =
+    | { type: "characterData"; target: object }
+    | { type: "childList"; target: object; removedNodes: { nodeType: number; parentNode: object | null }[] };
+  const records: TextMutation[] = [];
   const parentElement = {
+    localName: "h1",
+    parentElement: null,
     closest: () => null,
+    getAttribute: () => "10",
     scrollIntoView() {},
     style: { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {} },
+    childNodes: [] as { nodeType: number; data: string }[],
   };
-  const node = { nodeType: 3, data: "Original", isConnected: true, parentElement };
+  let currentText = "Original";
+  const node = {
+    nodeType: 3, isConnected: true, parentElement,
+    get data() { return currentText; },
+    set data(value: string) {
+      currentText = value;
+      records.push({ type: "characterData", target: node });
+    },
+  };
+  parentElement.childNodes.push(node);
+  const original = { ...parentElement, childNodes: [{ nodeType: 3, data: "Original" }] };
   const events: ManualEditFrameEvent[] = [];
   const port = {
     onmessage: (_event: { data: ManualEditCommand }) => {},
@@ -360,8 +378,8 @@ test("retires an edited target when the page replaces its text and selects it wi
       events.push(event);
     },
   };
-  let onMutation: () => void = () => assert.fail("Mutation observer was not installed");
-  runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
+  let onMutation: (records: TextMutation[]) => void = () => assert.fail("Mutation observer was not installed");
+  runInNewContext(`${installManualEdit}\ninstallManualEdit(port, "source markup")();`, {
     port,
     Blob, URL,
     addEventListener() {},
@@ -374,19 +392,27 @@ test("retires an edited target when the page replaces its text and selects it wi
     document: {
       body: { contains: () => true },
       createTreeWalker: () => ({ nextNode: () => node }),
+      querySelectorAll: () => [parentElement],
     },
+    DOMParser: class { parseFromString() { return { querySelectorAll: () => [original] }; } },
     NodeFilter: { SHOW_TEXT: 4 },
     MutationObserver: class {
-      constructor(callback: () => void) { onMutation = callback; }
+      constructor(callback: (records: TextMutation[]) => void) { onMutation = callback; }
       observe() {}
+      takeRecords() { return records.splice(0); }
     },
   });
+  return { events, node, parentElement, port, notify: () => onMutation(records.splice(0)), records };
+}
+
+test("retires an edited target when the page replaces its text and selects it with the new original", () => {
+  const { events, node, port, notify } = textEditFrameFixture();
 
   port.onmessage({ data: { type: "select", direction: "next" } });
   port.onmessage({ data: { type: "text", id: 1, text: "Rascunho" } });
   assert.equal(node.data, "Rascunho");
   node.data = "Texto atualizado pela página";
-  onMutation();
+  notify();
   port.onmessage({ data: { type: "text", id: 1, text: "Edição obsoleta" } });
   assert.equal(node.data, "Texto atualizado pela página");
   port.onmessage({ data: { type: "select", direction: "next" } });
@@ -399,6 +425,28 @@ test("retires an edited target when the page replaces its text and selects it wi
     { type: "unavailable", id: 1 },
     { type: "selection", id: 3, text: "Texto atualizado pela página", heading: false },
   ]);
+});
+
+test("blocks saving text rewritten to its source value while allowing editor writes and unrelated mutations", () => {
+  for (const authoredWrite of ["characterData", "replacement", "unrelated"] as const) {
+    const { events, node, parentElement, port, notify, records } = textEditFrameFixture();
+    if (authoredWrite === "characterData") node.data = "Original";
+    else {
+      const target = authoredWrite === "replacement" ? parentElement : {};
+      records.push({ type: "childList", target, removedNodes: [{ nodeType: 3, parentNode: null }] });
+      notify();
+    }
+    port.onmessage({ data: { type: "select", direction: "next" } });
+    port.onmessage({ data: { type: "text", id: 1, text: "Rascunho" } });
+    port.onmessage({ data: { type: "save-snapshot", request: 1 } });
+    assert.equal(node.data, "Rascunho");
+    assert.deepEqual(events.at(-1), {
+      type: "save-snapshot", request: 1,
+      changes: authoredWrite === "unrelated" ? [{ id: 1, change: {
+        type: "text", source: { offset: 10, tag: "h1" }, index: 0, original: "Original", value: "Rascunho",
+      } }] : null,
+    }, authoredWrite);
+  }
 });
 
 test("replays an observed font stack without accepting a new one from an edit command", () => {
@@ -483,7 +531,7 @@ test("keeps a new authored image source when the previous edit is retired", () =
     addEventListener() {},
     document: { body: {}, createTreeWalker: () => ({ nextNode: () => image }) },
     MutationObserver: class {
-      constructor(callback: () => void) { onMutation = callback; }
+      constructor(callback: (records: MutationRecord[]) => void) { onMutation = () => callback([]); }
       observe() {}
     },
   });
@@ -536,7 +584,7 @@ test("does not offer an old declared destination after the page changes the live
     addEventListener() {},
     document: { body: {}, createTreeWalker: () => ({ nextNode: () => link }) },
     MutationObserver: class {
-      constructor(callback: () => void) { onMutation = callback; }
+      constructor(callback: (records: MutationRecord[]) => void) { onMutation = () => callback([]); }
       observe() {}
     },
   });

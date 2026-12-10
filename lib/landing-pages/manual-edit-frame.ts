@@ -27,6 +27,8 @@ export const installManualEdit = String.raw`
     const authoredFamilies = new Set();
     const targets = new Map();
     const edited = new Set();
+    const rewrittenTextNodes = new WeakSet();
+    const elementsWithReplacedText = new WeakSet();
     let sequence = 0;
     let sectionSequence = 0;
     let selected = null;
@@ -337,15 +339,20 @@ export const installManualEdit = String.raw`
 
     function editText(target, value) {
       if (target.kind !== "text" || typeof value !== "string" || value.length > ${manualEditTextLimit}) return;
+      processMutations(observer.takeRecords());
       if (!valid(target) || !visible(target.node.parentElement)) {
-        invalidate(target.id);
+        if (targets.has(target.id)) invalidate(target.id);
         return;
       }
       const before = target.original.match(/^\s*/)[0];
       const after = target.original.match(/\s*$/)[0];
       target.expected = value === target.text ? target.original : before + value + after;
       target.textValue = value;
-      target.node.data = target.expected;
+      if (target.node.data !== target.expected) {
+        target.node.data = target.expected;
+        // The native Text.data setter queues exactly one characterData record for this write.
+        observer.takeRecords();
+      }
       mark(target.id, target.expected !== target.original);
     }
 
@@ -499,6 +506,7 @@ export const installManualEdit = String.raw`
         const add = change => changes.push({ id, change });
         if (target.kind === "text") {
           const index = target.textIndex;
+          if (rewrittenTextNodes.has(target.node) || elementsWithReplacedText.has(target.element)) return null;
           if (textChildren(target.element)[index] !== target.node || textChildren(original)[index]?.data !== target.original) return null;
           add({ type: "text", source, index, original: target.original, value: target.textValue });
         } else if (target.kind === "appearance") {
@@ -525,9 +533,18 @@ export const installManualEdit = String.raw`
       return changes;
     }
 
-    const observer = new MutationObserver(() => {
+    function processMutations(records) {
+      for (const record of records) {
+        // HTML parsing adds children. Rewriting a text node or removing a direct text child
+        // can mask a script-owned text slot even when its visible value equals the source.
+        if (record.type === "characterData") rewrittenTextNodes.add(record.target);
+        else if (record.type === "childList" && Array.from(record.removedNodes).some(node =>
+          node.nodeType === Node.TEXT_NODE && node.parentNode !== record.target)) elementsWithReplacedText.add(record.target);
+      }
       for (const id of edited) if (!valid(targets.get(id))) invalidate(id);
-    });
+    }
+
+    const observer = new MutationObserver(processMutations);
     observer.observe(document, {
       subtree: true, childList: true, characterData: true, attributes: true,
       attributeFilter: ["style", "src", "srcset", "href", "action", "formaction", destinationAttr],
@@ -539,6 +556,7 @@ export const installManualEdit = String.raw`
 
     port.onmessage = ({ data }) => {
       if (data?.type === "save-snapshot" && Number.isSafeInteger(data.request)) {
+        processMutations(observer.takeRecords());
         let changes = null;
         try { changes = snapshot(); } catch { /* fail closed for a source the editor cannot map */ }
         post({ type: "save-snapshot", request: data.request, changes });
