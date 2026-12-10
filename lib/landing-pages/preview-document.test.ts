@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { installManualEdit } from "./manual-edit-frame";
+import { manualEditFingerprint, manualEditVersionId, materializeManualEdit } from "./manual-edit-delivery";
+import { confirmedManualEdits } from "./manual-edit-snapshot";
 import {
   manualEditTextLimit, readManualEditDestination, readManualEditFrameEvent,
-  type ManualEditCommand, type ManualEditFrameEvent,
+  type ManualEditCommand, type ManualEditFrameEvent, type ManualEditSavedChange,
 } from "./manual-edit-protocol";
 import { preparePreviewText, validatePreviewReferences } from "./preview-document";
 import { renderPreviewFrame } from "./preview-frame";
@@ -16,6 +19,78 @@ const file = (path: string, content: string | Buffer) => ({
 });
 const entryFile = "pages/index.html";
 const html = (content: string) => file(entryFile, `<!doctype html><html>${content}</html>`);
+
+test("materializes all confirmed edit kinds inside a new standalone delivery", async () => {
+  const markup = '<!doctype html><html><body><h1 style="font-size:12px"> Texto <em>original</em> final </h1>' +
+    '<a href="#old">Contato</a><section><picture><source srcset="../old.png 2x"><img src="../old.png" srcset="../old.png 1x" alt="Oferta"></picture></section>' +
+    '<script>document.addEventListener("scroll", () => {});</script></body></html>';
+  const anchor = (tag: string) => ({ offset: markup.indexOf(`<${tag}`), tag });
+  const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const reference = { id: "image-1", section: "materials", digest };
+  const entry = { ...file(entryFile, markup), contentType: "text/html" };
+  const originalImage = { ...file("old.png", bytes), contentType: "image/png" };
+  const changes: ManualEditSavedChange[] = [
+    { type: "text", source: anchor("h1"), index: 0, original: " Texto ", value: "Nova <oferta> & detalhes" },
+    { type: "style", source: anchor("h1"), property: "family", value: "Georgia, serif", cssFamily: "Georgia, serif" },
+    { type: "style", source: anchor("h1"), property: "size", value: 28 },
+    { type: "style", source: anchor("h1"), property: "weight", value: 700 },
+    { type: "style", source: anchor("h1"), property: "color", value: "#123456" },
+    { type: "style", source: anchor("section"), property: "background", value: "transparent" },
+    { type: "destination", source: anchor("a"), attribute: "href", original: "#old", value: "https://example.com/contato" },
+    { type: "image", source: anchor("img"), material: reference },
+  ];
+  const preview = await preparePreviewText(markup, entryFile, "entry", true);
+  assert.match(preview.text, new RegExp(`data-d23-edit-source="${anchor("h1").offset}"`));
+  const result = await materializeManualEdit(entryFile, [entry, originalImage], changes, async (req) => {
+    assert.deepEqual(req, reference);
+    return { bytes, mime: "image/png", extension: "png", digest };
+  });
+  await validatePreviewReferences(entryFile, result);
+  const saved = new TextDecoder().decode(result.find(file => file.path === entryFile)?.data);
+  assert.match(saved, /Nova &lt;oferta&gt; &amp; detalhes <em>original<\/em> final/);
+  assert.match(saved, /font-size:12px;font-family:Georgia, serif !important;font-size:28px !important;font-weight:700 !important;color:#123456 !important/);
+  assert.match(saved, /background-color:transparent !important/);
+  assert.match(saved, /href="https:\/\/example.com\/contato"/);
+  assert.match(saved, /document.addEventListener\("scroll"/);
+  assert.doesNotMatch(saved, /srcset=|blob:|data-d23-edit-source/);
+  assert.deepEqual(result.find(file => file.path === `pages/manual-edits/${digest}.png`)?.data, bytes);
+  assert.equal(result.find(file => file.path === "old.png"), originalImage);
+  assert.equal(new TextDecoder().decode(entry.data), markup);
+});
+
+test("rejects targets, stale originals, unsafe values and changed materials before writing a delivery", async () => {
+  const markup = '<h1>Original</h1><a href="#old">Contato</a><img src="../old.png">';
+  const entry = file(entryFile, markup);
+  const title = { offset: 0, tag: "h1" };
+  const cases: ManualEditSavedChange[] = [
+    { type: "text", source: { offset: 111, tag: "h1" }, index: 0, original: "Original", value: "Mudou" },
+    { type: "text", source: title, index: 0, original: "Inserido por script", value: "Mudou" },
+    { type: "style", source: title, property: "family", value: "url(https://example.invalid)", cssFamily: "url(https://example.invalid)" },
+    { type: "destination", source: { offset: markup.indexOf("<a"), tag: "a" }, attribute: "href", original: "#old", value: "javascript:void(0)" },
+    { type: "image", source: { offset: markup.indexOf("<img"), tag: "img" }, material: { id: "ref", section: "s", digest: "0".repeat(64) } },
+  ];
+  for (const change of cases) {
+    await assert.rejects(materializeManualEdit(entryFile, [entry], [change], async () => null), /landing_page_manual_not_reproducible/);
+  }
+});
+
+test("requires an exact preview snapshot and derives a stable, content-checked save attempt", () => {
+  const draft = new Map([[1, { text: "Novo" }], [2, { size: "20.0" }]]);
+  const snapshot = [
+    { id: 1, change: { type: "text" as const, source: { offset: 10, tag: "h1" }, index: 0, original: "Velho", value: "Novo" } },
+    { id: 2, change: { type: "style" as const, source: { offset: 10, tag: "h1" }, property: "size" as const, value: 20 } },
+  ];
+  assert.equal(confirmedManualEdits(snapshot.slice(0, 1), draft, new Map()), null);
+  assert.equal(confirmedManualEdits([snapshot[0], snapshot[0]], draft, new Map()), null);
+  const changes = confirmedManualEdits(snapshot, draft, new Map());
+  assert.ok(changes);
+  assert.deepEqual(changes, confirmedManualEdits(snapshot.toReversed(), draft, new Map()));
+  assert.notEqual(manualEditFingerprint(changes), manualEditFingerprint(changes.slice(1)));
+  const request = ["account", "editor", "page", "original", "request"] as const;
+  assert.equal(manualEditVersionId(...request), manualEditVersionId(...request));
+  assert.notEqual(manualEditVersionId(...request), manualEditVersionId("other", ...request.slice(1) as [string, string, string, string]));
+});
 
 test("prepares HTML, CSS and modules independently with associated file references", async () => {
   const entry = await preparePreviewText(`<!doctype html><head><link rel="stylesheet" href="../css/main.css"></head>
@@ -68,10 +143,11 @@ test("exposes declared destinations only as inert editor metadata and rejects un
   const normal = await preparePreviewText(source, entryFile, "entry");
   const editor = await preparePreviewText(source, entryFile, "entry", true);
   assert.doesNotMatch(normal.text, /data-d23-edit-destination="https:\/\/example\.invalid\/contact"/);
-  assert.match(editor.text, /<a data-d23-edit-destination="https:\/\/example\.invalid\/contact">Contact<\/a>/);
+  assert.doesNotMatch(normal.text, /data-d23-edit-source/);
+  assert.match(editor.text, /<a data-d23-edit-destination="https:\/\/example\.invalid\/contact" data-d23-edit-source="\d+">Contact<\/a>/);
   assert.match(editor.text, /href="about:srcdoc#contact" data-d23-edit-destination="#contact"/);
   assert.match(editor.text, /data-d23-edit-destination="\/other"/);
-  assert.match(editor.text, /<button>FAQ<\/button>/);
+  assert.match(editor.text, /<button data-d23-edit-source="\d+">FAQ<\/button>/);
   assert.doesNotMatch(editor.text, /href="https:|\/untrusted|target=/);
   assert.equal(readManualEditDestination(" javascript:void(0) "), null);
   assert.equal(readManualEditDestination("https://user@example.invalid"), null);
@@ -173,18 +249,20 @@ test("exposes only bounded local editing events to the Dashboard", () => {
   assert.equal(readManualEditFrameEvent({ ...selection, id: -1 }), null);
   assert.equal(readManualEditFrameEvent({ ...selection, kind: "form" }), null);
   assert.equal(readManualEditFrameEvent({ ...selection, families: Array(41).fill("Font") }), null);
+  assert.equal(readManualEditFrameEvent({ ...selection, review: { sectionId: 1, sectionLabel: "a".repeat(121) } }), null);
   assert.equal(readManualEditFrameEvent({ type: "unavailable" }), null);
   assert.deepEqual(readManualEditFrameEvent({ type: "unavailable", id: 1 }), { type: "unavailable", id: 1 });
   assert.equal(readManualEditFrameEvent({ type: "file", request: { kind: "entry" } }), null);
 });
 
-test("selects the button from its label, while keeping the clicked text available", () => {
+test("selects the button, groups it for review and locates only its changed targets", () => {
   const destination = "data-d23-edit-destination";
   type TextNode = { nodeType: number; isConnected: boolean; parentElement: FixtureElement; data: string };
   class FixtureElement {
     nodeType = 1;
     isConnected = true;
     childNodes: TextNode[] = [];
+    scrolls = 0;
     properties = new Map<string, [string, string]>();
     style = {
       getPropertyValue: (name: string) => this.properties.get(name)?.[0] ?? "",
@@ -194,7 +272,11 @@ test("selects the button from its label, while keeping the clicked text availabl
 
     constructor(readonly tag: string, readonly display: string, readonly parentElement: FixtureElement | null = null) {}
     matches(selector: string) { return selector === this.tag; }
-    closest() { return null; }
+    closest(selector: string): FixtureElement | null {
+      if (selector.includes("section") && this.tag === "section") return this;
+      return this.parentElement?.closest(selector) ?? null;
+    }
+    querySelector() { return { textContent: "Primeira seção" }; }
     getAttribute(name: string) {
       return this.tag === "a" && name === destination ? "https://example.invalid/contato" : null;
     }
@@ -202,10 +284,11 @@ test("selects the button from its label, while keeping the clicked text availabl
     contains(node: TextNode) {
       return node.parentElement === this || node.parentElement.parentElement === this;
     }
-    scrollIntoView() {}
+    scrollIntoView() { this.scrolls += 1; }
   }
   const body = new FixtureElement("body", "block");
-  const button = new FixtureElement("a", "inline-flex", body);
+  const section = new FixtureElement("section", "block", body);
+  const button = new FixtureElement("a", "inline-flex", section);
   const buttonLabel = new FixtureElement("span", "inline", button);
   const plainLink = new FixtureElement("a", "inline", body);
   buttonLabel.childNodes.push({ nodeType: 3, isConnected: true, parentElement: buttonLabel, data: "Converse sobre sua página" });
@@ -223,9 +306,11 @@ test("selects the button from its label, while keeping the clicked text availabl
   runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
     port, Blob, URL, Element: FixtureElement, HTMLElement: FixtureElement, HTMLButtonElement: class {},
     Node: { TEXT_NODE: 3 },
+    NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_SKIP: 3 },
     addEventListener: handlers.set.bind(handlers),
     document: {
       body,
+      createTreeWalker: () => ({ nextNode: () => buttonLabel.childNodes[0] }),
       createRange: () => ({ selectNodeContents() {}, getClientRects: () => [{ left: 0, top: 0, right: 10, bottom: 10 }] }),
     },
     getComputedStyle: (element: FixtureElement) => ({
@@ -240,10 +325,15 @@ test("selects the button from its label, while keeping the clicked text availabl
   const selected = events.at(-1);
   assert.ok(selected?.type === "selection" && selected.kind === "button" && selected.appearance && selected.textId);
   assert.equal(selected.text, "Converse sobre sua página");
+  assert.deepEqual(selected.review, { sectionId: 1, sectionLabel: "Primeira seção", elementLabel: "Converse sobre sua página" });
   assert.ok(selected.choices?.some(choice => choice.kind === "text" && choice.id === selected.textId));
+  port.onmessage({ data: { type: "locate-change", id: selected.appearance.id } });
+  assert.equal(button.scrolls, 0);
   port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "#ccff00" } });
   assert.equal(button.style.getPropertyValue("background-color"), "#ccff00");
   assert.equal(buttonLabel.style.getPropertyValue("background-color"), "");
+  port.onmessage({ data: { type: "locate-change", id: selected.appearance.id } });
+  assert.equal(button.scrolls, 1);
   port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "transparent" } });
   assert.equal(button.style.getPropertyValue("background-color"), "transparent");
   port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: null } });

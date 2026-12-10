@@ -8,10 +8,10 @@ import { FormFieldLabel } from "@/components/ui/form-field";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Select } from "@/components/ui/select";
 import { COMMUNICATION_IMAGE_MAX_BYTES } from "../../../../../lib/communication-base/materials";
-import { manualEditRasterTypes, type ManualEditImageType } from "../../../../../lib/landing-pages/manual-edit-protocol";
+import { manualEditRasterTypes, type ManualEditImageType, type ManualEditMaterialReference } from "../../../../../lib/landing-pages/manual-edit-protocol";
 
 type Material = { id: string; section: string; name: string };
-type MaterialPreview = { url: string; bytes: ArrayBuffer; mime: ManualEditImageType; name: string };
+type MaterialPreview = { url: string; bytes: ArrayBuffer; mime: ManualEditImageType; name: string; reference: ManualEditMaterialReference };
 
 function itemKey(item: Material) {
   return item.section + "/" + item.id;
@@ -21,7 +21,7 @@ export function LandingPageImagePicker({ src, name, disabled, onImage, onReset }
   src: string;
   name?: string;
   disabled: boolean;
-  onImage: (bytes: ArrayBuffer, mime: ManualEditImageType, name: string) => void;
+  onImage: (bytes: ArrayBuffer, mime: ManualEditImageType, name: string, reference: ManualEditMaterialReference) => void;
   onReset: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -69,14 +69,15 @@ export function LandingPageImagePicker({ src, name, disabled, onImage, onReset }
         return;
       }
       const mime = manualEditRasterTypes.find((type) => type === response.headers.get("content-type"));
+      const digest = response.headers.get("x-landing-page-material-digest");
       const bytes = await response.arrayBuffer();
-      if (!mime || bytes.byteLength <= 0 || bytes.byteLength > COMMUNICATION_IMAGE_MAX_BYTES) {
+      if (!mime || !digest || !/^[\da-f]{64}$/.test(digest) || bytes.byteLength <= 0 || bytes.byteLength > COMMUNICATION_IMAGE_MAX_BYTES) {
         throw new Error("material_invalid");
       }
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
       imageUrl.current = url;
-      setPreview({ url, bytes, mime, name: material.name });
+      setPreview({ url, bytes, mime, name: material.name, reference: { id: material.id, section: material.section, digest } });
     } catch {
       if (!controller.signal.aborted) setError(true);
     } finally {
@@ -134,7 +135,7 @@ export function LandingPageImagePicker({ src, name, disabled, onImage, onReset }
         <div className="flex flex-wrap gap-2">
           <Button type="button" className="min-h-11" disabled={!preview || !decoded || disabled} onClick={() => {
             if (!preview || !decoded) return;
-            onImage(preview.bytes, preview.mime, preview.name);
+            onImage(preview.bytes, preview.mime, preview.name, preview.reference);
             dialog.current?.close();
           }}>Usar imagem</Button>
           <Button type="button" variant="secondary" className="min-h-11" onClick={() => dialog.current?.close()}>Cancelar</Button>
