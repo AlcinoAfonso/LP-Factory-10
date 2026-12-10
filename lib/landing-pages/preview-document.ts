@@ -5,7 +5,7 @@ import postcss from "postcss";
 import cssValue from "postcss-value-parser";
 import { isFontMediaType, validatePackagedFont } from "./font-files";
 import { googleFontReference, type GoogleFontReference } from "./google-font-reference";
-import { manualEditDestinationAttribute, readManualEditDestination } from "./manual-edit-protocol";
+import { manualEditDestinationAttribute, manualEditSourceAttribute, readManualEditDestination } from "./manual-edit-protocol";
 import type { PreviewRequest, PreviewResourceKind, PreviewTemplate } from "./preview-protocol";
 
 const virtualOrigin = "https://landing-page.invalid";
@@ -161,11 +161,13 @@ async function processPreviewText(
         ? tagName === "a" ? get("href") : tagName === "button" ? get("formaction") : tagName === "form" ? get("action") : undefined
         : undefined;
       node.attrs = node.attrs.filter((attribute) => !["target", "formtarget", "ping", "integrity"].includes(attribute.name) &&
-        !(editing && attribute.name === manualEditDestinationAttribute) &&
+        !(editing && [manualEditDestinationAttribute, manualEditSourceAttribute].includes(attribute.name)) &&
         !((tagName === "a" || tagName === "area") && attribute.name === "href" && !attribute.value.startsWith("#")));
       if (destination) node.attrs.push({
         name: manualEditDestinationAttribute, value: readManualEditDestination(destination.value) ?? "",
       });
+      const offset = node.sourceCodeLocation?.startTag?.startOffset;
+      if (editing && offset !== undefined) node.attrs.push({ name: manualEditSourceAttribute, value: String(offset) });
       if (tagName === "a" || tagName === "area") {
         const href = get("href");
         if (href) href.value = `about:srcdoc${href.value}`;
@@ -202,7 +204,7 @@ async function processPreviewText(
   let importMapMarker: string | undefined;
   if (kind === "entry") {
     if (!source.trim()) throw new Error("landing_page_invalid_entry_file");
-    const document = parse(source);
+    const document = parse(source, { sourceCodeLocationInfo: editing });
     await walk(document);
     if (!render) return { text: "", references, imports: [...imports].map(([specifier, path]) => ({ specifier, path })) };
     const html = document.childNodes.find(defaultTreeAdapter.isElementNode)!;

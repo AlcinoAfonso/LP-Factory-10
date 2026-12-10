@@ -1,12 +1,13 @@
 import { COMMUNICATION_IMAGE_MAX_BYTES } from "../communication-base/materials";
 import {
   manualEditDestinationAttribute, manualEditDestinationLimit, manualEditDestinationPattern,
-  manualEditFontLimit, manualEditFontSize, manualEditGenericFonts, manualEditRasterTypes, manualEditTextLimit,
+  manualEditFontLimit, manualEditFontSize, manualEditGenericFonts, manualEditRasterTypes, manualEditSaveLimit,
+  manualEditSourceAttribute, manualEditStyleNames, manualEditTextLimit,
 } from "./manual-edit-protocol";
 
 // Installed in the opaque preview before authored content. This port never requests files.
 export const installManualEdit = String.raw`
-  function installManualEdit(port) {
+  function installManualEdit(port, markup) {
     const post = port.postMessage.bind(port);
     const makeUrl = URL.createObjectURL.bind(URL);
     const releaseUrl = URL.revokeObjectURL.bind(URL);
@@ -15,9 +16,10 @@ export const installManualEdit = String.raw`
     const excluded = "script,style,noscript,template,svg,math,textarea,input,select,option,[contenteditable],[hidden],[aria-hidden=true]";
     const section = "section,[role=region]";
     const destinationAttr = ${JSON.stringify(manualEditDestinationAttribute)};
+    const sourceAttr = ${JSON.stringify(manualEditSourceAttribute)};
     const destinationPattern = ${manualEditDestinationPattern};
     const genericFonts = ${JSON.stringify(manualEditGenericFonts)};
-    const styleNames = { family: "font-family", size: "font-size", weight: "font-weight", color: "color", background: "background-color" };
+    const styleNames = ${JSON.stringify(manualEditStyleNames)};
     const ids = new WeakMap();
     const styles = new WeakMap();
     const changedDestinations = new WeakSet();
@@ -28,6 +30,7 @@ export const installManualEdit = String.raw`
     let selected = null;
     let context = [];
     let clearOutline = () => {};
+    let sourceElements;
 
     function visible(element) {
       return element && !element.closest(excluded) && getComputedStyle(element).visibility === "visible";
@@ -75,7 +78,7 @@ export const installManualEdit = String.raw`
       if (isText) {
         const text = node.data.trim();
         if (!text || text.length > ${manualEditTextLimit}) return null;
-        Object.assign(target, { original: node.data, text, expected: node.data });
+        Object.assign(target, { original: node.data, text, expected: node.data, textIndex: textChildren(element).indexOf(node) });
       } else {
         if (kind === "link" || kind === "button") readDestination(target);
       }
@@ -99,6 +102,8 @@ export const installManualEdit = String.raw`
         if (declared?.trim() !== destination) return;
       }
       target.destination = destination;
+      target.destinationOwner = owner;
+      target.destinationName = element.matches("a") ? "href" : owner === element ? "formaction" : "action";
       target.link = [attributeState(element, destinationAttr), attributeState(element, "href"),
         attributeState(element, "formaction")];
       if (owner !== element) target.link.push(attributeState(owner, destinationAttr), attributeState(owner, "action"));
@@ -106,7 +111,7 @@ export const installManualEdit = String.raw`
 
     function appearance(element) {
       if (!styles.has(element)) {
-        const target = { id: ++sequence, node: element, element, kind: "appearance", originals: new Map() };
+        const target = { id: ++sequence, node: element, element, kind: "appearance", originals: new Map(), inline: element.style.cssText };
         styles.set(element, target);
         targets.set(target.id, target);
       }
@@ -171,14 +176,14 @@ export const installManualEdit = String.raw`
       const currentChoices = choices ?? [target, ...containingTargets(element)];
       context = Array.from(new Map(currentChoices.filter(valid).map(choice => [choice.id, choice])).values());
       clearOutline();
+      const styled = kind === "text" || kind === "button" || kind === "section";
+      const currentAppearance = styled ? readAppearance(element) : undefined;
       const properties = ["outline-width", "outline-style", "outline-color", "outline-offset"];
       const previous = properties.map(property => [property, element.style.getPropertyValue(property), element.style.getPropertyPriority(property)]);
       const outline = ["2px", "dashed", "#4876e1", "3px"];
       properties.forEach((property, index) => element.style.setProperty(property, outline[index], "important"));
       clearOutline = () => previous.forEach(([property, value, priority]) => element.style.setProperty(property, value, priority));
       if (scroll) element.scrollIntoView({ block: "nearest", inline: "nearest" });
-      const styled = kind === "text" || kind === "button" || kind === "section";
-      const currentAppearance = styled ? readAppearance(element) : undefined;
       if (kind === "text" && currentAppearance) authoredFamilies.add(currentAppearance.family);
       post({
         type: "selection", id, kind, heading: kind === "text" && Boolean(element.closest(heading)),
@@ -323,6 +328,7 @@ export const installManualEdit = String.raw`
       const before = target.original.match(/^\s*/)[0];
       const after = target.original.match(/\s*$/)[0];
       target.expected = value === target.text ? target.original : before + value + after;
+      target.textValue = value;
       target.node.data = target.expected;
       mark(target.id, target.expected !== target.original);
     }
@@ -359,7 +365,8 @@ export const installManualEdit = String.raw`
           inline: style.getPropertyValue(cssName), priority: style.getPropertyPriority(cssName),
         };
         style.setProperty(cssName, cssValue, "important");
-        target.originals.set(property, { ...original, expected: style.getPropertyValue(cssName), expectedPriority: style.getPropertyPriority(cssName) });
+        target.originals.set(property, { ...original, input: value, cssValue,
+          expected: style.getPropertyValue(cssName), expectedPriority: style.getPropertyPriority(cssName) });
       }
       mark(target.id, target.originals.size > 0);
     }
@@ -433,6 +440,75 @@ export const installManualEdit = String.raw`
       mark(target.id, false);
     }
 
+    function textChildren(parent) {
+      return Array.from(parent.childNodes ?? []).filter(child => child.nodeType === Node.TEXT_NODE);
+    }
+
+    function sourceMap(root) {
+      const map = new Map();
+      for (const element of root.querySelectorAll("[" + sourceAttr + "]")) {
+        const offset = element.getAttribute(sourceAttr);
+        map.set(offset, map.has(offset) ? null : element);
+      }
+      return map;
+    }
+
+    function sourceParentChain(node) {
+      const chain = [];
+      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+        chain.push(parent.localName + ":" + (parent.getAttribute(sourceAttr) ?? ""));
+      }
+      return chain.join("/");
+    }
+
+    function snapshot() {
+      if (typeof markup !== "string" || !edited.size) return null;
+      sourceElements ??= sourceMap(new DOMParser().parseFromString(markup, "text/html"));
+      const liveElements = sourceMap(document);
+      const changes = [];
+      function sourceFor(element) {
+        const offset = element.getAttribute(sourceAttr);
+        const original = sourceElements.get(offset);
+        if (!/^\d+$/.test(offset ?? "") || !original || liveElements.get(offset) !== element ||
+            original.localName !== element.localName || sourceParentChain(original) !== sourceParentChain(element)) return null;
+        return { original, source: { offset: Number(offset), tag: element.localName } };
+      }
+
+      for (const id of edited) {
+        const target = targets.get(id);
+        if (!valid(target) || !visible(target.element)) return null;
+        const anchor = sourceFor(target.element);
+        if (!anchor) return null;
+        const { source, original } = anchor;
+        const add = change => changes.push({ id, change });
+        if (target.kind === "text") {
+          const index = target.textIndex;
+          if (textChildren(target.element)[index] !== target.node || textChildren(original)[index]?.data !== target.original) return null;
+          add({ type: "text", source, index, original: target.original, value: target.textValue });
+        } else if (target.kind === "appearance") {
+          if (original.style.cssText !== target.inline) return null;
+          for (const [property, change] of target.originals) {
+            if (!change.expected) return null;
+            add({ type: "style", source, property, value: change.input,
+              cssFamily: property === "family" ? change.cssValue : undefined });
+          }
+        } else if (target.image) {
+          if (!target.element.complete || target.element.naturalWidth <= 0 || target.element.currentSrc !== target.image.url ||
+              !target.image.attributes.every(attribute => sourceFor(attribute.node)?.original.getAttribute(attribute.name) === attribute.original)) return null;
+          add({ type: "image", source });
+        } else if (target.link) {
+          const owner = sourceFor(target.destinationOwner);
+          const attribute = target.destinationName;
+          if (!owner || owner.original.getAttribute(destinationAttr) !== target.destination) return null;
+          if (attribute === "action" && Array.from(target.destinationOwner.elements).filter(element =>
+            ["submit", "image"].includes(element.type) && !element.hasAttribute("formaction")).length !== 1) return null;
+          add({ type: "destination", source: owner.source, attribute, original: target.destination, value: target.link[0].expected });
+        }
+        if (changes.length > ${manualEditSaveLimit.changes}) return null;
+      }
+      return changes;
+    }
+
     const observer = new MutationObserver(() => {
       for (const id of edited) if (!valid(targets.get(id))) invalidate(id);
     });
@@ -446,6 +522,12 @@ export const installManualEdit = String.raw`
     }, { once: true });
 
     port.onmessage = ({ data }) => {
+      if (data?.type === "save-snapshot" && Number.isSafeInteger(data.request)) {
+        let changes = null;
+        try { changes = snapshot(); } catch { /* fail closed for a source the editor cannot map */ }
+        post({ type: "save-snapshot", request: data.request, changes });
+        return;
+      }
       if (data?.type === "select" && (data.direction === "next" || data.direction === "previous")) {
         selectByOrder(data.direction);
         return;

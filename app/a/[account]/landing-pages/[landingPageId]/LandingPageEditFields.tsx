@@ -10,9 +10,7 @@ import {
   manualEditDestinationLimit, manualEditFontSize, manualEditTextLimit, readManualEditDestination,
   type ManualEditKind, type ManualEditSelection, type ManualEditStyle,
 } from "../../../../../lib/landing-pages/manual-edit-protocol";
-
-export type DraftField = ManualEditStyle | "text" | "destination" | "image";
-export type ManualEditDraft = Map<number, Partial<Record<DraftField, string>>>;
+import type { ManualEditDraft } from "../../../../../lib/landing-pages/manual-edit-snapshot";
 
 const targetLabels: Record<ManualEditKind, string> = {
   text: "Trecho do texto", button: "Botão", link: "Link", image: "Imagem", section: "Seção",
@@ -130,7 +128,7 @@ export function LandingPageEditFields({ selection, draft, disabled, onTarget, on
       {choices && choices.length > 1 ? (
         <div className="space-y-1">
           <FormFieldLabel className="text-xs sm:text-sm" htmlFor="landing-page-edit-target">Editar</FormFieldLabel>
-          <Select id="landing-page-edit-target" className="min-h-11" value={id}
+          <Select id="landing-page-edit-target" className="min-h-11" value={id} disabled={disabled}
             onChange={(event) => onTarget(Number(event.target.value))}>
             {choices.map((choice) => <option key={choice.id} value={choice.id}>{targetLabel(choice.kind, choice.label)}</option>)}
           </Select>

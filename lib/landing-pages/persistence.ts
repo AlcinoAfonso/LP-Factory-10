@@ -313,10 +313,15 @@ async function loadVersion(
 }
 
 export async function readLandingPageVersion(
-  accountSubdomain: string, landingPageId: string, versionId: string, requireEditor = false,
+  writer: string | LandingPageWriteAuthority, landingPageId: string, versionId: string, requireEditor = false,
 ) {
-  const { accountId, client } = await requireAccess(accountSubdomain, requireEditor);
+  const { accountId, client } = typeof writer === "string" ? await requireAccess(writer, requireEditor) : writer;
   return loadVersion(client, accountId, normalizeId(landingPageId), normalizeId(versionId));
+}
+
+export async function readLandingPageVersionFiles(writer: LandingPageWriteAuthority, landingPageId: string, version: Version) {
+  const manifest = version.files.map(path => ({ path }));
+  return readStoredLandingPageFiles(writer, landingPageId, version.id, manifest);
 }
 
 export async function hasReservedLandingPageVersion(
@@ -331,6 +336,13 @@ export async function readLandingPageDeliveryFiles(
   writer: string | LandingPageWriteAuthority, landingPageId: string, versionId: string,
   manifest: readonly Pick<LandingPageFile, "path" | "contentType">[],
 ): Promise<readonly LandingPageFile[] | null> {
+  return readStoredLandingPageFiles(writer, landingPageId, versionId, manifest);
+}
+
+async function readStoredLandingPageFiles(
+  writer: string | LandingPageWriteAuthority, landingPageId: string, versionId: string,
+  manifest: readonly { path: string; contentType?: string }[],
+): Promise<readonly LandingPageFile[] | null> {
   const id = normalizeId(landingPageId);
   const version = normalizeId(versionId);
   const { accountId, client } = typeof writer === "string" ? await requireAccess(writer, true) : writer;
@@ -343,10 +355,12 @@ export async function readLandingPageDeliveryFiles(
     const key = versionFileKey(accountId, id, version, path);
     const { data, error } = await storage.download(key);
     if (error && (("status" in error && error.status === 404) || ("statusCode" in error && error.statusCode === "404"))) return null;
-    if (error || !data || (await storedContentType(storage, key))?.trim().toLowerCase() !== contentType.trim().toLowerCase()) {
+    if (error || !data) throw new Error("landing_page_file_read_failed");
+    const storedType = (await storedContentType(storage, key))?.trim().toLowerCase();
+    if (!storedType || (contentType !== undefined && storedType !== contentType.trim().toLowerCase())) {
       throw new Error("landing_page_file_read_failed");
     }
-    files.push({ path, contentType, data: new Uint8Array(await data.arrayBuffer()) });
+    files.push({ path, contentType: contentType ?? storedType, data: new Uint8Array(await data.arrayBuffer()) });
   }
   return files;
 }

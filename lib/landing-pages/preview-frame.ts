@@ -90,7 +90,7 @@ ${editing ? installManualEdit : ""}  const connect = ${JSON.stringify(previewFra
       port.postMessage({type: "ready"});
       port.close();
       document.open();
-${editing ? "      const editReady = installManualEdit(event.ports[1]);\n" : ""}      document.write(documentHtml);
+${editing ? "      const editReady = installManualEdit(event.ports[1], documentHtml);\n" : ""}      document.write(documentHtml);
       document.close();
 ${editing ? "      editReady();\n" : ""}      addEventListener("pagehide", releaseUrls, {once: true});
     } catch {
