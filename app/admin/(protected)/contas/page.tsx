@@ -6,7 +6,7 @@ import { formatAdminDate, getParamValue } from "@/lib/admin/adminFormat";
 import { listAdminAccounts } from "@/lib/admin/adapters/adminReadOnlyAdapter";
 import type { AdminAccountOrder } from "@/lib/admin/adapters/adminAccountsAdapter";
 import { ADMIN_PAGE_SIZE, cleanAdminSearch } from "@/lib/admin/adapters/adminReadOnlyHelpers";
-import { AccountColumnFilter } from "./AccountColumnFilter";
+import { AccountColumnFilter, type AccountOrderChoice } from "./AccountColumnFilter";
 import { AccountListControls } from "./AccountListControls";
 
 export const dynamic = "force-dynamic";
@@ -24,11 +24,15 @@ const accountStatusOptions = [
   ["suspended", "Suspensas"],
 ] as const;
 
-const orderChoices = [
-  { value: "recent", label: "Mais recentes", shortLabel: "Recentes" },
-  { value: "name-asc", label: "Nome A–Z", shortLabel: "A–Z" },
-  { value: "name-desc", label: "Nome Z–A", shortLabel: "Z–A" },
-] as const satisfies ReadonlyArray<{ value: AdminAccountOrder; label: string; shortLabel: string }>;
+const ordersByColumn = {
+  name: ["name-asc", "name-desc"],
+  niche: ["niche-asc", "niche-desc"],
+  status: ["status-asc", "status-desc"],
+  domain: ["domain-asc", "domain-desc"],
+  date: ["recent", "oldest"],
+} as const satisfies Record<string, readonly AdminAccountOrder[]>;
+
+const allOrders = Object.values(ordersByColumn).flat();
 
 const pageLinkClass = "inline-flex min-h-11 items-center rounded-md px-2 text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -43,23 +47,35 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
   const niche = getParamValue(params.niche).trim().slice(0, 120);
   const selectedStatus = accountStatusOptions.find(([value]) => value === getParamValue(params.status));
   const status = selectedStatus?.[0] ?? "";
-  const selectedOrder = orderChoices.find(({ value }) => value === getParamValue(params.order)) ?? orderChoices[0];
-  const order = selectedOrder.value === "recent" ? "" : selectedOrder.value;
+  const selectedOrder = allOrders.find((value) => value === getParamValue(params.order)) ?? "recent";
+  const order = selectedOrder === "recent" ? "" : selectedOrder;
   const filters = { q: search, niche, status, order };
   const withoutSearch = { niche, status, order };
   const withoutNiche = { q: search, status, order };
-  const orderOptions = orderChoices.map(({ value, label, shortLabel }) => ({
-    label,
-    shortLabel,
-    href: accountsHref({ ...filters, order: value === "recent" ? "" : value }),
-    selected: selectedOrder.value === value,
-  }));
+  function orderOptions(column: keyof typeof ordersByColumn): AccountOrderChoice[] {
+    return ordersByColumn[column].map((value) => {
+      const ascending = value.endsWith("-asc") || value === "oldest";
+      const alphabeticLabel = ascending ? "A–Z" : "Z–A";
+      return {
+        label: column === "date" ? (ascending ? "Mais antigas" : "Mais recentes") : alphabeticLabel,
+        shortLabel: column === "date" ? (ascending ? "Antigas" : "Recentes") : alphabeticLabel,
+        href: accountsHref({ ...filters, order: value === "recent" ? "" : value }),
+        selected: selectedOrder === value,
+        direction: ascending ? "ascending" : "descending",
+      };
+    });
+  }
+  const nameOrders = orderOptions("name");
+  const nicheOrders = orderOptions("niche");
+  const statusOrders = orderOptions("status");
+  const domainOrders = orderOptions("domain");
+  const dateOrders = orderOptions("date");
   const criteria = [
     { label: "Conta", value: search, removeHref: accountsHref(withoutSearch) },
     { label: "Nicho", value: niche, removeHref: accountsHref(withoutNiche) },
     { label: "Status", value: status ? selectedStatus?.[1] ?? "" : "", removeHref: accountsHref({ q: search, niche, order }) },
   ].filter(({ value }) => value);
-  const result = await listAdminAccounts({ search, status, niche, order: selectedOrder.value, page: Number(getParamValue(params.page)) });
+  const result = await listAdminAccounts({ search, status, niche, order: selectedOrder, page: Number(getParamValue(params.page)) });
   const pageCount = Math.ceil(result.total / ADMIN_PAGE_SIZE);
 
   return (
@@ -67,8 +83,8 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
       <AccountListControls
         total={result.error ? null : result.total}
         criteria={criteria}
-        order={orderOptions.find(({ selected }) => selected) ?? orderOptions[0]}
-        orderOptions={orderOptions}
+        dateOrders={dateOrders}
+        domainOrders={domainOrders}
         clearHref={accountsHref({ order })}
       />
 
@@ -76,25 +92,33 @@ export default async function AdminAccountsPage({ searchParams }: AdminAccountsP
         <table className="w-full divide-y divide-border text-[13px] leading-[1.125rem] xl:table-fixed">
           <thead className="bg-muted/60 text-left text-xs font-medium uppercase text-muted-foreground">
             <tr>
-              <th scope="col" className="w-[38%] px-2 min-[390px]:w-2/5 min-[561px]:w-[34%] xl:w-[30%]">
-                <AccountColumnFilter label="Conta" activeValue={search} otherFilters={withoutSearch} clearHref={accountsHref(withoutSearch)} />
+              <th scope="col" aria-sort={nameOrders.find(({ selected }) => selected)?.direction} className="w-[38%] px-2 min-[390px]:w-2/5 min-[561px]:w-[34%] xl:w-[30%]">
+                <AccountColumnFilter label="Conta" orders={nameOrders} filter={{ kind: "text", name: "q", activeValue: search, otherFilters: withoutSearch, clearHref: accountsHref(withoutSearch) }} />
               </th>
-              <th scope="col" className="px-2 xl:w-[28%]">
-                <AccountColumnFilter label="Nicho" activeValue={niche} otherFilters={withoutNiche} clearHref={accountsHref(withoutNiche)} />
+              <th scope="col" aria-sort={nicheOrders.find(({ selected }) => selected)?.direction} className="px-2 xl:w-[28%]">
+                <AccountColumnFilter label="Nicho" orders={nicheOrders} filter={{ kind: "text", name: "niche", activeValue: niche, otherFilters: withoutNiche, clearHref: accountsHref(withoutNiche) }} />
               </th>
-              <th scope="col" className="w-px px-1 min-[561px]:px-2 xl:w-28">
+              <th scope="col" aria-sort={statusOrders.find(({ selected }) => selected)?.direction} className="w-px px-1 min-[561px]:px-2 xl:w-28">
                 <AccountColumnFilter
                   label="Status"
-                  activeValue={status ? selectedStatus?.[1] ?? "" : ""}
-                  options={accountStatusOptions.map(([value, label]) => ({
-                    label,
-                    href: accountsHref({ ...filters, status: value }),
-                    selected: value === status,
-                  }))}
+                  orders={statusOrders}
+                  filter={{
+                    kind: "choices",
+                    activeValue: status ? selectedStatus?.[1] ?? "" : "",
+                    options: accountStatusOptions.map(([value, label]) => ({
+                      label,
+                      href: accountsHref({ ...filters, status: value }),
+                      selected: value === status,
+                    })),
+                  }}
                 />
               </th>
-              <th scope="col" className="hidden px-2 py-2 lg:table-cell">Domínio</th>
-              <th scope="col" className="hidden whitespace-nowrap px-2 py-2 min-[561px]:table-cell xl:w-32">Criada em</th>
+              <th scope="col" aria-sort={domainOrders.find(({ selected }) => selected)?.direction} className="hidden px-2 lg:table-cell">
+                <AccountColumnFilter label="Domínio" orders={domainOrders} />
+              </th>
+              <th scope="col" aria-sort={dateOrders.find(({ selected }) => selected)?.direction} className="hidden px-2 min-[561px]:table-cell xl:w-32">
+                <AccountColumnFilter label="Criada em" orders={dateOrders} />
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">

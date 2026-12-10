@@ -4,16 +4,16 @@ import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 
+import { AccountOrderOptions, type AccountOrderChoice } from "./AccountColumnFilter";
 import { AccountListPopover, accountControlFocus } from "./AccountListPopover";
 
 type Criterion = { label: string; value: string; removeHref: string };
-type OrderOption = { label: string; shortLabel: string; href: string; selected: boolean };
 
 type Props = {
   total: number | null;
   criteria: readonly Criterion[];
-  order: OrderOption;
-  orderOptions: readonly OrderOption[];
+  dateOrders: readonly AccountOrderChoice[];
+  domainOrders: readonly AccountOrderChoice[];
   clearHref: string;
 };
 
@@ -32,13 +32,16 @@ function removalLabel({ label, value }: Criterion) {
   return `Remover filtro ${label}: ${value}`;
 }
 
-export function AccountListControls({ total, criteria, order, orderOptions, clearHref }: Props) {
-  const orderButton = useRef<HTMLButtonElement>(null);
+export function AccountListControls({ total, criteria, dateOrders, domainOrders, clearHref }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const available = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLUListElement>(null);
   const restoreFocus = useRef(false);
   const [fits, setFits] = useState(false);
   const hasCriteria = criteria.length > 0;
+  const dateLabel = dateOrders.find(({ selected }) => selected)?.shortLabel;
+  const domainOrder = domainOrders.find(({ selected }) => selected);
+  const domainLabel = domainOrder ? `Domínio ${domainOrder.shortLabel}` : undefined;
 
   useLayoutEffect(() => {
     const row = available.current;
@@ -58,7 +61,7 @@ export function AccountListControls({ total, criteria, order, orderOptions, clea
   useLayoutEffect(() => {
     if (!restoreFocus.current) return;
     restoreFocus.current = false;
-    orderButton.current?.focus({ preventScroll: true });
+    heading.current?.focus({ preventScroll: true });
   }, [criteria]);
 
   function focusAfterRemoval(event: MouseEvent<HTMLAnchorElement>) {
@@ -70,27 +73,28 @@ export function AccountListControls({ total, criteria, order, orderOptions, clea
   return (
     <div className="space-y-2">
       <div className="flex min-h-11 items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Contas</h1>
+        <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-foreground">Contas</h1>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {total !== null && <span role="status">{`${total} registro${total === 1 ? "" : "s"}`}</span>}
-          <AccountListPopover title="Ordenar contas" align="end" width={208} trigger={
-            <button ref={orderButton} type="button" className={compactControl} aria-label={`Ordenar contas. Ordem atual: ${order.label}`}>
-              <span className="relative">{order.shortLabel}</span> <Chevron />
+          <AccountListPopover title="Ordenar colunas ocultas" align="end" width={208} trigger={
+            <button type="button" className={`${compactControl} lg:hidden`}>
+              <span className="sr-only">Ordenar colunas ocultas: </span>
+              <span className="relative min-[561px]:hidden">{domainLabel ?? dateLabel ?? "Mais ordens"}</span>
+              <span className="relative hidden min-[561px]:inline">{domainLabel ?? "Mais ordens"}</span>
+              <Chevron />
             </button>
           }>
             {() => (
-              <ul>
-                {orderOptions.map((option) => (
-                  <li key={option.label}>
-                    <Dialog.Close asChild>
-                      <Link href={option.href} scroll={false} prefetch={false} aria-current={option.selected || undefined} className={`flex min-h-11 items-center justify-between gap-2 rounded-md px-2 text-sm hover:bg-muted ${accountControlFocus} ${option.selected ? "bg-primary/10 font-semibold text-primary" : ""}`}>
-                        {option.label}
-                        {option.selected && <span aria-hidden="true">✓</span>}
-                      </Link>
-                    </Dialog.Close>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <section className="min-[561px]:hidden" aria-label="Criada em">
+                  <p className="px-2 text-xs font-medium text-muted-foreground">Criada em</p>
+                  <AccountOrderOptions options={dateOrders} />
+                </section>
+                <section className="mt-2 border-t border-border pt-2 min-[561px]:mt-0 min-[561px]:border-0 min-[561px]:pt-0" aria-label="Domínio">
+                  <p className="px-2 text-xs font-medium text-muted-foreground">Domínio</p>
+                  <AccountOrderOptions options={domainOrders} />
+                </section>
+              </>
             )}
           </AccountListPopover>
         </div>

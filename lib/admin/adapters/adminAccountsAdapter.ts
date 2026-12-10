@@ -18,13 +18,14 @@ type AdminAccountNicheFields = {
   profile: { niche: string | null } | null;
 };
 
-export type AdminAccountOrder = "recent" | "name-asc" | "name-desc";
+type TextOrderField = "name" | "niche" | "status" | "domain";
+export type AdminAccountOrder = "recent" | "oldest" | `${TextOrderField}-${"asc" | "desc"}`;
 
 type AccountListItem = AdminAccountListItem & { niche: string | null };
 type AccountListResult = AdminListResult<AccountListItem> & { page: number };
 
 const ACCOUNT_SCAN_BATCH_SIZE = 250;
-const accountNameCollator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+const accountCollator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
 
 export async function listAdminAccounts(
   filters: AdminFilters & { niche?: string; order?: AdminAccountOrder; page?: number } = {},
@@ -33,6 +34,7 @@ export async function listAdminAccounts(
   const search = cleanAdminSearch(filters.search);
   const nicheSearch = filters.niche?.trim().toLocaleLowerCase("pt-BR");
   const order = filters.order ?? "recent";
+  const byDate = order === "recent" || order === "oldest";
   const requestedPage = filters.page ?? 1;
   const page = requestedPage > 0 && Number.isSafeInteger(requestedPage * ADMIN_PAGE_SIZE)
     && Number.isInteger(requestedPage) ? requestedPage : 1;
@@ -51,7 +53,7 @@ export async function listAdminAccounts(
       .eq("primary_taxonomy.taxon.is_active", true)
       .eq("operational_niche.user_resolution_status", "confirmed")
       .is("operational_niche.user_selected_taxon_id", null)
-      .order("created_at", { ascending: false })
+      .order("created_at", { ascending: order === "oldest" })
       .order("id", { ascending: false })
       .range(offset, offset + size - 1);
 
@@ -65,7 +67,7 @@ export async function listAdminAccounts(
     return { items: [], total: 0, page: 1, error: "failed_to_list_accounts" };
   }
 
-  if (!nicheSearch && order === "recent") {
+  if (!nicheSearch && byDate) {
     let currentPage = page;
     let result = await readBatch(start, ADMIN_PAGE_SIZE, true);
     if (page > 1 && (result.status === 416 || (!result.error && !result.data?.length))) {
@@ -82,8 +84,7 @@ export async function listAdminAccounts(
     };
   }
 
-  // Both the resolved niche and the displayed name can come from fallback fields.
-  // Evaluate them for every matching batch before choosing a page.
+  // Compare the values rendered in the table across all matching batches.
   const matches: AccountListItem[] = [];
   let available = 0;
   let offset = 0;
@@ -106,11 +107,16 @@ export async function listAdminAccounts(
     offset += rows.length;
   } while (offset < available);
 
-  if (order !== "recent") {
-    const direction = order === "name-asc" ? 1 : -1;
-    matches.sort((left, right) =>
-      direction * accountNameCollator.compare(left.name, right.name) || left.id.localeCompare(right.id),
-    );
+  if (!byDate) {
+    const [field, direction] = order.split("-") as [TextOrderField, "asc" | "desc"];
+    const sign = direction === "asc" ? 1 : -1;
+    matches.sort((left, right) => {
+      const first = left[field];
+      const second = right[field];
+      if (Boolean(first) !== Boolean(second)) return first ? -1 : 1;
+      const comparison = first && second ? sign * accountCollator.compare(first, second) : 0;
+      return comparison || left.id.localeCompare(right.id);
+    });
   }
 
   const currentPage = start < matches.length ? page : 1;
