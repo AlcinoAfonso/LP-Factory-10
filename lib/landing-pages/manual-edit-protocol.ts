@@ -65,6 +65,8 @@ const selection = z.object({
   }).optional(),
   families: z.array(z.string().min(1).max(manualEditFontLimit)).max(40).optional(),
   choices: z.array(choice).max(12).optional(),
+  review: z.object({ sectionId: z.number().int().nonnegative(), sectionLabel: z.string().max(120),
+    elementLabel: z.string().max(120).optional() }).optional(),
 });
 const frameEvent = z.discriminatedUnion("type", [
   selection,
@@ -85,6 +87,7 @@ export type ManualEditCommand =
   | { type: "text"; id: number; text: string }
   | { type: "select"; direction: "next" | "previous" }
   | { type: "target"; id: number }
+  | { type: "locate-change"; id: number }
   | { type: "style"; id: number; property: ManualEditStyle; value: string | number | null }
   | { type: "destination"; id: number; value: string }
   | { type: "image-reset"; id: number }

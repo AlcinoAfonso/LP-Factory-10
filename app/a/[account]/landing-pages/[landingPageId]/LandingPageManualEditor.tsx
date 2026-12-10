@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FeedbackMessage } from "@/components/ui/feedback-message";
@@ -14,6 +14,7 @@ import { confirmedManualEdits, type DraftField, type ManualEditDraft } from "../
 import { connectLandingPagePreview } from "../../../../../lib/landing-pages/preview-bridge";
 import { useDefinitionDialogHistory } from "../_components/use-definition-dialog-history";
 import { LandingPageEditFields } from "./LandingPageEditFields";
+import { LandingPageEditReview, type ReviewDetail } from "./LandingPageEditReview";
 import { LandingPageEditorIcon } from "./LandingPageEditorIcon";
 import { LandingPageImagePicker } from "./LandingPageImagePicker";
 import { previewFrameWidthClass, type LandingPageViewport } from "./preview-frame-width";
@@ -32,7 +33,10 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   const [attempt, setAttempt] = useState(0);
   const [selection, setSelection] = useState<EditSelection | null>(null);
   const [draft, setDraft] = useState<ManualEditDraft>(new Map());
+  const [reviewDetails, setReviewDetails] = useState(new Map<number, ReviewDetail>());
+  const [reviewing, setReviewing] = useState(false);
   const dirty = draft.size > 0;
+  const changeCount = [...draft.values()].reduce((sum, fields) => sum + Object.keys(fields).length, 0);
   const [hasUnappliedEdits, setHasUnappliedEdits] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -46,16 +50,28 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   const lastAttempt = useRef<{ signature: string; body: string } | null>(null);
   const savedExit = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
+  const editPanel = useRef<HTMLDivElement>(null);
+  const returningFromReview = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const discard = useRef<HTMLDialogElement>(null);
   const continueEditing = useRef<HTMLButtonElement>(null);
   const port = useRef<MessagePort | null>(null);
   const disconnect = useRef<(() => void) | null>(null);
-  const closeHistory = useDefinitionDialogHistory(open, requestClose);
+  const backFromFrame = useRef(requestBack);
+  const closeHistory = useDefinitionDialogHistory(open, requestBack);
   const invalidDraft = [...draft.values()].some(fields =>
     (fields.destination !== undefined && readManualEditDestination(fields.destination) === null) ||
     (fields.size !== undefined && (!fields.size || Number(fields.size) < manualEditFontSize.min || Number(fields.size) > manualEditFontSize.max)));
   const editorLocked = saving || unconfirmed;
+  const canSave = dirty && (unconfirmed || (frameState === "ready" && !invalidDraft && !hasUnappliedEdits));
+  useLayoutEffect(() => { backFromFrame.current = requestBack; });
+
+  useEffect(() => {
+    if (reviewing || !returningFromReview.current) return;
+    returningFromReview.current = false;
+    (selection ? editPanel.current : reviewTrigger.current)?.focus({ preventScroll: true });
+  }, [reviewing, selection]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,11 +105,21 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
     continueEditing.current?.focus();
   }
 
+  function requestBack() {
+    if (discard.current?.open || !reviewing) requestClose();
+    else if (!editorLocked) resumeEditing();
+  }
+
+  function resumeEditing() {
+    returningFromReview.current = true;
+    setReviewing(false);
+  }
+
   function send(command: ManualEditCommand, transfer: Transferable[] = []) {
     port.current?.postMessage(command, transfer);
   }
 
-  function updateDraft(id: number, property: DraftField, value?: string) {
+  function updateDraft(id: number, property: DraftField, value?: string, original?: string) {
     const fields = { ...edits.current.get(id) };
     if (value === undefined) delete fields[property];
     else fields[property] = value;
@@ -102,6 +128,18 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
     else next.delete(id);
     edits.current = next;
     setDraft(next);
+    setReviewDetails((details) => {
+      const updated = new Map(details);
+      if (!next.has(id)) updated.delete(id);
+      else {
+        const detail = details.get(id) ?? { ...(selection?.review ?? { sectionId: 0, sectionLabel: "Página" }), originals: {} };
+        const originals = { ...detail.originals };
+        if (value === undefined) delete originals[property];
+        else if (original !== undefined) originals[property] = original;
+        updated.set(id, { ...detail, originals });
+      }
+      return updated;
+    });
   }
 
   function editStyle(property: ManualEditStyle, value: string, original: string | null) {
@@ -109,7 +147,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
     if (!appearance || selection.unavailable) return;
     const numeric = property === "size" || property === "weight";
     const restore = value === original || (numeric && value !== "" && original !== null && Number(value) === Number(original));
-    updateDraft(appearance.id, property, restore ? undefined : value);
+    updateDraft(appearance.id, property, restore ? undefined : value, original ?? "transparent");
     if (!restore && property === "size" &&
         (!value || Number(value) < manualEditFontSize.min || Number(value) > manualEditFontSize.max)) return;
     send({ type: "style", id: appearance.id, property, value: restore ? null : numeric ? Number(value) : value });
@@ -177,7 +215,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   }
 
   function requestSave() {
-    if (!editTarget || saveRequest.current || !dirty || (!unconfirmed && (frameState !== "ready" || invalidDraft || hasUnappliedEdits))) return;
+    if (!editTarget || !reviewing || saveRequest.current || !canSave) return;
     const id = ++saveSequence.current;
     setSaveMessage(null);
     setSaving(true);
@@ -219,7 +257,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         setSelection(event);
       } else if (ready && event.type === "close") {
         if (discard.current?.open) discard.current.close();
-        else requestClose();
+        else backFromFrame.current();
       } else if (ready && event.type === "unavailable") {
         setSelection((current) => current &&
           (current.id === event.id || current.textId === event.id || current.appearance?.id === event.id)
@@ -244,14 +282,14 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
   function editText(text: string) {
     if (!selection?.textId || selection.unavailable) return;
     setMessage(null);
-    updateDraft(selection.textId, "text", text === selection.text ? undefined : text);
+    updateDraft(selection.textId, "text", text === selection.text ? undefined : text, selection.text);
     send({ type: "text", id: selection.textId, text });
   }
 
   function editDestination(value: string) {
     if (!selection?.destination || selection.unavailable) return;
     const destination = readManualEditDestination(value);
-    updateDraft(selection.id, "destination", destination === selection.destination ? undefined : value);
+    updateDraft(selection.id, "destination", destination === selection.destination ? undefined : value, selection.destination);
     if (destination !== null) send({ type: "destination", id: selection.id, value: destination });
   }
 
@@ -275,7 +313,7 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         onCancel={(event) => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
-          requestClose();
+          requestBack();
         }}
         onClose={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -285,6 +323,8 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
           lastAttempt.current = null;
           setEditTarget(null);
           setDraft(edits.current);
+          setReviewDetails(new Map());
+          setReviewing(false);
           setHasUnappliedEdits(false);
           setSelection(null);
           setMessage(null);
@@ -312,11 +352,10 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                   <option value="desktop">Desktop</option>
                   <option value="mobile">Celular</option>
                 </Select>
-                <Button type="button" className="min-h-11 whitespace-nowrap !px-2 max-sm:text-xs sm:!px-3"
-                  aria-label={unconfirmed ? "Tentar salvar novamente" : "Salvar alterações"}
-                  disabled={saving || !dirty || (!unconfirmed && (frameState !== "ready" || invalidDraft || hasUnappliedEdits))} onClick={requestSave}>
-                  {saving ? "Salvando…" : unconfirmed ? "Tentar novamente" : <>Salvar<span className="hidden sm:inline">alterações</span></>}
-                </Button>
+                {!reviewing && <Button ref={reviewTrigger} type="button" className="min-h-11 gap-1 whitespace-nowrap !px-2 max-sm:text-xs sm:!px-3"
+                  aria-label={`Revisar alterações (${changeCount})`} disabled={!canSave} onClick={() => { setSaveMessage(null); setReviewing(true); }}>
+                  Revisar<span className="hidden sm:inline">alterações</span>{dirty && ` (${changeCount})`}
+                </Button>}
                 <Button type="button" variant="secondary" aria-label="Fechar edição" title="Fechar edição"
                   className="min-h-11 min-w-11 border border-border px-0 sm:px-4" disabled={saving} onClick={requestClose}>
                   <span className="sm:hidden"><LandingPageEditorIcon name="close" /></span>
@@ -344,7 +383,13 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
                   sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={(event) => connect(event.currentTarget, editTarget.src)}
                   className={`h-full w-full border-0 bg-white ${frameState === "ready" ? "block" : "hidden"} ${previewFrameWidthClass[viewport]}`} />
               </div>
-              <div className="relative max-h-[34dvh] shrink-0 space-y-1.5 overflow-y-auto px-2.5 py-1 ring-1 ring-border sm:max-h-[42dvh] sm:space-y-2 sm:px-4 sm:py-2 xl:max-h-none xl:w-80">
+              {reviewing && <div className="relative flex max-h-[48dvh] shrink-0 flex-col ring-1 ring-border xl:max-h-none xl:w-80">
+                <LandingPageEditReview draft={draft} details={reviewDetails} changeCount={changeCount} version={editTarget.version}
+                  saving={saving} unconfirmed={unconfirmed} canSave={canSave}
+                  onLocate={(id) => send({ type: "locate-change", id })} onContinue={resumeEditing} onSave={requestSave} />
+              </div>}
+              <div ref={editPanel} tabIndex={-1} hidden={reviewing} role="region" aria-label="Controles de edição"
+                className="relative max-h-[34dvh] shrink-0 space-y-1.5 overflow-y-auto px-2.5 py-1 ring-1 ring-border sm:max-h-[42dvh] sm:space-y-2 sm:px-4 sm:py-2 xl:max-h-none xl:w-80">
                 <div className="flex items-center justify-between gap-1 sm:block sm:space-y-2">
                   <p role="status" className="text-xs text-muted-foreground sm:text-sm">
                     {saving ? "Salvando alterações…" : dirty ? "Rascunho nesta sessão." : "As alterações ficam nesta sessão."}

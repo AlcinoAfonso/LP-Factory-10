@@ -22,11 +22,13 @@ export const installManualEdit = String.raw`
     const styleNames = ${JSON.stringify(manualEditStyleNames)};
     const ids = new WeakMap();
     const styles = new WeakMap();
+    const reviewSections = new WeakMap();
     const changedDestinations = new WeakSet();
     const authoredFamilies = new Set();
     const targets = new Map();
     const edited = new Set();
     let sequence = 0;
+    let sectionSequence = 0;
     let selected = null;
     let context = [];
     let clearOutline = () => {};
@@ -165,6 +167,19 @@ export const installManualEdit = String.raw`
       return result;
     }
 
+    function describeReview(target, textTarget) {
+      const { element, kind } = target;
+      const owner = element.closest(section + ",header,footer");
+      if (owner && !reviewSections.has(owner)) {
+        const label = owner.matches("header") ? "Cabeçalho" : owner.matches("footer") ? "Rodapé"
+          : (owner.getAttribute("aria-label") || owner.querySelector(heading)?.textContent || "").trim();
+        reviewSections.set(owner, { sectionId: ++sectionSequence, sectionLabel: label.slice(0, 120) || "Seção sem título" });
+      }
+      const group = owner ? reviewSections.get(owner) : { sectionId: 0, sectionLabel: "Página" };
+      const label = textTarget?.text ?? (kind === "image" ? element.getAttribute("alt") : kind === "link" ? element.textContent : "");
+      return { ...group, elementLabel: label?.trim().slice(0, 120) || undefined };
+    }
+
     function select(target, scroll, choices) {
       if (!target || !valid(target)) return;
       selected = target;
@@ -178,6 +193,7 @@ export const installManualEdit = String.raw`
       clearOutline();
       const styled = kind === "text" || kind === "button" || kind === "section";
       const currentAppearance = styled ? readAppearance(element) : undefined;
+      if (currentAppearance) styles.get(element).selection = target;
       const properties = ["outline-width", "outline-style", "outline-color", "outline-offset"];
       const previous = properties.map(property => [property, element.style.getPropertyValue(property), element.style.getPropertyPriority(property)]);
       const outline = ["2px", "dashed", "#4876e1", "3px"];
@@ -189,7 +205,7 @@ export const installManualEdit = String.raw`
         type: "selection", id, kind, heading: kind === "text" && Boolean(element.closest(heading)),
         text: textTarget?.text, textId: textTarget?.kind === "text" ? textTarget.id : undefined,
         destination: target.destination, appearance: currentAppearance,
-        families: kind === "text" ? knownFamilies() : undefined, choices: context.map(describe),
+        families: kind === "text" ? knownFamilies() : undefined, choices: context.map(describe), review: describeReview(target, textTarget),
       });
     }
 
@@ -539,7 +555,14 @@ export const installManualEdit = String.raw`
         invalidate(target.id);
         return;
       }
-      if (data.type === "target" && context.includes(target)) select(target, true, context);
+      if (data.type === "locate-change" && edited.has(target.id)) {
+        const located = target.kind === "appearance" ? target.selection : target;
+        if (valid(located) && visible(target.element)) {
+          select(located, false);
+          target.element.scrollIntoView({ block: "center", inline: "nearest" });
+        }
+      }
+      else if (data.type === "target" && context.includes(target)) select(target, true, context);
       else if (data.type === "text") editText(target, data.text);
       else if (data.type === "style") editStyle(target, data.property, data.value);
       else if (data.type === "destination") editDestination(target, data.value);

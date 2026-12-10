@@ -249,18 +249,20 @@ test("exposes only bounded local editing events to the Dashboard", () => {
   assert.equal(readManualEditFrameEvent({ ...selection, id: -1 }), null);
   assert.equal(readManualEditFrameEvent({ ...selection, kind: "form" }), null);
   assert.equal(readManualEditFrameEvent({ ...selection, families: Array(41).fill("Font") }), null);
+  assert.equal(readManualEditFrameEvent({ ...selection, review: { sectionId: 1, sectionLabel: "a".repeat(121) } }), null);
   assert.equal(readManualEditFrameEvent({ type: "unavailable" }), null);
   assert.deepEqual(readManualEditFrameEvent({ type: "unavailable", id: 1 }), { type: "unavailable", id: 1 });
   assert.equal(readManualEditFrameEvent({ type: "file", request: { kind: "entry" } }), null);
 });
 
-test("selects the button from its label, while keeping the clicked text available", () => {
+test("selects the button, groups it for review and locates only its changed targets", () => {
   const destination = "data-d23-edit-destination";
   type TextNode = { nodeType: number; isConnected: boolean; parentElement: FixtureElement; data: string };
   class FixtureElement {
     nodeType = 1;
     isConnected = true;
     childNodes: TextNode[] = [];
+    scrolls = 0;
     properties = new Map<string, [string, string]>();
     style = {
       getPropertyValue: (name: string) => this.properties.get(name)?.[0] ?? "",
@@ -270,7 +272,11 @@ test("selects the button from its label, while keeping the clicked text availabl
 
     constructor(readonly tag: string, readonly display: string, readonly parentElement: FixtureElement | null = null) {}
     matches(selector: string) { return selector === this.tag; }
-    closest() { return null; }
+    closest(selector: string): FixtureElement | null {
+      if (selector.includes("section") && this.tag === "section") return this;
+      return this.parentElement?.closest(selector) ?? null;
+    }
+    querySelector() { return { textContent: "Primeira seção" }; }
     getAttribute(name: string) {
       return this.tag === "a" && name === destination ? "https://example.invalid/contato" : null;
     }
@@ -278,10 +284,11 @@ test("selects the button from its label, while keeping the clicked text availabl
     contains(node: TextNode) {
       return node.parentElement === this || node.parentElement.parentElement === this;
     }
-    scrollIntoView() {}
+    scrollIntoView() { this.scrolls += 1; }
   }
   const body = new FixtureElement("body", "block");
-  const button = new FixtureElement("a", "inline-flex", body);
+  const section = new FixtureElement("section", "block", body);
+  const button = new FixtureElement("a", "inline-flex", section);
   const buttonLabel = new FixtureElement("span", "inline", button);
   const plainLink = new FixtureElement("a", "inline", body);
   buttonLabel.childNodes.push({ nodeType: 3, isConnected: true, parentElement: buttonLabel, data: "Converse sobre sua página" });
@@ -299,9 +306,11 @@ test("selects the button from its label, while keeping the clicked text availabl
   runInNewContext(`${installManualEdit}\ninstallManualEdit(port)();`, {
     port, Blob, URL, Element: FixtureElement, HTMLElement: FixtureElement, HTMLButtonElement: class {},
     Node: { TEXT_NODE: 3 },
+    NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_SKIP: 3 },
     addEventListener: handlers.set.bind(handlers),
     document: {
       body,
+      createTreeWalker: () => ({ nextNode: () => buttonLabel.childNodes[0] }),
       createRange: () => ({ selectNodeContents() {}, getClientRects: () => [{ left: 0, top: 0, right: 10, bottom: 10 }] }),
     },
     getComputedStyle: (element: FixtureElement) => ({
@@ -316,10 +325,15 @@ test("selects the button from its label, while keeping the clicked text availabl
   const selected = events.at(-1);
   assert.ok(selected?.type === "selection" && selected.kind === "button" && selected.appearance && selected.textId);
   assert.equal(selected.text, "Converse sobre sua página");
+  assert.deepEqual(selected.review, { sectionId: 1, sectionLabel: "Primeira seção", elementLabel: "Converse sobre sua página" });
   assert.ok(selected.choices?.some(choice => choice.kind === "text" && choice.id === selected.textId));
+  port.onmessage({ data: { type: "locate-change", id: selected.appearance.id } });
+  assert.equal(button.scrolls, 0);
   port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "#ccff00" } });
   assert.equal(button.style.getPropertyValue("background-color"), "#ccff00");
   assert.equal(buttonLabel.style.getPropertyValue("background-color"), "");
+  port.onmessage({ data: { type: "locate-change", id: selected.appearance.id } });
+  assert.equal(button.scrolls, 1);
   port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: "transparent" } });
   assert.equal(button.style.getPropertyValue("background-color"), "transparent");
   port.onmessage({ data: { type: "style", id: selected.appearance.id, property: "background", value: null } });
