@@ -80,9 +80,8 @@ export function CommunicationBaseIntroduction() {
   }
   return <>
     <Button ref={trigger} type="button" variant="secondary" aria-label="Como funciona" title="Como funciona" className="size-11 shrink-0 !justify-start !bg-transparent !p-0 !text-brand-700 dark:!text-primary" onClick={openIntroduction}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M9.4 9a2.7 2.7 0 0 1 5.2 1c0 1.8-2.6 2-2.6 3.5M12 17h.01" />
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Zm0 0v15M6 8h3m-3 4h3m6-4h3m-3 4h3" />
       </svg>
     </Button>
     <dialog ref={dialog} data-scroll-mode={needsOuterScroll ? "outer" : "body"} aria-labelledby="communication-introduction-title" onCancel={(event) => { event.preventDefault(); dismiss(); }}
