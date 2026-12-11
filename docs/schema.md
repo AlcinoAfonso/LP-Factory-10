@@ -23,7 +23,7 @@
 - Status: active | inactive | suspended | pending_setup
 - Coluna status: text; CHECK accounts_status_chk; NOT NULL; DEFAULT 'pending_setup'::text
 - Coluna setup_completed_at: timestamptz; NULL (marcador técnico de setup concluído; write-once no MVP: set NULL → timestamp; sem overwrite; deprecated sem uso no gating/fluxo)
-- FK: plan_id → plans; owner_user_id → auth.users
+- FK: owner_user_id → auth.users
 
 1.1.2 Índices
 - accounts_name_gin_idx (GIN to_tsvector portuguese, name)
@@ -637,8 +637,8 @@
 - stage: identity | business_understanding | niche_confirmation | ready_to_complete | completed.
 - confirmation_kind: official | operational_fallback somente em niche_confirmation; NULL nos demais stages.
 - resolution_outcome: NULL antes de completed; official | operational_fallback na conclusão.
-- openai_call_count: smallint obrigatório, default 0 e domínio 0–3; contador autoritativo da conversa, reservado transacionalmente antes de cada chamada OpenAI e independente do ledger financeiro.
-- pending_turn_token e pending_turn_started_at são ambos NULL ou ambos preenchidos apenas durante reserva de turno em identity/business_understanding/niche_confirmation. A reserva legada usa lease de 2 minutos; as RPCs do atendimento conversacional usam 6 minutos.
+- openai_call_count: smallint obrigatório, default 0 e domínio 0–3. Contador histórico do primeiro motor, sem escrita no runtime após a retirada da RPC em E22.8.
+- pending_turn_token e pending_turn_started_at são ambos NULL ou ambos preenchidos apenas durante reserva de turno em identity/business_understanding/niche_confirmation. As RPCs do atendimento conversacional usam lease de 6 minutos.
 - preferred_name: NULL ou 1–80 caracteres sem controle ou `@`; business_display_name: NULL ou nome público explícito de 1–120 caracteres sem controle; business_context_text: NULL ou 1–4.000 caracteres; version >= 1.
 - attendance_proposal: jsonb nullable; CHECK account_pending_setup_attendance_proposal_chk permite NULL ou objeto JSON com até 16.000 bytes na representação textual.
 - preferred_name_declined: boolean NOT NULL DEFAULT false.
@@ -1265,27 +1265,8 @@
 2.2.5 Consumidores
 - API + UI
 
-2.3 v_account_effective_limits
-2.3.1 Objetivo
-- Limites efetivos por conta
-2.3.2 Colunas garantidas (principais)
-- account_id, account_name, account_status, subdomain, domain
-- plan_id, plan_name, price_monthly, plan_features
-- max_lps, max_conversions, flags _unlimited e _effective
-2.3.3 Segurança
-- security_invoker = true
-2.3.4 Consumidores
-- Dashboards/APIs de plano e limites
-
-2.4 v_account_effective_limits_secure
-2.4.1 Objetivo
-- Expor limites apenas para quem pode ver
-2.4.2 Assunções e filtros
-- is_platform_admin() OU is_member_active(account_id, auth.uid())
-2.4.3 Segurança
-- security_invoker = true
-2.4.4 Consumidores
-- APIs e dashboards com detalhes de plano
+2.3–2.4 Views de limites por plano
+- Retirada em E22.8 com a coluna `accounts.plan_id`, seu índice e FK. O catálogo `plans` continua em uso na E10.7.
 
 2.5 v_account_commercial_entitlement_effective
 2.5.1 Objetivo
@@ -1325,22 +1306,18 @@
 
 3.1.2 Pending Setup E10.9
 - `start_account_pending_setup_v1(uuid, uuid, text) → uuid`: início idempotente por relação conta/usuário e primeira pergunta code-owned.
-- `set_account_pending_setup_preferred_name_v1(uuid, uuid, uuid, text, bigint) → bigint`: persiste nome opcional e avança para entendimento do negócio com versão otimista.
-- `claim_account_pending_setup_turn_v1(uuid, uuid, uuid, bigint, uuid) → bigint`: reserva a versão antes de matching, IA ou mutação de nicho; tentativa concorrente falha antes dos efeitos externos e lease expirado pode ser retomado.
-- `claim_account_pending_setup_openai_call_v1(uuid, uuid, uuid, bigint, uuid) → smallint`: sob lock da conversa e reserva exata do turno, incrementa o contador 0–3 imediatamente antes da chamada ao provedor sem alterar a versão; falha fechada quando o limite foi atingido.
-- `append_account_pending_setup_turn_v1(uuid, uuid, uuid, bigint, uuid, text, text, text, text, text) → bigint`: exige a reserva exata, faz append atômico do par usuário/assistente, fecha a transição origem/destino e limpa a reserva.
 - `complete_account_pending_setup_v1(uuid, uuid, uuid, bigint, text) → boolean`: exige conta ainda pending_setup, estado terminal válido e sem reserva; official requer taxon primário ativo, enquanto operational_fallback exige confirmação, ausência de seleção/vínculo oficial e descrição operacional; conclui a conversa e promove `accounts.status` para active na mesma transação, sem tocar entitlement. Idempotência em conta active vale somente para conversa já completed.
 - `set_account_pending_setup_business_name_v1(uuid, uuid, uuid, text, bigint) → bigint`: persiste nome público explícito na conversa pronta para conclusão, com owner ativo, conta pending_setup e controle otimista de versão.
 - `complete_account_pending_setup_v2(uuid, uuid, uuid, bigint, text) → boolean`: preserva o contrato de conclusão v1 e exige nome público persistido na transição ainda pending_setup; conversa histórica completed mantém idempotência sem backfill.
-- As oito RPCs são SECURITY DEFINER, usam search_path vazio, validam owner/membership/conta, têm EXECUTE exclusivo de service_role e revogam public, anon, authenticated e ai_readonly.
-- A migration aplicada 20261007153217_e10_12_account_context_attendance.sql preserva assinaturas e ACLs legadas e acrescenta guard a start_account_pending_setup_v1, set_account_pending_setup_preferred_name_v1, claim_account_pending_setup_turn_v1 e append_account_pending_setup_turn_v1: presença de pending_turn_intent ou last_attendance_turn_token rejeita execução pelo motor legado. Conversas legadas comuns permanecem utilizáveis; set_account_pending_setup_preferred_name_v1 também persiste preferred_name_declined conforme ausência do nome.
+- As RPCs remanescentes são SECURITY DEFINER, usam search_path vazio, validam owner/membership/conta, têm EXECUTE exclusivo de service_role e revogam public, anon, authenticated e ai_readonly.
+- O início v1 rejeita execução com pending_turn_intent ou last_attendance_turn_token. E22.8 retira a escrita do motor v1 sem consumidor e mantém o início e a conclusão usados pelo fallback.
 
 3.1.3 Atendimento conversacional e confirmação pelo catálogo
 - `commit_account_pending_setup_turn_v3(uuid, uuid, uuid, bigint, uuid, text, text, text, text, text, jsonb, boolean, boolean, uuid) → bigint`: recebe conversa, conta, usuário, versão esperada, token, mensagem do assistente, resumo, entendimento do negócio, nome preferido, próximo estágio, proposta, confirmação, recusa do nome e primário observado, nessa ordem.
 - SECURITY DEFINER, proprietário `postgres`, search_path vazio. Revalida owner/membership/conta, bloqueia a conversa e exige versão, token e reserva válida de até seis minutos. Token já concluído permite retorno idempotente. Divergência do primário observado, inclusive mudança de ausência para presença, impede a gravação.
 - Grava atomicamente mensagem, resumo contextual com proveniência, entendimento e estado da conversa, efeito oficial quando confirmado, liberação da reserva e incremento de versão. Resumo e entendimento são argumentos distintos: resumo limitado a 6.000 caracteres; entendimento e mensagem do assistente permanecem limitados a 4.000. A migration aplicada `20261011121811_e10_12_summary_capacity.sql` altera somente o teto do resumo, preservando assinatura, autorização, atomicidade e ACLs. A confirmação utiliza a proposta e o entendimento já persistidos, preservando o texto exibido. Proposta não confirmada permanece em `niche_confirmation`, sem alterar o vínculo oficial; confirmação pode retornar a `business_understanding` ou avançar a `ready_to_complete`.
 - `effect_pending_setup_taxonomy_v1(uuid, jsonb, boolean, text) → uuid`: helper privado SECURITY DEFINER, com search_path vazio, restrito a proposta confirmada `existing` ou `operational_fallback`. Rejeita propriedades fora de `kind`, `taxonId` e `taxonName`; não cria, ativa, reativa ou mantém taxons ou aliases. Categoria existente exige hierarquia ativa e não substitui primário diferente; vínculo idêntico conserva sua proveniência. Fallback exige entendimento não vazio e ausência de primário ativo, registrando confirmação operacional em `account_niche_resolutions`, sem inventar classificação.
-- EXECUTE da v3 é exclusivo de `service_role`, além do proprietário `postgres`; PUBLIC, anon, authenticated, ai_readonly e readonly, quando existentes, não executam. `commit_account_pending_setup_turn_v2(uuid, uuid, uuid, bigint, uuid, text, text, text, text, jsonb, boolean, boolean, uuid)` permanece no banco com execução revogada dos consumidores, inclusive service_role. O helper de efeito também não possui EXECUTE para service_role ou papéis externos.
+- EXECUTE da v3 é exclusivo de `service_role`, além do proprietário `postgres`; PUBLIC, anon, authenticated, ai_readonly e readonly, quando existentes, não executam. A versão v2 sem consumidor foi retirada em E22.8. O helper de efeito também não possui EXECUTE para service_role ou papéis externos.
 - Definições aplicadas pelas migrations `20261007153217_e10_12_account_context_attendance.sql` e `20261009171607_e10_12_sales_attendance.sql`; a migration corretiva `20261009204000_e10_12_restrict_attendance_commit_acl.sql` revoga da v3 o EXECUTE herdado por ai_readonly, sem alterar default privileges globais. Não há backfill, conversão ou atualização de conversas históricas.
 - A reversão do aumento de capacidade restaura conjuntamente CHECK e limite do argumento resumo da v3, preservando os demais contratos. O roteiro versionado `supabase/rollbacks/20261011121811_e10_12_summary_capacity.rollback.sql` bloqueia a redução enquanto existir Resumo acima de 4.000 caracteres; não trunca nem exclui dados para viabilizá-la. Execução e compatibilidade do runtime seguem `docs/platform-config.md` — seção 2.3.
 
@@ -1349,21 +1326,11 @@
 - `start_account_pending_setup_v2(uuid, uuid, text) → uuid`: cria atomicamente conversa, Diálogo correspondente e Resumo inicialmente vazio quando ausente. Reentrada é idempotente somente quando já existe Diálogo da mesma conta/usuário; conversa legada sem Diálogo é rejeitada, sem conversão ou cópia histórica.
 - `claim_account_pending_setup_turn_v2(uuid, uuid, uuid, bigint, uuid, text, text) → bigint`: reserva o turno sob lock, versão e token; aceita initialize | message | confirm | clarify. Persiste a entrada do usuário e sua ordinal antes da chamada externa; retomada preserva a intenção e reutiliza a entrada persistida. Reserva válida do mesmo token retorna a versão corrente; reserva concorrente válida ou versão divergente impede efeitos.
 - `release_account_pending_setup_turn_v2(uuid, uuid, uuid, bigint, uuid) → bigint`: exige reserva exata, limpa token e instante, incrementa a versão e preserva ordinal e intenção para retry sem duplicar mensagem.
-- `discard_account_pending_setup_proposal_v2(uuid, uuid, uuid, bigint, uuid) → bigint`: exige reserva vigente ou reconhece token já concluído; registra mensagem de conflito, descarta proposta, retorna a business_understanding e limpa reserva e intenção, preservando entendimento e histórico.
-- `complete_account_pending_setup_attendance_v1(uuid, uuid, uuid, bigint, text, boolean) → boolean`: delega à conclusão v2 quando o último argumento habilita a passagem, ou à v1 caso contrário; no mesmo sucesso transacional preenche ended_at do Diálogo, sem alterar valor já existente. Ausência do Diálogo provoca rollback.
-- Todas são SECURITY DEFINER com search_path vazio. start, claim, release, discard e complete possuem EXECUTE somente para service_role, além do proprietário; PUBLIC, anon, authenticated e ai_readonly não executam. assert_pending_setup_actor_v2 não possui EXECUTE para service_role ou papéis externos.
-- Origem: migration aplicada 20261007153217_e10_12_account_context_attendance.sql. A versão v2 desses nomes não corresponde ao commit v2 revogado; o commit vigente é o v3 descrito em 3.1.3.
+- Todas são SECURITY DEFINER com search_path vazio. start, claim e release possuem EXECUTE somente para service_role, além do proprietário. PUBLIC, anon, authenticated e ai_readonly não executam. assert_pending_setup_actor_v2 não possui EXECUTE para service_role ou papéis externos.
+- Origem: migration aplicada 20261007153217_e10_12_account_context_attendance.sql. E22.8 retira o descarte de proposta v2 e a conclusão de atendimento v1 sem consumidores.
 
 3.2 Limites de Plano
-3.2.1 get_account_effective_limits(account_id uuid) → SETOF record
-- Segurança: invoker (TBD confirmar)
-- search_path: public (obrigatório)
-- Efeito/shape: TBD (shape)
-- Consumidores: dashboards/APIs de limites
-3.2.2 plan_limit_is_unlimited(value int) → boolean
-- TBD
-3.2.3 plan_limit_value(value int) → bigint
-- TBD
+- RPC `get_account_effective_limits(uuid)` e helpers `plan_limit_is_unlimited(integer)` e `plan_limit_value(integer)` retirados em E22.8.
 
 3.3 Auth / RLS Helpers
 3.3.1 Funções
@@ -1380,7 +1347,7 @@
 - search_path: public (obrigatório)
 3.3.3 SECURITY DEFINER allowlist
 - has_account_min_role: helper RLS somente leitura, sem writes.
-- ensure_first_account_for_current_user: cria primeira conta + owner/active idempotentemente.
+- ensure_first_account_for_current_user: preserva vínculo existente. Para usuário autenticado sem vínculo e com e-mail confirmado, cria conta ativa e vínculo owner/active atomicamente, com lock por usuário e sem conceder entitlement. As contas preexistentes preservam seu estado.
 - publish_content_artifact_draft: exige is_super_admin() OU is_platform_admin(); publicação transacional com limites em 3.3.4.
 - ensure_commercial_activation_composition: composição técnica commercial_activation de taxon ativo/elegível, limites em 3.3.5.
 - Demais RPCs SECURITY DEFINER e ACLs próprias estão nos contratos 3.1 e 1.27.5.

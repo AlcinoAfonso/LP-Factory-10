@@ -532,7 +532,7 @@
 
 9.7.1 Objetivo e status
 - Objetivo: capacidades/limites por plano.
-- Status: contrato concluído; catálogo/consumo planejados, execução não autorizada.
+- Status: resolvedor sem consumidores retirado em E22.8. Catálogo Starter e consumo por plano encerrados como propostas legadas.
 
 9.7.2 Registros do recorte
 - Repositório:
@@ -551,17 +551,9 @@
 - Referências:
   - Contrato técnico: `docs/base-tecnica.md` — seção 3.11.
 
-9.7.3 Contrato canônico e fonte de resolução
-- Status: concluído.
-- Conteúdo: contratos/tipos/validator em lib/commercial-capabilities, governança Base Técnica 3.11. Registry vazio/fixtures isoladas, sem Starter inferido; -1 ilimitado só se contratado. Sem banco/get_feature/grants/snapshot/consumidor/infra novos.
-
-9.7.4 Catálogo inicial do Starter
-- Status: planejado, não autorizado.
-- Conteúdo: só aprovadas com consumidor real/aprovado imediato; definição ≠ valor Starter ≠ recurso existente. Candidatas são dependências, sem extrapolar demais planos.
-
-9.7.5 Resolução e contrato de consumo pelo plano efetivo
-- Status: planejado, não autorizado.
-- Conteúdo: planKey efetivo → capacidade canônica server-side; medição/gate no consumidor. Ausente/desconhecido/inválido falha fechado, sem inferência UI (Base Técnica 3.11).
+9.7.3 Estado e destino
+- Status: retirado em E22.8.
+- Conteúdo: direitos comerciais seguem E9. Novo modelo sob D22.
 
 10. E10 — Account Dashboard e jornada da conta
 - Objetivo: jornada da conta.
@@ -761,7 +753,7 @@
 
 10.9.1 Objetivo e status
 - Objetivo: setup sem entitlement.
-- Status: Production, só legadas; novas em E10.12, sem conversão.
+- Status: legado operacional em Production. Após o apply de E22.8, restrito a contas pendentes preexistentes.
 
 10.9.2 Registros do recorte
 - Banco:
@@ -878,7 +870,7 @@
 
 10.12.1 Objetivo e status
 - Objetivo: entender negócio/necessidade, orientar e definir próximo passo.
-- Status: base operacional em Preview/Production; refinamentos do Pending Setup básico publicados em Production pelo PR #1079. Legadas E10.9 preservadas. Depende de E10.13, não de PB-B.
+- Status: operacional em Preview/Production, restrito a contas pendentes preexistentes após o apply de E22.8. Depende de E10.13. Agente Nicho na conta ativa segue 10.12.7.
 
 10.12.2 Registros do recorte
 - Banco:
@@ -1390,7 +1382,7 @@
 - pending_setup → conversa E10.9/E10.12; active → jornada E10.11. inactive/suspended → bloqueio público reversível/administrativo. Conta e membership devem permitir acesso; contrato Base Técnica 5.1.1/5.4.
 
 16.1.4 Transição implementada
-- pending_setup → active: conclusão E10.9/E10.12 + E10.11, condicional/transacional/idempotente. Sem outras mutações Admin; billing/trial/pagamento/entitlement não mudam status.
+- Após o apply de E22.8, a primeira conta é criada ativa após confirmar e-mail, com vínculo owner ativo. Contas pendentes preexistentes usam a conclusão transacional E10.9–E10.12. Billing, trial, pagamento e entitlement não mudam status.
 
 16.1.5 UX dos bloqueios
 - Limpar última conta best effort, sem trocar silenciosamente; bloqueios oferecem troca/login e e-mail (inativa) ou suporte (suspensa).
@@ -2086,7 +2078,7 @@
 
 22. E22 — Retirada controlada de ativos históricos
 - Objetivo: retirar exclusivos sem consumidor/substituto, preservar independentes.
-- Status: E22.1–E22.7 concluídas; decisão pendente em 22.3.6.
+- Status: E22.1–E22.7 concluídas. E22.8 em execução e decisão pendente em 22.3.6.
 
 22.1 Retirada de ativos históricos do domínio de Landing Page
 
@@ -2350,6 +2342,35 @@
 22.7.5 Retirada material residual de banco e configuração
 - Status: aplicado e validado.
 - Conteúdo: histórico preservado; FK/acessos/unidades mutáveis factuais e UPDATE da seleção retirados (Schema 1.11/1.35). Gates E20 ausentes Preview/Production; duas candidatas E10.10 nunca aplicadas removidas do diretório ativo, com proveniência no Git (10.10.3; Platform Config 2.3/3.5). Migrations imutáveis/resíduos compartilhados preservados; exclusão destrutiva exige decisão própria.
+
+22.8 Retirada do legado da Jornada Comercial
+
+22.8.1 Objetivo e status
+- Objetivo: retirar exclusivos do legado comercial e desacoplar o cadastro confirmado do Pending Setup.
+- Status: código e migrations preparados. Apply e validação hospedada pendentes. Retirada das superfícies de contratação depende de substituição comprovada em D17/D22.
+
+22.8.2 Registros do recorte
+- Banco:
+  - Ajustados: `public.ensure_first_account_for_current_user()`.
+  - Excluídos:
+    - `accounts.plan_id`, `idx_accounts_plan_id`, `accounts_plan_id_fkey`, `v_account_effective_limits`, `v_account_effective_limits_secure`, `get_account_effective_limits(uuid)`, `plan_limit_is_unlimited(integer)` e `plan_limit_value(integer)`.
+    - `append_account_pending_setup_turn_v1`, `claim_account_pending_setup_openai_call_v1`, `claim_account_pending_setup_turn_v1`, `commit_account_pending_setup_turn_v2`, `complete_account_pending_setup_attendance_v1`, `discard_account_pending_setup_proposal_v2` e `set_account_pending_setup_preferred_name_v1`.
+- Repositório:
+  - Criados: `supabase/migrations/20261211150122_d17a_activate_confirmed_accounts.sql`, `supabase/migrations/20261211150213_d17a_retire_unused_legacy_plan_limits.sql`, `supabase/migrations/20261211152353_d17a_retire_unused_pending_setup_rpcs.sql`, `supabase/tests/d17a_activate_confirmed_accounts.test.sql` e `supabase/tests/d17a_retire_unused_pending_setup_rpcs.test.sql`.
+  - Ajustados: `lib/access/adapters/accountAdapter.ts`, `lib/access/getAccessContext.ts`, `lib/access/types.ts` e `package.json`.
+  - Excluídos: `lib/access/plan.ts` e `lib/commercial-capabilities/`.
+- Referências:
+  - Contrato: [D17A — Rodada 1](https://docs.google.com/document/d/1GkdzBeQXJLqa3ETkajB8vRl08RLutuOL9dq54KVXFPA/edit).
+  - Provisionamento e dados compartilhados: `docs/schema.md` — 3.3.3 e 1.19A–1.19D.
+
+22.8.3 Cadastro e continuidade
+- Status: aguardando apply e prova de cadastro hospedada.
+- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. Pending Setup residual depende da validação da transição e do destino das contas preexistentes.
+- Preservar os leitores de contexto concluído da Base e do Header, Diálogo, Mensagens, Summary, nicho da conta ativa, LP e custos conforme os consumidores vigentes.
+
+22.8.4 Retirada condicionada
+- Status: aguardando substituição autorizada.
+- Conteúdo: E10.6/E10.7 e catálogo `plans` permanecem em uso para entrada no checkout e geração da página publicada. D17 governa a substituição das superfícies e D22, a substituição das ofertas. Entitlements e histórico financeiro preservam sua autoridade.
 
 23. E23 — Segurança e governança transversal da plataforma
 - Objetivo: segurança/governança.

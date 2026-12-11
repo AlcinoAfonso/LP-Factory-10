@@ -145,8 +145,7 @@
 - Não hardcodar lógica de planos/limites. Demais proibições: imports/SULB em 2.5 e 6.4; views em 3.1; cookie em 5.1.2.
 
 3.11 Capacidades comerciais e grants
-- `lib/commercial-entitlements/` informa plano efetivo; `lib/commercial-capabilities/` resolve capacidades repo-only por API pública fail-closed, com registry interno.
-- Medição e gate ficam no consumidor; plan_id, nome ou metadado legado isolados não liberam capacidade.
+- `lib/commercial-entitlements/` é a autoridade de elegibilidade comercial. Medição e gate ficam no consumidor. Nome ou metadado de plano legado isolado não libera capacidade.
 - get_feature, herança section → lp → account → plan → default e snapshot por conta não são contratos materializados. Grants/overrides/snapshots futuros exigem recorte aprovado e substituição explícita da fonte, sem resolver paralelo.
 
 3.12 PostgREST e Data API

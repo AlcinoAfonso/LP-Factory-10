@@ -91,38 +91,6 @@ export const mapMemberFromDB = (r: DBMemberRow): MemberInfo => ({
   permissions: r.permissions ?? undefined,
 });
 
-/**
- * E10.4.1 infra — Seta accounts.setup_completed_at quando chamado.
- * Preferência: idempotente (só seta quando NULL).
- * Não define evento de negócio; apenas fornece o método.
- */
-export async function setSetupCompletedAtIfNull(accountId: string): Promise<boolean> {
-  const supabase = createServiceClient();
-
-  let q: any = supabase
-    .from("accounts")
-    .update({ setup_completed_at: new Date().toISOString() })
-    .eq("id", accountId)
-    .is("setup_completed_at", null);
-
-  // v12-safe: só aplica no v13+
-  if (typeof q?.maxAffected === "function") q = q.maxAffected(1);
-
-  const { error } = await q;
-
-  if (error) {
-    // eslint-disable-next-line no-console
-    console.error("setSetupCompletedAtIfNull failed:", {
-      code: (error as any)?.code,
-      message: (error as any)?.message ?? String(error),
-      account_id: accountId,
-    });
-    return false;
-  }
-
-  return true;
-}
-
 /* ===========================================================
  * Leituras read-only (Adapters-only)
  * ===========================================================
@@ -225,43 +193,6 @@ export async function listUserAccounts(): Promise<UserAccountListItem[]> {
 
   const rows = (data as VUserAccountsListRow[]) ?? [];
   return rows.map(mapUserAccountListRow);
-}
-
-/** Renomeia conta e ativa (pending_setup → active) */
-export async function renameAndActivate(
-  accountId: string,
-  name: string,
-  slug: string
-): Promise<boolean> {
-  const supabase = createServiceClient(); // ✅ mutação via service_role
-
-  // Atenção: a coluna é subdomain (não "slug")
-  let q1: any = supabase
-    .from("accounts")
-    .update({
-      name: name.trim(),
-      subdomain: slug.toLowerCase().trim(),
-      status: "active",
-      // updated_at por trigger
-    })
-    .eq("id", accountId);
-
-  // v12-safe: só aplica no v13+
-  if (typeof q1?.maxAffected === "function") q1 = q1.maxAffected(1);
-
-  const { error } = await q1;
-
-  if (error) {
-    // 23505 = unique_violation (slug/subdomain duplicado)
-    // eslint-disable-next-line no-console
-    console.error("renameAndActivate failed:", {
-      code: (error as any)?.code,
-      message: (error as any)?.message ?? String(error),
-    });
-    return false;
-  }
-
-  return true;
 }
 
 /** ✅ E7.2 seguro: Renomeia conta/slug SEM alterar o status */

@@ -25,8 +25,6 @@ type AccessContextLegacy = Access.AccessContext & {
   status: Access.MemberStatus;
   is_super_admin: boolean;
   acting_as: boolean | string;
-  plan: { id: string; name: string };
-  limits: { max_lps: number; max_conversions: number; max_domains: number };
 };
 
 export async function getAccessContext(input?: Input): Promise<AccessContextLegacy | null> {
@@ -83,8 +81,6 @@ export async function getAccessContext(input?: Input): Promise<AccessContextLega
 
     is_super_admin: false,
     acting_as: false,
-    plan: { id: '', name: '' },
-    limits: { max_lps: 0, max_conversions: 0, max_domains: 1 },
   };
 
   const isBlocked = pair.allow === false;
