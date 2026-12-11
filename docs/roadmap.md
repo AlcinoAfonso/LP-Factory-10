@@ -2364,8 +2364,8 @@
   - Provisionamento e dados compartilhados: `docs/schema.md` — 3.3.3 e 1.19A–1.19D.
 
 22.8.3 Cadastro e continuidade
-- Status: provisionamento em Production. QA do cadastro real com confirmação de e-mail e acesso à contratação pendente.
-- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. Pending Setup residual depende da validação da transição e do destino das contas preexistentes.
+- Status: QA em Production confirmou cadastro por e-mail, conta e owner ativos, ausência de direito comercial automático e abertura do checkout Stripe de teste após novo login.
+- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. A retirada do Pending Setup residual depende do destino das contas preexistentes e de um caminho que preserve seu contexto e continuidade.
 - Preservar os leitores de contexto concluído da Base e do Header, Diálogo, Mensagens, Summary, nicho da conta ativa, LP e custos conforme os consumidores vigentes.
 
 22.8.4 Retirada condicionada
