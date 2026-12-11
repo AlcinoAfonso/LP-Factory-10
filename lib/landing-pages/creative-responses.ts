@@ -106,8 +106,17 @@ type CreativeCreationTools = Readonly<{
 type CreativeInputPart = { type: "input_text"; text: string } |
   { type: "input_image"; image_url: string; detail: "auto" };
 
-export function creativeCreationRequest(tools: CreativeCreationTools, content: readonly CreativeInputPart[]) {
-  return creationRequest(tools, creationPrompt, creativeCreationPromptVersion, [{ role: "user", content }], personalizedCreationSchema);
+export function creativeCreationRequest(
+  tools: CreativeCreationTools, content: readonly CreativeInputPart[],
+  visualReference?: Extract<CreativeInputPart, { type: "input_image" }>,
+) {
+  const input = visualReference ? [
+    ...content,
+    { type: "input_text" as const, text: "Utilize a imagem anexa apenas como referência de elegância, leveza e proporcionalidade tipográfica, sem reproduzir sua identidade visual ou limitar sua liberdade criativa. Não inclua a imagem na landing page." },
+    visualReference,
+  ] : content;
+  return creationRequest(tools, creationPrompt, visualReference ? "d23a-creation-v15" : creativeCreationPromptVersion,
+    [{ role: "user", content: input }], personalizedCreationSchema);
 }
 
 export function legacyCreativeCreationRequest(input: CreativeCreationTools & { niche: string }) {
