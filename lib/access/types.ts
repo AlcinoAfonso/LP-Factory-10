@@ -15,19 +15,6 @@ export type AccessErrorCode =
   | 'NO_OWNER_GUARD'
   | string;
 
-/** Info de plano/limites (mantém nomes esperados) */
-export interface PlanInfo {
-  id: string;
-  name: string;
-}
-export interface Limits {
-  max_lps: number;
-  max_conversions: number;
-  max_domains: number;
-  // Fallback para outros limites/flags vindos do backend
-  [key: string]: number | boolean;
-}
-
 /** Entidades opcionais (úteis para páginas que leem campos) */
 export interface Account {
   id: string;
@@ -42,10 +29,6 @@ export interface Member {
 
 /** Contexto de Acesso (nome esperado: AccessContext) */
 export interface AccessContext {
-  // Campos “plan/limits” são lidos por algumas telas; manter por compat.
-  plan?: PlanInfo;
-  limits?: Limits;
-
   // Para páginas que ainda usam shape antigo:
   account_id?: string;
   account_slug?: string | null;

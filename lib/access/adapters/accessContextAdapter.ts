@@ -242,7 +242,7 @@ async function ensureFirstAccountForCurrentUserRpc(
  * Usado para redirect em /a/home (C0.2).
  * Server-only. Fail-closed (erro ou sem conta → null).
  *
- * F2: se não houver vínculo (account_users), tenta auto-criar 1ª conta (pending_setup) + owner/active via RPC.
+ * F2: sem vínculo, a RPC provisiona a primeira conta e proprietário ativos após confirmar o e-mail.
  * Importante: NÃO cria conta se já existir qualquer vínculo (mesmo bloqueado/pending/inactive).
  */
 export async function getFirstAccountForCurrentUser(): Promise<string | null> {

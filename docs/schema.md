@@ -23,7 +23,7 @@
 - Status: active | inactive | suspended | pending_setup
 - Coluna status: text; CHECK accounts_status_chk; NOT NULL; DEFAULT 'pending_setup'::text
 - Coluna setup_completed_at: timestamptz; NULL (marcador técnico de setup concluído; write-once no MVP: set NULL → timestamp; sem overwrite; deprecated sem uso no gating/fluxo)
-- FK: plan_id → plans; owner_user_id → auth.users
+- FK: owner_user_id → auth.users
 
 1.1.2 Índices
 - accounts_name_gin_idx (GIN to_tsvector portuguese, name)
@@ -1265,27 +1265,8 @@
 2.2.5 Consumidores
 - API + UI
 
-2.3 v_account_effective_limits
-2.3.1 Objetivo
-- Limites efetivos por conta
-2.3.2 Colunas garantidas (principais)
-- account_id, account_name, account_status, subdomain, domain
-- plan_id, plan_name, price_monthly, plan_features
-- max_lps, max_conversions, flags _unlimited e _effective
-2.3.3 Segurança
-- security_invoker = true
-2.3.4 Consumidores
-- Dashboards/APIs de plano e limites
-
-2.4 v_account_effective_limits_secure
-2.4.1 Objetivo
-- Expor limites apenas para quem pode ver
-2.4.2 Assunções e filtros
-- is_platform_admin() OU is_member_active(account_id, auth.uid())
-2.4.3 Segurança
-- security_invoker = true
-2.4.4 Consumidores
-- APIs e dashboards com detalhes de plano
+2.3–2.4 Views de limites por plano
+- Retirada em E22.8 com a coluna `accounts.plan_id`, seu índice e FK. O catálogo `plans` continua em uso na E10.7.
 
 2.5 v_account_commercial_entitlement_effective
 2.5.1 Objetivo
@@ -1355,15 +1336,7 @@
 - Origem: migration aplicada 20261007153217_e10_12_account_context_attendance.sql. A versão v2 desses nomes não corresponde ao commit v2 revogado; o commit vigente é o v3 descrito em 3.1.3.
 
 3.2 Limites de Plano
-3.2.1 get_account_effective_limits(account_id uuid) → SETOF record
-- Segurança: invoker (TBD confirmar)
-- search_path: public (obrigatório)
-- Efeito/shape: TBD (shape)
-- Consumidores: dashboards/APIs de limites
-3.2.2 plan_limit_is_unlimited(value int) → boolean
-- TBD
-3.2.3 plan_limit_value(value int) → bigint
-- TBD
+- RPC `get_account_effective_limits(uuid)` e helpers `plan_limit_is_unlimited(integer)` e `plan_limit_value(integer)` retirados em E22.8.
 
 3.3 Auth / RLS Helpers
 3.3.1 Funções
@@ -1380,7 +1353,7 @@
 - search_path: public (obrigatório)
 3.3.3 SECURITY DEFINER allowlist
 - has_account_min_role: helper RLS somente leitura, sem writes.
-- ensure_first_account_for_current_user: cria primeira conta + owner/active idempotentemente.
+- ensure_first_account_for_current_user: preserva vínculo existente. Para usuário autenticado sem vínculo e com e-mail confirmado, cria conta ativa e vínculo owner/active atomicamente, com lock por usuário e sem conceder entitlement. As contas preexistentes preservam seu estado.
 - publish_content_artifact_draft: exige is_super_admin() OU is_platform_admin(); publicação transacional com limites em 3.3.4.
 - ensure_commercial_activation_composition: composição técnica commercial_activation de taxon ativo/elegível, limites em 3.3.5.
 - Demais RPCs SECURITY DEFINER e ACLs próprias estão nos contratos 3.1 e 1.27.5.
