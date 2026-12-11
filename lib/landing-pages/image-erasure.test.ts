@@ -40,7 +40,7 @@ function fixture() {
     source: { type: "link", url: "https://example.com/other.png" } };
   let versioning = "DISABLED";
   let failDeletion = false;
-  let onUpload: ((key: string) => void) | undefined;
+  let onUpload: ((key: string) => Promise<void>) | undefined;
   let appendCount = 0;
   let base = { version: 1, sections_json: { photos: { format: "material_items", origin: "user_confirmed",
     value: [originalMaterial, untouched] } } };
@@ -122,7 +122,7 @@ function fixture() {
           upload: async (key: string, data: Uint8Array | string, options: { contentType: string }) => {
             assert.ok(!files.has(full(key)), key);
             put(bucket, key, data, options.contentType);
-            onUpload?.(key);
+            await onUpload?.(key);
             return { error: null };
           },
           remove: async (keys: string[]) => {
@@ -137,7 +137,7 @@ function fixture() {
   return { client, files, put, records, untouched, base: () => base,
     setVersioning: (next: string) => { versioning = next; },
     setDeletionFailure: (value: boolean) => { failDeletion = value; },
-    setUploadHook: (hook: (key: string) => void) => { onUpload = hook; },
+    setUploadHook: (hook: (key: string) => Promise<void>) => { onUpload = hook; },
     appends: () => appendCount };
 }
 
@@ -177,13 +177,19 @@ test("DC-12 inventories across pages, denies recovery of erased bytes and saves 
   await assert.rejects(eraseLandingPageImage(client, { ...request, apply: true }), /image_erasure_embedded_copy/);
   assert.equal(f.files.has(storageKey(erasedDigestKey(account, digest))), false);
   f.files.delete(storageKey(embedded));
+  const encodedPhoto = Array.from(photo, byte => "%" + byte.toString(16).padStart(2, "0")).join("");
+  f.put(landingPageFilesBucket, embedded, `a{background:url(data:image/png,${encodedPhoto})}`, "text/css");
+  await assert.rejects(eraseLandingPageImage(client, { ...request, apply: true }), /image_erasure_embedded_copy/);
+  f.files.delete(storageKey(embedded));
+  const opaqueCopy = `${account}/${anotherPage}/${otherPageVersion}/assets/copy.dat`;
+  f.put(landingPageFilesBucket, opaqueCopy, photo, "application/octet-stream");
 
   f.setVersioning("SUSPENDED");
   await assert.rejects(eraseLandingPageImage(client, { ...request, apply: true, unversionedBucketsVerified: true }),
     /image_erasure_bucket_versioning_unverified/);
   f.setVersioning("DISABLED");
   assert.deepEqual(await eraseLandingPageImage(client, { ...request, apply: false }),
-    { state: "preview", baseReferences: 1, baseFiles: 1, versionFiles: 3, versioning: "disabled", previouslyMarked: false });
+    { state: "preview", baseReferences: 1, baseFiles: 1, versionFiles: 4, versioning: "disabled", previouslyMarked: false });
 
   f.setDeletionFailure(true);
   await assert.rejects(eraseLandingPageImage(client, { ...request, apply: true }), /image_erasure_delete_failed/);
@@ -202,8 +208,9 @@ test("DC-12 inventories across pages, denies recovery of erased bytes and saves 
   assert.deepEqual(f.base().sections_json.photos.value, [f.untouched]);
   f.setDeletionFailure(false);
   assert.deepEqual(await eraseLandingPageImage(client, { ...request, apply: true }),
-    { state: "verified", baseReferences: 0, baseFiles: 0, versionFiles: 3 });
+    { state: "verified", baseReferences: 0, baseFiles: 0, versionFiles: 4 });
   assert.equal(f.files.get(storageKey(manualKey)), undefined);
+  assert.equal(f.files.get(storageKey(opaqueCopy)), undefined);
   assert.equal(f.files.get(`${COMMUNICATION_MATERIAL_BUCKET}/${original}`), undefined);
   assert.ok(f.files.has(storageKey(erasedVersionImageKey(account, oldVersion, oldPath))));
   assert.ok(f.files.has(storageKey(`${anotherAccount}/${uuid(13)}/${uuid(14)}/${oldPath}`)));
@@ -218,6 +225,9 @@ test("DC-12 inventories across pages, denies recovery of erased bytes and saves 
   await assert.rejects(saveLandingPageVersion(writer, page, delivery([
     asset("index.html", Buffer.from(`<img src="data:image/png;base64,${photo.toString("base64")}">`), html),
   ])), /landing_page_image_erased/);
+  await assert.rejects(saveLandingPageVersion(writer, page, delivery([
+    originalEntry, asset("photo.dat", photo, "application/octet-stream"),
+  ])), /landing_page_image_erased/);
   assert.deepEqual(await saveLandingPageVersion(writer, page, delivery(restored!)), { id: restoredVersion, versionNumber: 3 });
   const stored = f.files.get(storageKey(`${account}/${page}/${restoredVersion}/${oldPath}`));
   assert.deepEqual(stored?.data, erasedImageBytes);
@@ -226,14 +236,17 @@ test("DC-12 inventories across pages, denies recovery of erased bytes and saves 
   const concurrentPhoto = Buffer.from("different photo that is erased while saving");
   const concurrentPath = "assets/concurrent.png";
   const concurrentId = uuid(15);
-  f.setUploadHook(key => {
+  const concurrentRequest = { ...request, digest: imageDigest(concurrentPhoto), apply: true };
+  f.setUploadHook(async key => {
     if (key.endsWith(concurrentPath)) {
-      f.put(landingPageFilesBucket, erasedDigestKey(account, imageDigest(concurrentPhoto)), "{}", "application/json");
+      await assert.rejects(eraseLandingPageImage(client, concurrentRequest), /image_erasure_busy/);
     }
   });
-  await assert.rejects(saveLandingPageVersion(writer, page, {
+  await saveLandingPageVersion(writer, page, {
     ...delivery([entry(concurrentPath), asset(concurrentPath, concurrentPhoto, png)]), versionId: concurrentId,
-  }), /landing_page_image_erased/);
+  });
+  assert.deepEqual(await eraseLandingPageImage(client, concurrentRequest),
+    { state: "verified", baseReferences: 0, baseFiles: 0, versionFiles: 1 });
   assert.equal(f.files.has(storageKey(`${account}/${page}/${concurrentId}/${concurrentPath}`)), false);
-  assert.equal(f.appends(), 1);
+  assert.equal(f.appends(), 2);
 });

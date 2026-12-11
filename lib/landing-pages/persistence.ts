@@ -11,7 +11,7 @@ import {
   erasedImageBytes, erasedImageContentType, erasedVersionImageKey,
   imageDigestsInFile, landingPageFilesBucket,
 } from "./image-erasure";
-import { exactStorageObject, isErasedImage } from "./adapters/imageErasureStorage";
+import { assertNoErasedFile, exactStorageObject, withImageWriteGate } from "./adapters/imageErasureStorage";
 import { creationBriefSchema, type LandingPageTasks } from "./task-definition";
 
 const TABLE = "account_landing_page_records";
@@ -436,32 +436,25 @@ export async function saveLandingPageVersion(
     throw new Error("landing_page_version_conflict");
   }
 
-  const storage = client.storage.from(BUCKET);
-  async function assertNoErasedImage(digests: readonly string[]) {
-    for (const digest of digests) {
-      if (await isErasedImage(client, accountId, digest)) throw new Error("landing_page_image_erased");
-    }
-  }
+  return withImageWriteGate(client, accountId, "write", async () => {
+    const digests = new Set(delivery.files.flatMap(file => imageDigestsInFile(file.data)));
+    await assertNoErasedFile(client, accountId, digests);
+    return persistLandingPageDelivery({ client, accountId, actorId }, id, versionId, delivery, paths, existing !== null);
+  });
+}
 
-  const digests = delivery.files.map(file => imageDigestsInFile(file.path, file.contentType.trim().toLowerCase(), file.data));
-  await assertNoErasedImage([...new Set(digests.flat())]);
-  for (const [index, file] of delivery.files.entries()) {
+async function persistLandingPageDelivery({ client, accountId, actorId }: LandingPageWriteAuthority, id: string,
+  versionId: string, delivery: VersionDelivery, paths: string[], exists: boolean) {
+  const storage = client.storage.from(BUCKET);
+  for (const file of delivery.files) {
     const key = versionFileKey(accountId, id, versionId, file.path);
     const expectedType = file.contentType.trim().toLowerCase();
-    if (!existing) {
+    if (!exists) {
       const { error } = await storage.upload(key, file.data, {
         contentType: expectedType,
         upsert: false,
       });
-      if (!error) {
-        try {
-          await assertNoErasedImage(digests[index]);
-        } catch (cause) {
-          await storage.remove([key]);
-          throw cause;
-        }
-        continue;
-      }
+      if (!error) continue;
     }
 
     // Use the stored MIME because the download response can add transport parameters.

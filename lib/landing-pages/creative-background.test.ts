@@ -53,6 +53,15 @@ test("retry and recovery verify the stored MIME and the bytes even if download a
         return query;
       },
       storage: { from: () => ({
+        upload: async (path: string) => {
+          assert.ok(path.startsWith(accountId + "/_image-erasure/writers/"));
+          return { error: null };
+        },
+        remove: async (paths: string[]) => {
+          assert.ok(paths.every(path => path.startsWith(accountId + "/_image-erasure/writers/")));
+          return { error: null };
+        },
+        list: async () => ({ data: [], error: null }),
         info: async (path: string) => {
           assert.equal(path, key);
           return { error: null, data: { metadata: { mimetype: storedType } } };

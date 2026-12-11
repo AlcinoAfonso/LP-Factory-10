@@ -3,9 +3,9 @@ import { COMMUNICATION_MATERIAL_BUCKET, ownsMaterialPath, parseCommunicationMate
 import type { createServiceClient } from "../../supabase/service";
 import {
   approvedImageDigest, erasedDigestKey, erasedVersionImageKey,
-  imageDigest, imageDigestsInFile, imageErasureAccount, landingPageFilesBucket, storedImageExtension, storedTextExtension,
+  imageDigestsInFile, imageErasureAccount, landingPageFilesBucket,
 } from "../image-erasure";
-import { exactStorageObject } from "./imageErasureStorage";
+import { exactStorageObject, withImageWriteGate } from "./imageErasureStorage";
 
 type Client = Pick<ReturnType<typeof createServiceClient>, "from" | "storage">;
 type Bucket = ReturnType<Client["storage"]["from"]>;
@@ -27,8 +27,7 @@ async function* imageObjects(bucket: Bucket, prefix: string, lowerDirsAreVersion
         if (!lowerDirsAreVersions || imageErasureAccount.test(object.name)) {
           yield* imageObjects(bucket, key, lowerDirsAreVersions && prefix.split("/").length < 2);
         }
-      } else if (String(object.metadata?.mimetype ?? "").startsWith("image/") || storedImageExtension.test(object.name) ||
-          (storedTextExtension.test(object.name) && prefix.split("/").length >= 3)) {
+      } else {
         yield key;
       }
     }
@@ -41,9 +40,9 @@ async function matchingObjects(bucket: Bucket, request: ImageRequest, versions: 
   for await (const key of imageObjects(bucket, request.accountId, versions)) {
     const { data, error } = await bucket.download(key);
     if (error || !data) throw new Error("image_erasure_inventory_failed");
-    const bytes = new Uint8Array(await data.arrayBuffer());
-    if (imageDigest(bytes) !== request.digest) {
-      if (versions && imageDigestsInFile(key, data.type, bytes).includes(request.digest)) {
+    const [fileDigest, ...embeddedDigests] = imageDigestsInFile(new Uint8Array(await data.arrayBuffer()));
+    if (fileDigest !== request.digest) {
+      if (versions && embeddedDigests.includes(request.digest)) {
         throw new Error("image_erasure_embedded_copy");
       }
       continue;
@@ -141,6 +140,21 @@ export async function eraseLandingPageImage(client: Client, request: ImageReques
   if (apply && (versioning === "versioned" || (versioning === "unconfirmed" && !request.unversionedBucketsVerified))) {
     throw new Error("image_erasure_bucket_versioning_unverified");
   }
+  if (!apply) {
+    const [originals, copies] = await Promise.all([
+      matchingObjects(client.storage.from(COMMUNICATION_MATERIAL_BUCKET), request, false),
+      matchingObjects(client.storage.from(landingPageFilesBucket), request, true),
+    ]);
+    const base = await readBase(client, accountId);
+    return { state: "preview", baseReferences: removeBaseReferences(base, accountId, originals).count,
+      baseFiles: originals.length, versionFiles: copies.length, versioning,
+      previouslyMarked: await exactStorageObject(client.storage.from(landingPageFilesBucket), erasedDigestKey(accountId, digest)) } as const;
+  }
+  return withImageWriteGate(client, accountId, "erase", () => eraseInventory(client, request));
+}
+
+async function eraseInventory(client: Client, request: ImageRequest) {
+  const { accountId, digest, caseId } = request;
   const baseBucket = client.storage.from(COMMUNICATION_MATERIAL_BUCKET);
   const pageBucket = client.storage.from(landingPageFilesBucket);
   const digestKey = erasedDigestKey(accountId, digest);
@@ -151,12 +165,6 @@ export async function eraseLandingPageImage(client: Client, request: ImageReques
     const [originals, copies] = await Promise.all([
       matchingObjects(baseBucket, request, false), matchingObjects(pageBucket, request, true),
     ]);
-    if (!apply) {
-      const base = await readBase(client, accountId);
-      return { state: "preview", baseReferences: removeBaseReferences(base, accountId, originals).count,
-        baseFiles: originals.length, versionFiles: copies.length, versioning,
-        previouslyMarked: await exactStorageObject(pageBucket, digestKey) } as const;
-    }
     if (!originals.length && !copies.length) {
       if (!await exactStorageObject(pageBucket, digestKey)) throw new Error("image_erasure_no_matching_file");
       return { state: "verified", baseReferences, baseFiles, versionFiles } as const;

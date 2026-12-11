@@ -33,6 +33,7 @@ export async function runImageErasure(accountId: string, accountSubdomain: strin
     if (code === "image_erasure_embedded_copy") {
       return { state: "error", message: "Uma versão tem a foto incorporada ao código da página. Trate essa cópia antes de concluir ou repetir a exclusão." };
     }
+    if (code === "image_erasure_busy") return { state: "error", message: "Há uma gravação de mídia em andamento na conta. Aguarde e confira novamente." };
     console.warn(JSON.stringify({ scope: "image_erasure", event: apply ? "apply_incomplete" : "inventory_unavailable" }));
     return { state: "error", message: apply
       ? "A exclusão pode estar parcial. Faça uma nova conferência antes de repetir ou encerrar o pedido."
