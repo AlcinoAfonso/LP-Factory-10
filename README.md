@@ -1,8 +1,8 @@
 0. Introdução
 0.1. Cabeçalho
 • Documento: README — LP Factory 10 (MVP)
-• Versão: 13 — 26/11/2026
-• Data: 26/11/2026
+• Versão: 14 — 11/12/2026
+• Data: 11/12/2026
 • Escopo: visão geral do produto + documentos de referência + pendências estratégicas
 
 1. Visão geral do produto
@@ -51,8 +51,8 @@
 
 1.5. Modelo de oferta e cobrança
 • A LP Factory vende serviços de comunicação comercial; agentes e software são meios de produção, não o produto principal.
-• O MVP cobra uma mensalidade recorrente por conta com saldo comum de créditos para os serviços e ações de valor disponibilizados, sem divisão por Starter, Lite, Pro ou Ultra.
-• Créditos representam ações de valor, não tokens, chamadas, retries, workloads ou custo do provedor; sua calibração considera valor, custo total da entrega, frequência e evidência real.
+• O modelo comercial do MVP utiliza saldo comum de créditos por conta: assinatura mensal com créditos não acumuláveis entre ciclos; pacotes avulsos sem exigência de assinatura e sem vencimento, com possibilidade de redução do preço unitário por volume; e bonificação seletiva autorizada, sem freemium aberto ou concessão automática pelo cadastro.
+• Créditos representam ações de valor, não tokens, chamadas, retries, workloads ou custo do provedor; sua calibração considera valor, complexidade, custo total da entrega, frequência e evidência real. Créditos pagos e bonificados seguem o mesmo fluxo de consumo; saldo esgotado impede novas ações que exijam créditos, sem apagar trabalhos realizados ou histórico.
 • Cada serviço mantém escopo, entrega e limites claros; o saldo transversal evita planos ou regras próprias por serviço sem necessidade comprovada.
 • Starter, Lite, Pro e Ultra tornam-se modelo comercial legado. Sua retirada exige recorte próprio e preservação ou substituição comprovada das capacidades necessárias de contratação, autorização, acesso e histórico.
 • Outcome-as-a-Service permanece evolução possível somente com resultado mensurável e atribuição confiável.
