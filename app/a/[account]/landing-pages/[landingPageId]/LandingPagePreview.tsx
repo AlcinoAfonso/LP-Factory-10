@@ -89,7 +89,9 @@ export function LandingPagePreview({ src, title, editableVersion }: { src: strin
   );
 }
 
-function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string; mode: LandingPageViewport | "full" | null }) {
+export function PrivatePreviewFrame({ src, title, mode, comparison = false }: {
+  src: string; title: string; mode: LandingPageViewport | "full" | null; comparison?: boolean;
+}) {
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -114,7 +116,9 @@ function PrivatePreviewFrame({ src, title, mode }: { src: string; title: string;
         tabIndex={0}
         className={full
           ? "min-h-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          : "-mx-3 h-[min(72vh,48rem)] min-h-[26rem] overflow-x-auto border-y border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-mx-4 md:mx-0 md:rounded-md md:border"}
+          : comparison
+            ? "h-[min(72dvh,48rem)] overflow-x-auto rounded-md border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            : "-mx-3 h-[min(72vh,48rem)] min-h-[26rem] overflow-x-auto border-y border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-mx-4 md:mx-0 md:rounded-md md:border"}
       >
         {mode && (
           <iframe

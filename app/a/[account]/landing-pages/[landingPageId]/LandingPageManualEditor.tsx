@@ -176,6 +176,10 @@ export function LandingPageManualEditor({ src, version, mode }: { src: string; v
         saveFailed("Não foi possível acessar esta versão para salvar. O rascunho foi mantido.");
         return;
       }
+      if (response.status === 409) {
+        saveFailed("Esta Landing Page foi arquivada. O rascunho foi mantido.");
+        return;
+      }
       if (!response.ok) throw new Error("save_unconfirmed");
       const confirmed = manualEditSaveResult.parse(await response.json());
       const href = `${window.location.pathname}?versao=${confirmed.id}#landing-page-preview`;

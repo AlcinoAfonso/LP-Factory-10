@@ -1233,6 +1233,12 @@
 - `create_account_landing_page_brief_v1` grava nome, briefing e autoria em conjunto, com reenvio idêntico pelo mesmo UUID. `rename_account_landing_page_v1` altera o nome na identidade e registra autoria e data em `audit_logs` no evento `landing_page_renamed`. As duas RPCs seguem os controles de 1.40.2. A renomeação preserva o briefing, as versões e os arquivos.
 - Migration `supabase/migrations/20261201184647_d23_landing_page_task_definition.sql`. As mutações de criação e renomeação dependem da aplicação oficial. A gestão preserva a leitura das LPs anteriores enquanto a migration está pendente.
 
+1.40.5 Histórico e gerenciamento
+- A identidade admite `draft` e `archived`. A transição é auditada como `landing_page_archived` ou `landing_page_unarchived`. O estado arquivado mantém as leituras privadas e bloqueia renomeação, novos turnos ou gerações e gravação de novas versões.
+- O arquivamento bloqueia a identidade e verifica pendências do diálogo criativo e as reservas ativas em `manual_save_leases`. Edição manual e recuperação reservam a operação durante as gravações externas e liberam a reserva ao fim. Uma reserva interrompida expira depois do limite de execução da rota.
+- A recuperação grava arquivos próprios no bucket privado, reutiliza o append e guarda `recovered_from_version_id`, restrito à mesma conta e LP. A nova versão herda tarefas, nicho e contexto integralmente. O evento `landing_page_version_saved` registra a origem `recovery`, a autoria e a ausência de execução por IA.
+- Migration `supabase/migrations/20261211185258_d23_landing_page_history.sql`. As RPCs de transição, reserva e recuperação seguem os controles de 1.40.2 e ficam disponíveis após a aplicação oficial.
+
 2. Views
 
 2.1 v_access_context_v2

@@ -46,8 +46,8 @@ export default async function LandingPagesPage({ params, searchParams }: {
     readLandingPageManagementList(account), readLandingPageCreationEntry(account),
   ]));
   const href = "/a/" + encodeURIComponent(account) + "/landing-pages";
-  const states = [...new Set(entries.map((entry) => entry.status))];
-  const status = states.find((value) => value === query.estado) ?? "";
+  const states = ["draft", "archived"] as const;
+  const status = query.estado === "todos" ? "todos" : states.find((value) => value === query.estado) ?? "";
   const name = textFilter(query.nome);
   const withoutVersion = query["sem-versao"] === "1";
   const niche = withoutVersion ? "" : textFilter(query.nicho);
@@ -66,7 +66,8 @@ export default async function LandingPagesPage({ params, searchParams }: {
   const nicheTerm = normalizedText(niche);
   const rows = entries
     .filter((entry) => {
-      if (status && entry.status !== status) return false;
+      if (status === "" && entry.status === "archived") return false;
+      if (status && status !== "todos" && entry.status !== status) return false;
       if (nameTerm && !normalizedText(displayedName(entry.name)).includes(nameTerm)) return false;
       if (withoutVersion && entry.niche !== null) return false;
       if (nicheTerm && (!entry.niche || !normalizedText(entry.niche).includes(nicheTerm))) return false;
@@ -110,7 +111,7 @@ export default async function LandingPagesPage({ params, searchParams }: {
     }));
   }
   const nicheValue = withoutVersion ? noVersionLabel : niche;
-  const statusValue = status ? statusLabel[status] : "";
+  const statusValue = status === "todos" ? "Todos os estados" : status ? statusLabel[status] : "";
   const dateValue = from && to ? formattedDay(from) + " a " + formattedDay(to)
     : from ? "Desde " + formattedDay(from) : to ? "Até " + formattedDay(to) : "";
   const criteria: ListCriterion[] = [
@@ -169,8 +170,9 @@ export default async function LandingPagesPage({ params, searchParams }: {
                   </th>
                   <th scope="col" className="w-[31%] px-2 font-medium sm:w-[18%] sm:px-3">
                     <LandingPageColumnControl column="estado" label="Estado" activeValue={statusValue} action={href} preserved={{}}
-                      filter={{ kind: "choices", message: states.length === 1 ? "Único estado disponível: " + statusLabel[states[0]] + "." : undefined, choices: [
-                        { label: "Todos os estados", href: listHref({ estado: "" }), active: !status },
+                      filter={{ kind: "choices", choices: [
+                        { label: "Em operação", href: listHref({ estado: "" }), active: !status },
+                        { label: "Todos os estados", href: listHref({ estado: "todos" }), active: status === "todos" },
                         ...states.map((value) => ({ label: statusLabel[value], href: listHref({ estado: value }), active: status === value })),
                       ] }} />
                   </th>
@@ -200,7 +202,12 @@ export default async function LandingPagesPage({ params, searchParams }: {
               </tbody>
             </table>
           </div>
-          {rows.length === 0 && <EmptyState title="Nenhuma Landing Page encontrada" />}
+          {rows.length === 0 && <EmptyState title="Nenhuma Landing Page encontrada"
+            action={!status && entries.some((entry) => entry.status === "archived") && (
+              <Link className={linkClass} href={listHref({ estado: "archived", nome: "", nicho: "", "sem-versao": "", de: "", ate: "" })}>
+                Ver arquivadas
+              </Link>
+            )} />}
         </>
       )}
     </ManagementSection>

@@ -9,7 +9,10 @@ import { creativeRecoveryAt, creativeRequestsEnabled } from "../../../../../lib/
 import { audiences, funnelStages, landingPageTasksSchema, promotions, trafficSources, visitorActions, type LandingPageTasks } from "../../../../../lib/landing-pages/task-definition";
 import { resolveOpenAiWorkloadEnvironment } from "../../../../../lib/openai-workloads";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
+import { changeLandingPageArchiveAction, recoverLandingPageVersionAction } from "../_components/management-actions";
 import { CreativeConversation } from "./CreativeConversation";
+import { LandingPageComparison } from "./LandingPageComparison";
+import { LandingPageHistoryAction } from "./LandingPageHistoryAction";
 import { LandingPageName } from "./LandingPageName";
 import { LandingPagePreview } from "./LandingPagePreview";
 
@@ -65,18 +68,26 @@ export default async function LandingPageDetail({ params, searchParams }: {
   const result = await readAuthorized(readLandingPageManagementDetail(account, landingPageId, query.versao));
   if (!result) notFound();
 
-  const { identity, version, versions, creationBrief, canEditVersion, canRename, canStartBrief } = result;
+  const { identity, version, versions, creationBrief, canEditVersion, canRename, canStartBrief, canManageHistory } = result;
   const conversation = await readAuthorized(readCreativeDialogue(account, identity.id));
+  const archived = identity.status === "archived";
+  const archiveBlocked = Boolean(identity.manualSavePending || conversation?.pending ||
+    (conversation?.generation && !conversation.generation.occurrenceClosed));
   const environment = resolveOpenAiWorkloadEnvironment();
   const listHref = `/a/${encodeURIComponent(account)}/landing-pages`;
+  const detailHref = `${listHref}/${identity.id}`;
+  const previewBase = `${detailHref}/visualizacao`;
+  const displayName = identity.name ?? "LP sem nome";
+  const recoveredFrom = versions.find((item) => item.id === version?.recovered_from_version_id);
+  const canRecover = canManageHistory && !archived && version && version.id !== identity.latestVersion?.id;
   const notes = version && typeof version.context_snapshot.notes === "string" ? version.context_snapshot.notes : null;
   const canStartPersonalized = Boolean(creationBrief && canStartBrief && creativeRequestsEnabled()
     && environment !== "unknown");
   const conversationProps = conversation && {
     account, landingPageId: identity.id,
     brief: Boolean(creationBrief),
-    canEdit: conversation.canEdit && (!conversation.environment || conversation.environment === environment),
-    canSend: creationBrief ? canStartPersonalized : conversation.canEdit && creativeRequestsEnabled() &&
+    canEdit: !archived && conversation.canEdit && (!conversation.environment || conversation.environment === environment),
+    canSend: creationBrief ? canStartPersonalized : !archived && conversation.canEdit && creativeRequestsEnabled() &&
       environment !== "unknown" && (!conversation.environment || conversation.environment === environment),
     conversation: {
       niche: conversation.niche, messages: conversation.messages, approval: conversation.approval,
@@ -99,32 +110,45 @@ export default async function LandingPageDetail({ params, searchParams }: {
   return (
     <ManagementSection>
       {/* Load the protected list with a fresh request after the detail flow. */}
-      <a href={listHref} className={`${linkClass} -ml-2 text-sm`}>Voltar para Landing Pages</a>
-      <div className="space-y-1">
-        <LandingPageName account={account} landingPageId={identity.id} name={identity.name}
-          fallback={conversation ? "Nova Landing Page" : "LP sem nome"} canRename={canRename} />
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <LandingPageStatus status={identity.status} />
-          {version ? <span>Versão {version.version_number}{conversation ? " salva" : ""}</span> : <span>Criada em <LandingPageDate timestamp={identity.created_at} /></span>}
+      <a href={archived ? `${listHref}?estado=archived` : listHref} className={`${linkClass} -ml-2 text-sm`}>Voltar para Landing Pages</a>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
+          <LandingPageName account={account} landingPageId={identity.id} name={identity.name}
+            fallback={conversation ? "Nova Landing Page" : "LP sem nome"} canRename={canRename} />
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <LandingPageStatus status={identity.status} />
+            {version ? <span>Versão {version.version_number}{conversation ? " salva" : ""}</span> : <span>Criada em <LandingPageDate timestamp={identity.created_at} /></span>}
+          </div>
+          {recoveredFrom && <p className="text-sm text-muted-foreground">Versão {version?.version_number} criada a partir da versão {recoveredFrom.version_number}.</p>}
         </div>
+        {canManageHistory && <div className="space-y-1">
+          <LandingPageHistoryAction key={identity.status} operation={archived ? "unarchive" : "archive"} disabled={!archived && archiveBlocked}
+            action={changeLandingPageArchiveAction.bind(null, account, identity.id, !archived, version?.id)} />
+          {!archived && archiveBlocked && <p className="text-sm text-muted-foreground">Aguarde a conclusão da criação ou do salvamento para arquivar.</p>}
+        </div>}
       </div>
 
       {version ? (
         <>
           {versions.length > 1 && (
-            <form method="get" action={`${listHref}/${identity.id}`} className="flex max-w-sm items-end gap-2">
-              <label className="flex-1 space-y-1 text-sm font-medium">
-                <span>Versão</span>
-                <Select key={version.id} name="versao" defaultValue={version.id} className="min-h-11">
-                  {versions.map((item) => <option key={item.id} value={item.id}>Versão {item.version_number}</option>)}
-                </Select>
-              </label>
-              <Button variant="secondary" type="submit" className="min-h-11 border border-border">Ver versão</Button>
-            </form>
+            <div className="flex flex-wrap items-end gap-2">
+              <form method="get" action={detailHref} className="flex w-full max-w-sm items-end gap-2 sm:w-auto sm:flex-1">
+                <label className="flex-1 space-y-1 text-sm font-medium">
+                  <span>Versão</span>
+                  <Select key={version.id} name="versao" defaultValue={version.id} className="min-h-11">
+                    {versions.map((item) => <option key={item.id} value={item.id}>Versão {item.version_number}</option>)}
+                  </Select>
+                </label>
+                <Button variant="secondary" type="submit" className="min-h-11 border border-border">Ver versão</Button>
+              </form>
+              <LandingPageComparison versions={versions} selected={version} previewBase={previewBase} pageName={displayName} />
+              {canRecover && <LandingPageHistoryAction key={version.id} operation="recover" number={version.version_number}
+                action={recoverLandingPageVersionAction.bind(null, account, identity.id, version.id)} />}
+            </div>
           )}
           <LandingPagePreview
-            src={`${listHref}/${identity.id}/visualizacao/${version.id}`}
-            title={`Visualização de ${identity.name ?? "LP sem nome"}, versão ${version.version_number}`}
+            src={`${previewBase}/${version.id}`}
+            title={`Visualização de ${displayName}, versão ${version.version_number}`}
             editableVersion={canEditVersion && manualLandingPageEditEnabled() ? version.version_number : undefined}
           />
           <details className="rounded-md border border-border">
