@@ -2356,7 +2356,7 @@
     - `accounts.plan_id`, `idx_accounts_plan_id`, `accounts_plan_id_fkey`, `v_account_effective_limits`, `v_account_effective_limits_secure`, `get_account_effective_limits(uuid)`, `plan_limit_is_unlimited(integer)` e `plan_limit_value(integer)`.
     - `append_account_pending_setup_turn_v1`, `claim_account_pending_setup_openai_call_v1`, `claim_account_pending_setup_turn_v1`, `commit_account_pending_setup_turn_v2`, `complete_account_pending_setup_attendance_v1`, `discard_account_pending_setup_proposal_v2` e `set_account_pending_setup_preferred_name_v1`.
 - Repositório:
-  - Criados: `supabase/migrations/20261211150122_d17a_activate_confirmed_accounts.sql`, `supabase/migrations/20261211150213_d17a_retire_unused_legacy_plan_limits.sql`, `supabase/migrations/20261211152353_d17a_retire_unused_pending_setup_rpcs.sql`, `supabase/tests/d17a_activate_confirmed_accounts.test.sql` e `supabase/tests/d17a_retire_unused_pending_setup_rpcs.test.sql`.
+  - Criados: `supabase/migrations/20261211150122_d17a_activate_confirmed_accounts.sql`, `supabase/migrations/20261211150213_d17a_retire_unused_legacy_plan_limits.sql`, `supabase/migrations/20261211152353_d17a_retire_unused_pending_setup_rpcs.sql`, `supabase/migrations/20261211173208_d17a_retire_disposable_pending_account.sql`, `supabase/tests/d17a_activate_confirmed_accounts.test.sql` e `supabase/tests/d17a_retire_unused_pending_setup_rpcs.test.sql`.
   - Ajustados: `lib/access/adapters/accountAdapter.ts`, `lib/access/getAccessContext.ts`, `lib/access/types.ts` e `package.json`.
   - Excluídos: `lib/access/plan.ts` e `lib/commercial-capabilities/`.
 - Referências:
@@ -2365,7 +2365,8 @@
 
 22.8.3 Cadastro e continuidade
 - Status: QA em Production confirmou cadastro por e-mail, conta e owner ativos, ausência de direito comercial automático e abertura do checkout Stripe de teste após novo login.
-- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. A retirada do Pending Setup residual depende do destino das contas preexistentes e de um caminho que preserve seu contexto e continuidade.
+- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. O Pending Setup residual atende 11 contas com vínculo obrigatório a 68 execuções de custo (Schema 3.11). A retirada da rota depende do destino operacional dessas contas, com contexto e histórico preservados.
+- Exclusão em Production de uma conta pendente comprovadamente descartável e seu vínculo, com auditoria preservada e as proteções de owner confirmadas. [PR #1291](https://github.com/AlcinoAfonso/LP-Factory-10/pull/1291) · [Apply seletivo](https://github.com/AlcinoAfonso/LP-Factory-10/actions/runs/48841156148).
 - Preservar os leitores de contexto concluído da Base e do Header, Diálogo, Mensagens, Summary, nicho da conta ativa, LP e custos conforme os consumidores vigentes.
 
 22.8.4 Retirada condicionada
