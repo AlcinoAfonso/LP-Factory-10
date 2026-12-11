@@ -1,50 +1,40 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Select } from "@/components/ui/select";
 import { readLandingPageCreationEntry, readLandingPageManagementList } from "../../../../lib/landing-pages/persistence";
 import { CreateLandingPage } from "./_components/CreateLandingPage";
-import { LandingPageNameCriterion, LandingPageNameFilter, LandingPageOrder } from "./_components/LandingPageOrder";
+import { LandingPageColumnControl, LandingPageCriteria, type ListCriterion } from "./_components/LandingPageListControls";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized, statusLabel } from "./_components/presentation";
 
 export const maxDuration = 300;
 
-type Query = { estado?: string | string[]; ordem?: string | string[]; nome?: string | string[] };
-type ListOrder = "asc" | "desc" | "nome-asc" | "nome-desc";
+type Query = Record<string, string | string[] | undefined>;
+type ListOrder = "asc" | "desc" | "nome-asc" | "nome-desc" | "nicho-asc" | "nicho-desc";
 
-const nameSearchLimit = 160;
 const names = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+const localDay = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "America/Sao_Paulo" });
+const noVersionLabel = "Ainda sem versão";
 
 function displayedName(name: string | null) {
   return name ?? "LP sem nome";
 }
 
-function searchableName(name: string) {
-  return name.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+function normalizedText(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 }
 
-function StatusFilter({ href, current, order, states, name }: {
-  href: string;
-  current: string;
-  order: string;
-  states: (keyof typeof statusLabel)[];
-  name: string;
-}) {
-  return (
-    <form action={href} method="get" className="flex items-center gap-1">
-      <input name="ordem" type="hidden" value={order} />
-      {name && <input name="nome" type="hidden" value={name} />}
-      <label className="min-w-0 flex-1">
-        <span className="sr-only">Filtrar por estado</span>
-        <Select name="estado" defaultValue={current} className="min-h-11">
-          <option value="">Todos</option>
-          {states.map((status) => <option key={status} value={status}>{statusLabel[status]}</option>)}
-        </Select>
-      </label>
-      <Button type="submit" variant="secondary" className="min-h-11 px-2 font-normal">Filtrar</Button>
-    </form>
-  );
+function textFilter(value: Query[string]) {
+  return typeof value === "string" ? value.slice(0, 160).trim() : "";
+}
+
+function dateFilter(value: Query[string]) {
+  if (typeof value !== "string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return "";
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
+}
+
+function formattedDay(day: string) {
+  return day.split("-").reverse().join("/");
 }
 
 export default async function LandingPagesPage({ params, searchParams }: {
@@ -55,69 +45,139 @@ export default async function LandingPagesPage({ params, searchParams }: {
   const [entries, creationEntry] = await readAuthorized(Promise.all([
     readLandingPageManagementList(account), readLandingPageCreationEntry(account),
   ]));
-  const href = `/a/${encodeURIComponent(account)}/landing-pages`;
+  const href = "/a/" + encodeURIComponent(account) + "/landing-pages";
   const states = [...new Set(entries.map((entry) => entry.status))];
   const status = states.find((value) => value === query.estado) ?? "";
-  const name = typeof query.nome === "string" ? query.nome.trim().slice(0, nameSearchLimit) : "";
-  const term = searchableName(name);
-  const order: ListOrder = query.ordem === "asc" || query.ordem === "nome-asc" || query.ordem === "nome-desc" ? query.ordem : "desc";
+  const name = textFilter(query.nome);
+  const withoutVersion = query["sem-versao"] === "1";
+  const niche = withoutVersion ? "" : textFilter(query.nicho);
+  let from = dateFilter(query.de);
+  let to = dateFilter(query.ate);
+  if (from && to && from > to) [from, to] = [to, from];
+
+  const order: ListOrder = query.ordem === "asc" || query.ordem === "nome-asc" || query.ordem === "nome-desc" ||
+    query.ordem === "nicho-asc" || query.ordem === "nicho-desc" ? query.ordem : "desc";
   const nameOrder = order === "nome-asc" ? "asc" : order === "nome-desc" ? "desc" : undefined;
+  const nicheOrder = order === "nicho-asc" ? "asc" : order === "nicho-desc" ? "desc" : undefined;
   const dateOrder = order === "asc" || order === "desc" ? order : undefined;
-  const sortDirection = order === "asc" || order === "nome-asc" ? "ascending" : "descending";
+  const ascending = order.endsWith("asc");
+  const sortDirection = ascending ? "ascending" : "descending";
+  const nameTerm = normalizedText(name);
+  const nicheTerm = normalizedText(niche);
   const rows = entries
-    .filter((entry) => (!status || entry.status === status) && (!term || searchableName(displayedName(entry.name)).includes(term)))
+    .filter((entry) => {
+      if (status && entry.status !== status) return false;
+      if (nameTerm && !normalizedText(displayedName(entry.name)).includes(nameTerm)) return false;
+      if (withoutVersion && entry.niche !== null) return false;
+      if (nicheTerm && (!entry.niche || !normalizedText(entry.niche).includes(nicheTerm))) return false;
+      if (!from && !to) return true;
+      const day = localDay.format(new Date(entry.updatedAt));
+      return (!from || day >= from) && (!to || day <= to);
+    })
     .sort((a, b) => {
-      const comparison = nameOrder
-        ? names.compare(displayedName(a.name), displayedName(b.name))
-        : Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
-      return (sortDirection === "ascending" ? comparison : -comparison) || a.id.localeCompare(b.id);
+      let comparison: number;
+      if (nameOrder) {
+        comparison = names.compare(displayedName(a.name), displayedName(b.name));
+      } else if (nicheOrder) {
+        if (a.niche === null && b.niche !== null) return 1;
+        if (b.niche === null && a.niche !== null) return -1;
+        comparison = names.compare(a.niche ?? "", b.niche ?? "");
+      } else {
+        comparison = Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+      }
+      return (ascending ? comparison : -comparison) || a.id.localeCompare(b.id);
     });
 
-  function listHref(nextOrder: ListOrder, nextName = name) {
-    const filters = new URLSearchParams();
-    if (status) filters.set("estado", status);
-    if (nextOrder !== "desc") filters.set("ordem", nextOrder);
-    if (nextName) filters.set("nome", nextName);
-    return filters.size ? `${href}?${filters}` : href;
+  const activeQuery = {
+    ordem: order === "desc" ? "" : order,
+    nome: name,
+    nicho: niche,
+    "sem-versao": withoutVersion ? "1" : "",
+    estado: status,
+    de: from,
+    ate: to,
+  };
+  function listHref(change: Partial<typeof activeQuery>) {
+    const filters = new URLSearchParams(Object.entries({ ...activeQuery, ...change }).filter(([, value]) => value));
+    return filters.size ? href + "?" + filters : href;
   }
-  const dateHrefs = { desc: listHref("desc"), asc: listHref("asc") };
-  const nameHrefs = { desc: listHref("nome-desc"), asc: listHref("nome-asc") };
+  function preserved(...excluded: (keyof typeof activeQuery)[]) {
+    return Object.fromEntries(Object.entries(activeQuery).filter(([key, value]) => value && !excluded.some((excludedKey) => excludedKey === key)));
+  }
+  function orderOptions(options: [ListOrder, string][]) {
+    return options.map(([value, label]) => ({
+      label, href: listHref({ ordem: value === "desc" ? "" : value }), active: order === value,
+    }));
+  }
+  const nicheValue = withoutVersion ? noVersionLabel : niche;
+  const statusValue = status ? statusLabel[status] : "";
+  const dateValue = from && to ? formattedDay(from) + " a " + formattedDay(to)
+    : from ? "Desde " + formattedDay(from) : to ? "Até " + formattedDay(to) : "";
+  const criteria: ListCriterion[] = [
+    { column: "nome", label: "Nome", value: name, href: listHref({ nome: "" }) },
+    { column: "nicho", label: "Nicho histórico", value: nicheValue, href: listHref({ nicho: "", "sem-versao": "" }) },
+    { column: "estado", label: "Estado", value: statusValue, href: listHref({ estado: "" }) },
+    { column: "data", label: "Última atualização", value: dateValue, href: listHref({ de: "", ate: "" }) },
+  ];
+  const nicheControl = {
+    column: "nicho",
+    label: "Nicho histórico",
+    activeValue: nicheValue,
+    action: href,
+    preserved: preserved("nicho", "sem-versao"),
+    filter: {
+      kind: "text",
+      name: "nicho",
+      label: "Buscar pelo nicho",
+      value: niche,
+      extra: entries.some((entry) => entry.niche === null) ? {
+        label: noVersionLabel,
+        href: listHref({ nicho: "", "sem-versao": withoutVersion ? "" : "1" }),
+        active: withoutVersion,
+      } : undefined,
+    },
+    direction: nicheOrder,
+    orders: orderOptions([["nicho-asc", "A–Z"], ["nicho-desc", "Z–A"]]),
+  } as const;
 
   return (
     <ManagementSection>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold text-foreground">Landing Pages</h1>
-        <CreateLandingPage account={account} landingPageId={randomUUID()} entry={creationEntry} />
+        <h1 id="landing-pages-heading" tabIndex={-1} className="text-xl font-semibold text-foreground sm:text-2xl">Landing Pages</h1>
+        <div className="flex items-center gap-1">
+          {entries.length > 0 && <div className="sm:hidden"><LandingPageColumnControl {...nicheControl} isMobileColumns /></div>}
+          <CreateLandingPage account={account} landingPageId={randomUUID()} entry={creationEntry} />
+        </div>
       </div>
 
-      <LandingPageNameCriterion value={name} resultCount={rows.length} clearHref={listHref(order, "")} />
+      <LandingPageCriteria items={criteria.filter((criterion) => criterion.value)} resultCount={rows.length} clearHref={listHref({ nome: "", nicho: "", "sem-versao": "", estado: "", de: "", ate: "" })} />
 
       {entries.length === 0 ? <EmptyState title="Nenhuma Landing Page ainda" /> : (
         <>
-          {states.length > 1 && (
-            <div className="sm:hidden"><StatusFilter href={href} current={status} order={order} states={states} name={name} /></div>
-          )}
           <div className="rounded-md border border-border">
             <table className="w-full table-fixed border-collapse text-left text-[13px] leading-[1.125rem] sm:text-sm sm:leading-5">
               <caption className="sr-only">Landing Pages da conta</caption>
               <thead className="bg-muted text-foreground">
                 <tr>
-                  <th scope="col" aria-sort={nameOrder ? sortDirection : undefined} className="px-2 font-medium sm:w-1/4 sm:px-3">
-                    <LandingPageNameFilter value={name} order={nameOrder} action={href} status={status} listOrder={order === "desc" ? "" : order} hrefs={nameHrefs} maxLength={nameSearchLimit} />
+                  <th scope="col" aria-sort={nameOrder ? sortDirection : undefined} className="w-[40%] px-2 font-medium sm:w-1/4 sm:px-3">
+                    <LandingPageColumnControl column="nome" label="Nome" activeValue={name} action={href} preserved={preserved("nome")}
+                      filter={{ kind: "text", name: "nome", label: "Buscar pelo nome", value: name }}
+                      direction={nameOrder} orders={orderOptions([["nome-asc", "A–Z"], ["nome-desc", "Z–A"]])} />
                   </th>
-                  <th scope="col" className="hidden w-[27%] px-3 py-2 font-medium sm:table-cell">Nicho histórico</th>
-                  <th scope="col" aria-sort={dateOrder ? sortDirection : undefined} className="w-[49%] px-2 font-medium sm:hidden">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>Estado</span>
-                      <LandingPageOrder order={dateOrder} hrefs={dateHrefs} />
-                    </div>
+                  <th scope="col" aria-sort={nicheOrder ? sortDirection : undefined} className="hidden w-[27%] px-3 font-medium sm:table-cell">
+                    <LandingPageColumnControl {...nicheControl} />
                   </th>
-                  <th scope="col" className="hidden px-3 py-2 font-medium sm:table-cell sm:w-[18%]">
-                    Estado
-                    {states.length > 1 && <StatusFilter href={href} current={status} order={order} states={states} name={name} />}
+                  <th scope="col" className="w-[31%] px-2 font-medium sm:w-[18%] sm:px-3">
+                    <LandingPageColumnControl column="estado" label="Estado" activeValue={statusValue} action={href} preserved={{}}
+                      filter={{ kind: "choices", message: states.length === 1 ? "Único estado disponível: " + statusLabel[states[0]] + "." : undefined, choices: [
+                        { label: "Todos os estados", href: listHref({ estado: "" }), active: !status },
+                        ...states.map((value) => ({ label: statusLabel[value], href: listHref({ estado: value }), active: status === value })),
+                      ] }} />
                   </th>
-                  <th scope="col" aria-sort={dateOrder ? sortDirection : undefined} className="hidden px-3 font-medium sm:table-cell">
-                    <LandingPageOrder order={dateOrder} hrefs={dateHrefs} />
+                  <th scope="col" aria-sort={dateOrder ? sortDirection : undefined} className="px-2 font-medium sm:px-3">
+                    <LandingPageColumnControl column="data" label="Última atualização" mobileLabel="Data" activeValue={dateValue} action={href}
+                      preserved={preserved("de", "ate")} filter={{ kind: "dates", from, to }}
+                      direction={dateOrder} orders={orderOptions([["desc", "Mais recentes"], ["asc", "Mais antigas"]])} />
                   </th>
                 </tr>
               </thead>
@@ -125,23 +185,16 @@ export default async function LandingPagesPage({ params, searchParams }: {
                 {rows.map((row) => (
                   <tr key={row.id} className="border-t border-border align-middle">
                     <th scope="row" className="px-2 py-1 text-foreground [overflow-wrap:anywhere] sm:px-3">
-                      <Link href={`${href}/${row.id}`} className={`${linkClass} min-w-11 max-w-full !px-0 underline`}>
+                      <Link href={href + "/" + row.id} className={linkClass + " min-w-11 max-w-full !px-0 underline"}>
                         <span>{displayedName(row.name)}</span>
                       </Link>
-                      {row.niche && (
-                        <span className="block text-xs font-normal text-muted-foreground sm:hidden">
-                          <span className="sr-only">Nicho histórico: </span>{row.niche}
-                        </span>
-                      )}
-                    </th>
-                    <td className="hidden px-3 py-1 text-foreground [overflow-wrap:anywhere] sm:table-cell">{row.niche ?? "Ainda sem versão"}</td>
-                    <td className="px-2 py-1 sm:px-3">
-                      <LandingPageStatus status={row.status} />
-                      <span className="mt-1 block text-xs text-muted-foreground sm:hidden">
-                        <span className="sr-only">Última atualização: </span><LandingPageDate timestamp={row.updatedAt} />
+                      <span className="block text-xs font-normal text-muted-foreground sm:hidden">
+                        <span className="sr-only">Nicho histórico: </span>{row.niche ?? noVersionLabel}
                       </span>
-                    </td>
-                    <td className="hidden px-3 py-1 text-muted-foreground sm:table-cell"><LandingPageDate timestamp={row.updatedAt} /></td>
+                    </th>
+                    <td className="hidden px-3 py-1 text-foreground [overflow-wrap:anywhere] sm:table-cell">{row.niche ?? noVersionLabel}</td>
+                    <td className="px-2 py-1 [overflow-wrap:anywhere] sm:px-3"><LandingPageStatus status={row.status} /></td>
+                    <td className="px-2 py-1 text-xs text-muted-foreground sm:px-3 sm:text-sm"><LandingPageDate timestamp={row.updatedAt} /></td>
                   </tr>
                 ))}
               </tbody>
