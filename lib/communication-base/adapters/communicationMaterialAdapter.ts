@@ -1,6 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/service";
+import { imageDigest } from "../../landing-pages/image-erasure";
+import { isErasedImage, withImageWriteGate } from "../../landing-pages/adapters/imageErasureStorage";
 import { COMMUNICATION_MATERIAL_BUCKET, COMMUNICATION_IMAGE_MAX_BYTES, imageExtension, isMaterialId, ownsMaterialPath } from "../materials";
 import type { CommunicationBaseResult, CommunicationMaterial } from "../contracts";
 
@@ -9,9 +11,15 @@ export async function uploadCommunicationImage(accountId: string, itemId: string
   try {
     const bytes = new Uint8Array(await file.arrayBuffer()); const extension = imageExtension(bytes, file.type);
     if (!extension) return { ok: false, error: "invalid" };
+    const client = createServiceClient();
+    const digest = imageDigest(bytes);
     const path = accountId + "/" + itemId + "/" + randomUUID() + "." + extension;
-    const { error } = await createServiceClient().storage.from(COMMUNICATION_MATERIAL_BUCKET).upload(path, bytes, { contentType: file.type, upsert: false });
-    return error ? { ok: false, error: "write_failed" } : { ok: true, value: { type: "private", bucket: COMMUNICATION_MATERIAL_BUCKET, path, mime: file.type } };
+    return await withImageWriteGate(client, accountId, "write", async () => {
+      if (await isErasedImage(client, accountId, digest)) return { ok: false, error: "invalid" };
+      const { error } = await client.storage.from(COMMUNICATION_MATERIAL_BUCKET).upload(path, bytes, { contentType: file.type, upsert: false });
+      return error ? { ok: false, error: "write_failed" }
+        : { ok: true, value: { type: "private", bucket: COMMUNICATION_MATERIAL_BUCKET, path, mime: file.type } };
+    });
   } catch { return { ok: false, error: "write_failed" }; }
 }
 // Only a new upload whose Base CAS failed may be deleted. Persisted objects are retained privately.

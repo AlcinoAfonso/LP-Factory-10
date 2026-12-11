@@ -33,7 +33,9 @@ export function connectLandingPagePreview(frame: Window, previewPath: string, on
       const response = await fetch(url, {
         signal: abort.signal, credentials: "same-origin", cache: "no-store", redirect: "error",
       });
-      if (!response.ok) throw new Error("preview_file_unavailable");
+      const erasedImage = request.kind === "asset" && response.status === 410
+        && response.headers.get("X-Landing-Page-Asset-Erased") === "1";
+      if (!response.ok && !erasedImage) throw new Error("preview_file_unavailable");
       if (request.kind === "asset" || request.kind === "script") {
         const bytes = await response.arrayBuffer();
         const contentType = response.headers.get("X-Landing-Page-Content-Type");

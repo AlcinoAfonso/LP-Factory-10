@@ -53,6 +53,15 @@ test("retry and recovery verify the stored MIME and the bytes even if download a
         return query;
       },
       storage: { from: () => ({
+        upload: async (path: string) => {
+          assert.ok(path.startsWith(accountId + "/_image-erasure/writers/"));
+          return { error: null };
+        },
+        remove: async (paths: string[]) => {
+          assert.ok(paths.every(path => path.startsWith(accountId + "/_image-erasure/writers/")));
+          return { error: null };
+        },
+        list: async () => ({ data: [], error: null }),
         info: async (path: string) => {
           assert.equal(path, key);
           return { error: null, data: { metadata: { mimetype: storedType } } };
@@ -241,6 +250,12 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     return query;
   },
   storage: { from: (bucket: string) => {
+    if (bucket === "landing-page-version-files") {
+      return { list: async (prefix: string) => {
+        assert.equal(prefix, `${accountId}/_image-erasure/digests`);
+        return { data: [], error: null };
+      } };
+    }
     assert.equal(bucket, "communication-base-assets");
     return { download: async (path: string) => {
       assert.equal(path, assetPath);

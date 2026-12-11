@@ -9,6 +9,7 @@ import { readCommunicationDefinitions } from "../communication-base/adapters/com
 import { COMMUNICATION_MATERIAL_BUCKET, imageExtension, ownsMaterialPath, parseCommunicationMaterials } from "../communication-base/materials";
 import type { createServiceClient } from "../supabase/service";
 import type { CreativePage } from "./creative-responses";
+import { isErasedImage } from "./adapters/imageErasureStorage";
 import { creationBriefSchema } from "./task-definition";
 
 type Client = ReturnType<typeof createServiceClient>;
@@ -39,7 +40,9 @@ async function readImage(client: Client, accountId: string, itemId: string, path
   const bytes = Buffer.from(await data.arrayBuffer());
   const extension = imageExtension(bytes, mime);
   if (!extension) throw new Error("landing_page_base_material_invalid");
-  return { bytes, extension, digest: createHash("sha256").update(bytes).digest("hex") };
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  if (await isErasedImage(client, accountId, digest)) throw new Error("landing_page_image_erased");
+  return { bytes, extension, digest };
 }
 
 export async function prepareCreativeInput(client: Client, accountId: string, brief: Brief) {

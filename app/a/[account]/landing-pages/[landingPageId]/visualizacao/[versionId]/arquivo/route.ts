@@ -1,6 +1,7 @@
 import { manualLandingPageEditEnabled } from "../../../../../../../../lib/landing-pages/manual-edit-environment";
 import { manualEditQuery } from "../../../../../../../../lib/landing-pages/manual-edit-protocol";
 import { readLandingPageFile } from "../../../../../../../../lib/landing-pages/persistence";
+import { erasedImageBytes, erasedImageContentType } from "../../../../../../../../lib/landing-pages/image-erasure";
 import { preparePreviewText } from "../../../../../../../../lib/landing-pages/preview-document";
 import type { PreviewRequest } from "../../../../../../../../lib/landing-pages/preview-protocol";
 
@@ -38,6 +39,14 @@ export async function GET(request: Request, { params }: {
     const { account, landingPageId, versionId } = await params;
     const file = await readLandingPageFile(account, landingPageId, versionId, fileRequest, editing);
     if (!file) return new Response(null, { status: 404, headers });
+    if ("erased" in file) {
+      return new Response(new Uint8Array(erasedImageBytes), { status: 410, headers: {
+        ...headers,
+        "Content-Type": "application/octet-stream",
+        "X-Landing-Page-Content-Type": erasedImageContentType,
+        "X-Landing-Page-Asset-Erased": "1",
+      } });
+    }
     if (fileRequest.kind === "asset" || fileRequest.kind === "script") {
       const mime = file.contentType?.split(";", 1)[0]?.trim();
       return new Response(file.stream, { headers: {

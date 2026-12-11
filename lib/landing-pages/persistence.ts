@@ -7,10 +7,15 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { readCommercialEntitlementSignal } from "../commercial-entitlements";
 import { readAccountOfficialNiche } from "../onboarding/niche-resolution/adapters/accountOfficialNicheAdapter";
 import type { PreviewRequest } from "./preview-protocol";
+import {
+  erasedImageBytes, erasedImageContentType, erasedVersionImageKey,
+  imageDigestsInFile, landingPageFilesBucket,
+} from "./image-erasure";
+import { assertNoErasedFile, exactStorageObject, withImageWriteGate } from "./adapters/imageErasureStorage";
 import { creationBriefSchema, type LandingPageTasks } from "./task-definition";
 
 const TABLE = "account_landing_page_records";
-const BUCKET = "landing-page-version-files";
+const BUCKET = landingPageFilesBucket;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const UNSAFE_FILE_PATH = /(?:^\/|\/$|\/\/|(?:^|\/)\.{1,2}(?:\/|$)|[\p{Cc}%?#\\])/u;
 
@@ -321,7 +326,7 @@ export async function readLandingPageVersion(
 
 export async function readLandingPageVersionFiles(writer: LandingPageWriteAuthority, landingPageId: string, version: Version) {
   const manifest = version.files.map(path => ({ path }));
-  return readStoredLandingPageFiles(writer, landingPageId, version.id, manifest);
+  return readStoredLandingPageFiles(writer, landingPageId, version.id, manifest, version.entry_file);
 }
 
 export async function hasReservedLandingPageVersion(
@@ -342,6 +347,7 @@ export async function readLandingPageDeliveryFiles(
 async function readStoredLandingPageFiles(
   writer: string | LandingPageWriteAuthority, landingPageId: string, versionId: string,
   manifest: readonly { path: string; contentType?: string }[],
+  historicalEntry?: string,
 ): Promise<readonly LandingPageFile[] | null> {
   const id = normalizeId(landingPageId);
   const version = normalizeId(versionId);
@@ -354,6 +360,11 @@ async function readStoredLandingPageFiles(
     }
     const key = versionFileKey(accountId, id, version, path);
     const { data, error } = await storage.download(key);
+    if (historicalEntry && path !== historicalEntry &&
+        await exactStorageObject(storage, erasedVersionImageKey(accountId, version, path))) {
+      files.push({ path, contentType: erasedImageContentType, data: erasedImageBytes });
+      continue;
+    }
     if (error && (("status" in error && error.status === 404) || ("statusCode" in error && error.statusCode === "404"))) return null;
     if (error || !data) throw new Error("landing_page_file_read_failed");
     const storedType = (await storedContentType(storage, key))?.trim().toLowerCase();
@@ -384,6 +395,9 @@ export async function readLandingPageFile(
   if (!path || UNSAFE_FILE_PATH.test(path) || !version.files.includes(path)) return null;
 
   const storage = client.storage.from(BUCKET);
+  if (request.kind === "asset" && await exactStorageObject(storage, erasedVersionImageKey(accountId, version.id, path))) {
+    return { erased: true } as const;
+  }
   const key = versionFileKey(accountId, id, version.id, path);
   // The SDK exposes the body as a stream and the MIME type via object metadata.
   const contentType = request.kind === "asset" ? await storedContentType(storage, key) : undefined;
@@ -422,11 +436,20 @@ export async function saveLandingPageVersion(
     throw new Error("landing_page_version_conflict");
   }
 
+  return withImageWriteGate(client, accountId, "write", async () => {
+    const digests = new Set(delivery.files.flatMap(file => imageDigestsInFile(file.data)));
+    await assertNoErasedFile(client, accountId, digests);
+    return persistLandingPageDelivery({ client, accountId, actorId }, id, versionId, delivery, paths, existing !== null);
+  });
+}
+
+async function persistLandingPageDelivery({ client, accountId, actorId }: LandingPageWriteAuthority, id: string,
+  versionId: string, delivery: VersionDelivery, paths: string[], exists: boolean) {
   const storage = client.storage.from(BUCKET);
   for (const file of delivery.files) {
     const key = versionFileKey(accountId, id, versionId, file.path);
     const expectedType = file.contentType.trim().toLowerCase();
-    if (!existing) {
+    if (!exists) {
       const { error } = await storage.upload(key, file.data, {
         contentType: expectedType,
         upsert: false,

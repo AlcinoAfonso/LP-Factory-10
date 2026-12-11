@@ -147,7 +147,9 @@ function MaterialSection({account,base,definition,canEdit,resetRevision,onEditor
     <input type="hidden" name="version" value={base.version}/><input type="hidden" name="item_id" value={draft.id}/>
     <input type="hidden" name="operation" value={remove?"remove":"save"}/>
     {remove?<div role="alert" className="space-y-2"><h3 className="font-semibold">Remover {draft.name}?</h3>
-      <p className="text-sm">O material será removido desta Base. Os produtos publicados permanecem como estão.</p></div>:<>
+      <p className="text-sm">{draft.kind==="image"
+        ? "A imagem sai da Base. Versões salvas e páginas publicadas podem conservar cópias. Para solicitar exclusão, procure a equipe responsável pelo tratamento dos dados."
+        : "O material será removido desta Base. Os produtos publicados permanecem como estão."}</p></div>:<>
       {visualIdentity && draft.kind==="image" ? visualImagePicker(false) : null}
       <label className="block text-sm">Nome do material<Input autoFocus name="name" required maxLength={120} value={draft.name} disabled={locked} onChange={e=>update("name",e.target.value)}/></label>
       {visualIdentity && draft.kind==="image" ? <>
