@@ -129,10 +129,17 @@ export function CreateLandingPage({ account, landingPageId, entry }: {
     setAnswers((current) => ({ ...current, [key]: value }));
   }
 
+  const createLabel = (
+    <>
+      <span className="sm:hidden"><span aria-hidden="true">+ </span>Criar</span>
+      <span className="hidden sm:inline">Criar Landing Page</span>
+    </>
+  );
+
   if (entry.state !== "ready") {
     return (
       <div className="space-y-1">
-        <Button disabled className="min-h-11" aria-describedby="create-landing-page-status">Criar Landing Page</Button>
+        <Button disabled className="min-h-11 px-3 sm:px-4" aria-label="Criar Landing Page" aria-describedby="create-landing-page-status">{createLabel}</Button>
         <p id="create-landing-page-status" className="text-sm text-muted-foreground">{unavailable[entry.state]}</p>
       </div>
     );
@@ -145,7 +152,7 @@ export function CreateLandingPage({ account, landingPageId, entry }: {
 
   return (
     <>
-      <Button ref={trigger} type="button" className="min-h-11" onClick={() => setOpen(true)}>Criar Landing Page</Button>
+      <Button ref={trigger} type="button" className="min-h-11 px-3 sm:px-4" aria-label="Criar Landing Page" onClick={() => setOpen(true)}>{createLabel}</Button>
       {open && (
         <dialog ref={dialog} aria-labelledby={titleId} aria-describedby="landing-page-definition-intro"
           className="m-auto max-h-[calc(100dvh-1rem)] w-[calc(100dvw-1rem)] max-w-xl overflow-y-auto overscroll-contain rounded-xl border border-border bg-background p-0 text-foreground shadow-xl backdrop:bg-black/40"
