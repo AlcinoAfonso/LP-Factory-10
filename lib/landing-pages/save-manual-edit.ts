@@ -2,7 +2,7 @@ import "server-only";
 
 import { manualEditFingerprint, materializeManualEdit, manualEditVersionId } from "./manual-edit-delivery";
 import { downloadManualEditMaterial, readManualEditMaterials } from "./manual-edit-materials";
-import { readLandingPageVersion, readLandingPageVersionFiles, requireAccess } from "./persistence";
+import { readLandingPageVersion, readLandingPageVersionFiles, requireAccess, withLandingPageSaveLease } from "./persistence";
 import { receiveLandingPageDelivery } from "./receive-delivery";
 import type { ManualEditSavedChange } from "./manual-edit-protocol";
 
@@ -20,23 +20,25 @@ export async function saveManualEdit(account: string, landingPageId: string, sou
     return { id: existing.id, versionNumber: existing.version_number };
   }
 
-  const originals = await readLandingPageVersionFiles(write, landingPageId, source);
-  if (!originals) throw new Error("landing_page_file_read_failed");
-  const materials = changes.some(change => change.type === "image")
-    ? await readManualEditMaterials(account, null, write.accountId) : null;
-  const files = await materializeManualEdit(source.entry_file, originals, changes, async reference => {
-    const item = materials?.find(item => item.id === reference.id && item.section === reference.section);
-    return item ? downloadManualEditMaterial(item) : null;
-  });
+  return withLandingPageSaveLease(write, landingPageId, async () => {
+    const originals = await readLandingPageVersionFiles(write, landingPageId, source);
+    if (!originals) throw new Error("landing_page_file_read_failed");
+    const materials = changes.some(change => change.type === "image")
+      ? await readManualEditMaterials(account, null, write.accountId) : null;
+    const files = await materializeManualEdit(source.entry_file, originals, changes, async reference => {
+      const item = materials?.find(item => item.id === reference.id && item.section === reference.section);
+      return item ? downloadManualEditMaterial(item) : null;
+    });
 
-  return receiveLandingPageDelivery(write, landingPageId, {
-    versionId,
-    suggestedName: source.suggested_name,
-    nicheDescription: source.niche_description,
-    tasks: source.tasks,
-    contextSnapshot: { ...source.context_snapshot, manualEditRequestFingerprint: fingerprint },
-    origin: "manual_edit",
-    entryFile: source.entry_file,
-    files,
+    return receiveLandingPageDelivery(write, landingPageId, {
+      versionId,
+      suggestedName: source.suggested_name,
+      nicheDescription: source.niche_description,
+      tasks: source.tasks,
+      contextSnapshot: { ...source.context_snapshot, manualEditRequestFingerprint: fingerprint },
+      origin: "manual_edit",
+      entryFile: source.entry_file,
+      files,
+    });
   });
 }

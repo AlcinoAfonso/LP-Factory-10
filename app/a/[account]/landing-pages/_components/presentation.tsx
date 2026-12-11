@@ -8,7 +8,7 @@ const dateFormat = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export const linkClass = "inline-flex min-h-11 items-center gap-1 rounded-md px-2 font-medium text-brand-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-primary";
-export const statusLabel = { draft: "Rascunho" };
+export const statusLabel = { draft: "Rascunho", archived: "Arquivada" };
 
 export async function readAuthorized<T>(read: Promise<T>): Promise<T> {
   try {

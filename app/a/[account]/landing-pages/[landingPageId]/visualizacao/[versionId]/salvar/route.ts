@@ -44,6 +44,7 @@ export async function POST(request: Request, { params }: {
     return Response.json(result, { headers });
   } catch (error) {
     const code = error instanceof Error ? error.message : "landing_page_save_failed";
+    if (code === "landing_page_archived") return new Response(null, { status: 409, headers });
     if (["landing_page_not_found", "landing_page_access_denied", "landing_page_invalid_id"].includes(code)) {
       return new Response(null, { status: 404, headers });
     }

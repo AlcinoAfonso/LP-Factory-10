@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import { getAccessContext } from "@/lib/access/getAccessContext";
 import { requireAuthenticatedAccountMemberUser } from "@/lib/access/guards";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -37,7 +38,7 @@ export type VersionDelivery = Readonly<{
 type Identity = {
   id: string;
   name: string | null;
-  status: "draft";
+  status: "draft" | "archived";
   created_by: string;
   created_at: string;
 };
@@ -54,10 +55,13 @@ type Version = {
   files: string[];
   created_by: string;
   created_at: string;
+  recovered_from_version_id?: string | null;
 };
 
 type VersionSummary = Pick<Version, "id" | "version_number" | "created_by" | "created_at">;
-type IdentityReadRow = (Identity & { version_number: null }) | (VersionSummary & { name: null; status: null });
+type IdentityReadRow =
+  ((Identity & { version_number: null }) | (VersionSummary & { name: null; status: null })) &
+  { manual_save_leases?: Record<string, string> | null };
 
 function normalizeId(id: string) {
   if (!UUID.test(id)) throw new Error("landing_page_invalid_id");
@@ -187,15 +191,29 @@ export async function renameLandingPage(accountSubdomain: string, landingPageId:
   return data;
 }
 
+export async function setLandingPageArchived(account: string, landingPageId: string, archived: boolean) {
+  const { accountId, actorId, client } = await requireAccess(account, true);
+  const { data, error } = await client.rpc("set_account_landing_page_archived_v1", {
+    p_account_id: accountId, p_landing_page_id: normalizeId(landingPageId), p_actor_id: actorId, p_archived: archived,
+  });
+  if (error?.message === "landing_page_busy") throw new Error(error.message);
+  if (error || data !== (archived ? "archived" : "draft")) {
+    console.warn(JSON.stringify({ scope: "landing_pages", event: "archive_transition_failed" }));
+    throw new Error("landing_page_archive_failed");
+  }
+}
+
 async function loadIdentity(client: ReturnType<typeof createServiceClient>, accountId: string, id: string) {
-  const columns = "id, name, status, version_number, created_by, created_at";
-  const { data, error } = await client.from(TABLE)
-    .select<typeof columns, IdentityReadRow>(columns)
+  const select = (columns: string) => client.from(TABLE)
+    .select<string, IdentityReadRow>(columns)
     .eq("account_id", accountId)
     .eq("landing_page_id", id)
     .order("version_number", { ascending: false, nullsFirst: true })
     .limit(2);
-  if (error) throw new Error("landing_page_read_failed");
+  const columns = "id, name, status, version_number, created_by, created_at";
+  let { data, error } = await select(columns + ", manual_save_leases");
+  if (briefColumnUnavailable(error)) ({ data, error } = await select(columns));
+  if (error || !data) throw new Error("landing_page_read_failed");
   const [identity, latest] = data;
   if (!identity || identity.version_number !== null) return null;
 
@@ -203,7 +221,10 @@ async function loadIdentity(client: ReturnType<typeof createServiceClient>, acco
     ? { id: latest.id, version_number: latest.version_number, created_by: latest.created_by, created_at: latest.created_at }
     : null;
   return { id, name: identity.name, status: identity.status,
-    created_by: identity.created_by, created_at: identity.created_at, latestVersion };
+    created_by: identity.created_by, created_at: identity.created_at, latestVersion,
+    historyAvailable: "manual_save_leases" in identity,
+    manualSavePending: Object.values(identity.manual_save_leases ?? {}).some((expiry) => Date.parse(expiry) > Date.now()),
+  };
 }
 
 export async function readLandingPageCreationBrief(
@@ -275,9 +296,10 @@ export async function readLandingPageManagementDetail(accountSubdomain: string, 
   const briefAvailable = !briefColumnUnavailable(brief.error);
   if (briefAvailable && brief.error) throw new Error("landing_page_read_failed");
   const creationBrief = brief.data?.creation_brief ? creationBriefSchema.parse(brief.data.creation_brief) : null;
-  const canEditVersion = role !== "viewer";
+  const canEditVersion = role !== "viewer" && identity.status !== "archived";
   const canRename = briefAvailable && canEditVersion;
-  const management = { identity, creationBrief, canEditVersion, canRename, canStartBrief: canRename && actorId === identity.created_by };
+  const management = { identity, creationBrief, canEditVersion, canRename, canStartBrief: canRename && actorId === identity.created_by,
+    canManageHistory: role !== "viewer" && identity.historyAvailable };
   const versionId = selected ? normalizeId(selected) : identity.latestVersion?.id;
   if (!versionId) return { ...management, versions: [], version: null };
 
@@ -298,15 +320,16 @@ export async function readLandingPageManagementDetail(accountSubdomain: string, 
   }
 
   if (!versions.some((version) => version.id === versionId)) return null;
-  const version = await loadVersion(client, accountId, id, versionId);
+  const version = await loadVersion(client, accountId, id, versionId, identity.historyAvailable);
   return version ? { ...management, versions, version } : null;
 }
 
 async function loadVersion(
-  client: ReturnType<typeof createServiceClient>, accountId: string, landingPageId: string, versionId: string,
+  client: ReturnType<typeof createServiceClient>, accountId: string, landingPageId: string, versionId: string, includeHistory = false,
 ) {
+  const columns = "id, version_number, suggested_name, niche_description, tasks, context_snapshot, version_origin, entry_file, files, created_by, created_at";
   const { data, error } = await client.from(TABLE)
-    .select("id, version_number, suggested_name, niche_description, tasks, context_snapshot, version_origin, entry_file, files, created_by, created_at")
+    .select(includeHistory ? columns + ", recovered_from_version_id" : columns)
     .eq("account_id", accountId)
     .eq("landing_page_id", landingPageId)
     .eq("id", versionId)
@@ -320,7 +343,60 @@ export async function readLandingPageVersion(
   writer: string | LandingPageWriteAuthority, landingPageId: string, versionId: string, requireEditor = false,
 ) {
   const { accountId, client } = typeof writer === "string" ? await requireAccess(writer, requireEditor) : writer;
-  return loadVersion(client, accountId, normalizeId(landingPageId), normalizeId(versionId));
+  const id = normalizeId(landingPageId);
+  if (requireEditor && (await loadIdentity(client, accountId, id))?.status === "archived") return null;
+  return loadVersion(client, accountId, id, normalizeId(versionId));
+}
+
+export async function withLandingPageSaveLease<T>(
+  writer: LandingPageWriteAuthority, landingPageId: string, save: () => Promise<T>,
+) {
+  const args = {
+    p_account_id: writer.accountId, p_landing_page_id: normalizeId(landingPageId), p_actor_id: writer.actorId,
+    p_lease_id: randomUUID(),
+  };
+  const { data, error } = await writer.client.rpc("set_landing_page_manual_save_lease_v1", { ...args, p_active: true });
+  // The pre-migration schema only supports drafts. Existing manual saves keep working during rollout.
+  if (error?.code === "PGRST202" || error?.code === "42883") return save();
+  if (error?.message === "landing_page_archived") throw new Error(error.message);
+  if (error || data !== true) throw new Error("landing_page_save_failed");
+  try {
+    return await save();
+  } finally {
+    try {
+      const release = await writer.client.rpc("set_landing_page_manual_save_lease_v1", { ...args, p_active: false });
+      if (release.error || release.data !== true) throw new Error("landing_page_save_lease_release_failed");
+    } catch {
+      console.warn(JSON.stringify({ scope: "landing_pages", event: "save_lease_release_failed" }));
+    }
+  }
+}
+
+export async function recoverLandingPageVersion(account: string, landingPageId: string, sourceId: string, versionId: string) {
+  const writer = await requireAccess(account, true);
+  const id = normalizeId(landingPageId);
+  const source = await loadVersion(writer.client, writer.accountId, id, normalizeId(sourceId));
+  if (!source) throw new Error("landing_page_not_found");
+
+  return withLandingPageSaveLease(writer, id, async () => {
+    const identity = await loadIdentity(writer.client, writer.accountId, id);
+    if (!identity || !identity.historyAvailable) throw new Error("landing_page_history_unavailable");
+    if (identity.latestVersion?.id === source.id) throw new Error("landing_page_source_is_latest");
+    const existing = await loadVersion(writer.client, writer.accountId, id, normalizeId(versionId), true);
+    if (existing) {
+      if (existing.created_by !== writer.actorId || existing.recovered_from_version_id !== source.id) {
+        throw new Error("landing_page_version_conflict");
+      }
+      return { id: existing.id, versionNumber: existing.version_number };
+    }
+    const files = await readLandingPageVersionFiles(writer, id, source);
+    if (!files) throw new Error("landing_page_files_missing");
+    // Copy the saved bytes unchanged, including files accepted by older versions of the viewer.
+    return saveLandingPageVersion(writer, id, {
+      versionId, suggestedName: source.suggested_name, nicheDescription: source.niche_description,
+      tasks: source.tasks, contextSnapshot: source.context_snapshot, origin: "recovery", entryFile: source.entry_file, files,
+    }, source.id);
+  });
 }
 
 export async function readLandingPageVersionFiles(writer: LandingPageWriteAuthority, landingPageId: string, version: Version) {
@@ -375,6 +451,7 @@ export async function readLandingPageFile(
   if (!UUID.test(landingPageId) || !UUID.test(versionId)) return null;
   const { accountId, client } = await requireAccess(accountSubdomain, requireEditor);
   const id = normalizeId(landingPageId);
+  if (requireEditor && (await loadIdentity(client, accountId, id))?.status === "archived") return null;
   const { data: version, error: versionError } = await client.from(TABLE)
     .select("id, entry_file, files")
     .eq("account_id", accountId)
@@ -397,7 +474,7 @@ export async function readLandingPageFile(
 }
 
 export async function saveLandingPageVersion(
-  writer: string | LandingPageWriteAuthority, landingPageId: string, delivery: VersionDelivery,
+  writer: string | LandingPageWriteAuthority, landingPageId: string, delivery: VersionDelivery, recoverySourceId?: string,
 ) {
   const id = normalizeId(landingPageId);
   const versionId = normalizeId(delivery.versionId);
@@ -413,7 +490,7 @@ export async function saveLandingPageVersion(
 
   const { accountId, actorId, client } = typeof writer === "string" ? await requireAccess(writer, true) : writer;
   const { data: identity, error: identityError } = await client.from(TABLE)
-    .select("id")
+    .select("status")
     .eq("account_id", accountId)
     .eq("identity_id", id)
     .maybeSingle();
@@ -421,6 +498,7 @@ export async function saveLandingPageVersion(
   if (!identity) throw new Error("landing_page_not_found");
 
   const existing = await loadVersion(client, accountId, id, versionId);
+  if (!existing && identity.status === "archived") throw new Error("landing_page_archived");
   if (existing && (existing.created_by !== actorId || existing.files.length !== paths.length
       || paths.some((path, index) => path !== existing.files[index]))) {
     throw new Error("landing_page_version_conflict");
@@ -446,19 +524,27 @@ export async function saveLandingPageVersion(
     }
   }
 
-  const { data, error } = await client.rpc("append_account_landing_page_version_v1", {
-    p_account_id: accountId,
-    p_landing_page_id: id,
-    p_version_id: versionId,
-    p_actor_id: actorId,
-    p_name: delivery.suggestedName,
-    p_niche_description: delivery.nicheDescription,
-    p_tasks: delivery.tasks,
-    p_context_snapshot: delivery.contextSnapshot,
-    p_origin: delivery.origin,
-    p_entry_file: delivery.entryFile,
-    p_files: paths,
-  });
+  const { data, error } = recoverySourceId
+    ? await client.rpc("recover_account_landing_page_version_v1", {
+      p_account_id: accountId, p_landing_page_id: id, p_actor_id: actorId,
+      p_source_id: normalizeId(recoverySourceId), p_version_id: versionId,
+    })
+    : await client.rpc("append_account_landing_page_version_v1", {
+      p_account_id: accountId,
+      p_landing_page_id: id,
+      p_version_id: versionId,
+      p_actor_id: actorId,
+      p_name: delivery.suggestedName,
+      p_niche_description: delivery.nicheDescription,
+      p_tasks: delivery.tasks,
+      p_context_snapshot: delivery.contextSnapshot,
+      p_origin: delivery.origin,
+      p_entry_file: delivery.entryFile,
+      p_files: paths,
+    });
+  if (error?.message === "landing_page_archived" || error?.message === "landing_page_files_missing") {
+    throw new Error(error.message);
+  }
   if (error?.code === "42501" && error.message === "landing_page_access_denied") {
     throw new Error("landing_page_access_denied");
   }
