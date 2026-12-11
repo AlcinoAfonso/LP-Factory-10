@@ -144,7 +144,7 @@ function HeaderAccount({
   return (
     <header className={`${keepVisible ? 'sticky top-0 z-40' : 'relative z-30'} border-b border-border bg-background`}>
       <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-8 sm:px-4">
-        <div className="col-start-1 row-start-1 flex items-center gap-2">
+        <div className="col-start-1 row-start-1 flex items-start gap-2 sm:items-center">
           <AccountOffers
             key={pathname}
             baseHref={communicationBaseEnabled ? baseHref : undefined}
@@ -163,7 +163,7 @@ function HeaderAccount({
           {nicheLabel ? <p className={`text-sm text-muted-foreground [overflow-wrap:anywhere] ${operationalNiche ? 'line-clamp-2' : ''}`} title={operationalNiche || undefined}>{nicheLabel}</p> : null}
         </div>
 
-        <div className="col-start-2 row-start-1 sm:col-start-3">
+        <div className="col-start-2 row-start-1 self-start sm:col-start-3 sm:self-auto">
           <UserMenu key={pathname} userEmail={userEmail} userRole={role} accountMenu={{ membersHref, membersCurrent: currentPath === membersHref }} />
         </div>
       </div>
@@ -180,28 +180,29 @@ function AccountOffers({ baseHref, baseCurrent, landingPagesHref, landingPagesCu
   const { id, open, triggerRef, close, toggle, onClickCapture, onKeyDown } = useHeaderMenu();
 
   return (
-    <div className="sm:relative" onClickCapture={onClickCapture} onKeyDown={onKeyDown}>
+    <div className="flex w-11 shrink-0 flex-col items-start sm:relative sm:block sm:w-auto" onClickCapture={onClickCapture} onKeyDown={onKeyDown}>
       <Button
         ref={triggerRef}
         variant="secondary"
-        className="size-11 border border-border !p-0"
+        className="size-11 border border-border !p-0 max-sm:!text-foreground max-sm:hover:bg-accent max-sm:focus-visible:ring-offset-background max-sm:aria-expanded:bg-accent"
         aria-label="Ofertas"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={toggle}
       >
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M4 6h16M4 12h16M4 18h16" />
+          <path d="M4 6h16M4 12h16M4 18h16" className={open ? 'hidden sm:block' : undefined} />
+          {open && <path d="m6 6 12 12M18 6 6 18" className="sm:hidden" />}
         </svg>
       </Button>
       {open && (
-        <nav id={id} aria-label="Ofertas" className="absolute left-3 top-full z-50 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg sm:left-0">
+        <nav id={id} aria-label="Ofertas" className="z-50 mt-[3px] w-60 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg sm:absolute sm:left-0 sm:top-full sm:mt-2">
           {baseHref ? (
             <Link
               href={baseHref}
               aria-current={baseCurrent ? 'page' : undefined}
               onClick={close}
-              className="flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-brand-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:text-primary"
+              className="flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-brand-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:text-primary max-sm:aria-[current=page]:underline max-sm:aria-[current=page]:underline-offset-4"
             >
               Base de Comunicação
             </Link>
@@ -211,7 +212,7 @@ function AccountOffers({ baseHref, baseCurrent, landingPagesHref, landingPagesCu
               href={landingPagesHref}
               aria-current={landingPagesCurrent ? 'page' : undefined}
               onClick={close}
-              className="flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-brand-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:text-primary"
+              className="flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-brand-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:text-primary max-sm:aria-[current=page]:underline max-sm:aria-[current=page]:underline-offset-4"
             >
               Landing Pages
             </Link>
