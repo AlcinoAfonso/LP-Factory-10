@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import Module from "node:module";
 import test from "node:test";
+import sharp from "sharp";
 import type { CommunicationBase } from "../communication-base/contracts";
 import type { OpenAiCostExecutionTerminal, OpenAiCostOperationTerminal } from "../openai-costs";
 import type { CreativeBackgroundKey, CreativeBackgroundRun } from "./creative-background-persistence";
@@ -88,7 +89,8 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   const responseId = "resp_d23_test";
   const itemId = "00000000-0000-4000-8000-000000000005";
   const assetPath = `${accountId}/${itemId}/00000000-0000-4000-8000-000000000006.png`;
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xn1sAAAAASUVORK5CYII=", "base64");
+  const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#224466" } }).png().toBuffer();
+  const mediaFiles = new Map([[assetPath, png]]);
   let currentBase: CommunicationBase = {
     accountId, version: 4, createdAt: startedAt, updatedAt: startedAt,
     sections: {
@@ -243,9 +245,9 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   storage: { from: (bucket: string) => {
     assert.equal(bucket, "communication-base-assets");
     return { download: async (path: string) => {
-      assert.equal(path, assetPath);
       imageReads++;
-      return { data: new Blob([Uint8Array.from(png)]), error: null };
+      const bytes = mediaFiles.get(path);
+      return bytes ? { data: new Blob([Uint8Array.from(bytes)]), error: null } : { data: null, error: { message: "not found" } };
     } };
   } },
   } as unknown as Parameters<typeof completeCreativeBackground>[0];
@@ -361,6 +363,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     officialNiche: { description: "Nicho confirmado", revision: "text:4" },
     tasks: { funnelStage: "middle", promotion: { choice: "new_offer", detail: "Oferta de teste" },
       audience: { choice: "segment", detail: "Síndicos" }, visitorAction: { choice: "other", detail: "Catálogo" },
+      trafficSource: { choice: "multiple", detail: "Busca orgânica e Instagram" },
       additionalInstructions: "Orientação de teste" },
   } as const;
   const { input, snapshot } = await prepareCreativeInput(client, accountId, brief);
@@ -397,6 +400,7 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.deepEqual(personalized.tasks, brief.tasks);
   assert.equal(personalized.nicheDescription, brief.officialNiche.description);
   assert.deepEqual(personalized.contextSnapshot.communicationBase, snapshot.base);
+  assert.deepEqual(personalized.contextSnapshot.trafficSource, brief.tasks.trafficSource);
   assert.deepEqual(Buffer.from(personalized.files.find((file) => file.path === originalPath)!.data), png);
   await validatePreviewReferences(personalized.entryFile, personalized.files);
   assert.deepEqual(admissions, [id]);
@@ -421,6 +425,27 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
   assert.equal(operations.get(id)?.usage?.totalTokens, 34);
   assert.equal(operations.get(id)?.result, "success");
   assert.equal(operations.get(id)?.failureCategory, null);
+
+  const invalidId = "00000000-0000-4000-8000-000000000008";
+  const invalidPath = `${accountId}/${invalidId}/00000000-0000-4000-8000-000000000009.png`;
+  const valid = { id: itemId, kind: "image", name: "Logo válido", context: "", author: "", authorization: "",
+    source: { type: "private", bucket: "communication-base-assets", path: assetPath, mime: "image/png" } } as const;
+  const corrupt = { ...valid, id: invalidId, name: "Foto corrompida", source: { ...valid.source, path: invalidPath } };
+  currentBase = { ...currentBase, version: 6, sections: {
+    visual_identity: { format: "material_items", origin: "user_confirmed", value: [valid, corrupt] },
+  } };
+  mediaFiles.set(invalidPath, png.subarray(0, 31));
+  const checked = await prepareCreativeInput(client, accountId, brief);
+  assert.deepEqual(checked.imageIssues?.images.map(({ id, name }) => ({ id, name })), [{ id: invalidId, name: corrupt.name }]);
+  assert.deepEqual(checked.snapshot.images.map(image => image.itemId), [itemId]);
+  assert.equal(checked.input.filter(part => part.type === "input_image").length, 1);
+  assert.equal(JSON.stringify(checked.snapshot).includes(corrupt.name), false);
+  mediaFiles.set(invalidPath, png);
+  const repaired = await prepareCreativeInput(client, accountId, brief);
+  assert.equal(repaired.imageIssues, null);
+  assert.equal(repaired.snapshot.images.length, 2);
+  mediaFiles.delete(invalidPath);
+  await assert.rejects(prepareCreativeInput(client, accountId, brief), /base_material_unavailable/);
 });
 
 test("background recovery loads validated context independently of the prompt version", async () => {

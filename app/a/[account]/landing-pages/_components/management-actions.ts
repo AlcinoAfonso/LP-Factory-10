@@ -3,19 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
+import { creativeImageConfirmationSchema, type CreativeImageIssues } from "../../../../../lib/landing-pages/creative-input";
 import { startCreativeBriefGeneration } from "../../../../../lib/landing-pages/creative-runtime";
-import { createLandingPageBrief, renameLandingPage } from "../../../../../lib/landing-pages/persistence";
+import { renameLandingPage } from "../../../../../lib/landing-pages/persistence";
 import { managementNameSchema, parseTaskDefinition } from "../../../../../lib/landing-pages/task-definition";
 
 export async function createLandingPageAction(
-  account: string, _previous: string | null, form: FormData,
-): Promise<string | null> {
+  account: string, _previous: string | CreativeImageIssues | null, form: FormData,
+): Promise<string | CreativeImageIssues | null> {
   const request = parseTaskDefinition(form);
-  if (!request.success) return "Confira as escolhas, os campos complementares e o nome da Landing Page.";
+  const confirmation = creativeImageConfirmationSchema.optional().safeParse(form.get("confirmInvalidImages") ?? undefined);
+  if (!request.success || !confirmation.success) return "Confira as escolhas, os campos complementares e o nome da Landing Page.";
   const { id, name, tasks } = request.data;
-  let landingPageId: string;
+  const landingPageId = id.toLowerCase();
   try {
-    landingPageId = await createLandingPageBrief(account, id, name, tasks);
+    const status = await startCreativeBriefGeneration(account, landingPageId, confirmation.data, { name, tasks });
+    if (typeof status !== "string") return status;
   } catch (error) {
     if (error instanceof Error && error.message === "landing_page_access_denied") {
       return "A sessão atual não pode criar Landing Pages nesta conta. Reabra a conta com uma sessão autorizada.";
@@ -26,11 +29,6 @@ export async function createLandingPageAction(
     return "Não foi possível salvar a Landing Page. Tente novamente.";
   }
   const list = `/a/${encodeURIComponent(account)}/landing-pages`;
-  try {
-    await startCreativeBriefGeneration(account, landingPageId);
-  } catch {
-    // The confirmed identity remains accessible even if the status read or dispatch fails.
-  }
   revalidatePath(list);
   revalidatePath(`${list}/${landingPageId}`);
   redirect(`${list}/${landingPageId}`, RedirectType.replace);

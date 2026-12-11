@@ -3,6 +3,32 @@ import Module from "node:module";
 import test from "node:test";
 import type { CreativeConversation } from "./creative-operations";
 import type { receiveLandingPageDelivery } from "./receive-delivery";
+import { parseTaskDefinition } from "./task-definition";
+
+test("traffic source is optional and accepts complementary details for multiple channels or other sources", () => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ landingPageId: "00000000-0000-4000-8000-000000000001",
+    name: "QA", funnelStage: "top", promotion: "business", audience: "existing", visitorAction: "learn_business" })) {
+    form.set(key, value);
+  }
+  function source() {
+    const result = parseTaskDefinition(form);
+    assert.ok(result.success);
+    return result.data.tasks.trafficSource;
+  }
+  assert.equal(source(), undefined);
+  form.set("trafficSource", "other");
+  form.set("trafficSourceDetail", "  Indicação  ");
+  assert.deepEqual(source(), { choice: "other", detail: "Indicação" });
+  form.set("trafficSource", "multiple");
+  assert.deepEqual(source(), { choice: "multiple", detail: "Indicação" });
+  form.set("trafficSource", "organic_search");
+  assert.deepEqual(source(), { choice: "organic_search" });
+  form.set("trafficSource", "");
+  assert.equal(source(), undefined);
+  form.set("trafficSource", "improvisado");
+  assert.equal(parseTaskDefinition(form).success, false);
+});
 
 test("uses only approved creative context and sends the original delivery to Stage 3", async () => {
   const saved: Parameters<typeof receiveLandingPageDelivery>[] = [];

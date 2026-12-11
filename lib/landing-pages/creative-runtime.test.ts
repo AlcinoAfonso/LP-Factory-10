@@ -17,8 +17,14 @@ test("eligible accounts dispatch once under existing controls and historical gen
     officialNiche: { description: "Paisagismo", revision: "text:1" },
     tasks: { funnelStage: "bottom", promotion: { choice: "business" }, audience: { choice: "existing" },
       visitorAction: { choice: "request_quote" } },
-  };
+  } as const;
   const snapshot = { brief, base: null, images: [] };
+  const invalidImages = [{ id: "invalid-image", name: "Foto corrompida", section: "Identidade" }];
+  let imageIssues: { images: typeof invalidImages; fingerprint: string } | null = null;
+  let preflightUnavailable = false;
+  let revokeDuringPreflight = false;
+  let writeDenied = false;
+  let briefsCreated = 0;
   const input = [{ type: "input_text", text: JSON.stringify({ nicho: "Paisagismo", tarefas: brief.tasks, baseDeComunicacao: null }) }];
   let reserved: typeof snapshot | null = null;
   let state: CreativeDialogue = {
@@ -66,7 +72,9 @@ test("eligible accounts dispatch once under existing controls and historical gen
     if (name === "./creative-input") return {
       prepareCreativeInput: async (_client: unknown, scope: string) => {
         assert.equal(scope, expectedAccountId);
-        return { snapshot, input };
+        if (preflightUnavailable) throw new Error("landing_page_base_material_unavailable");
+        if (revokeDuringPreflight) writeDenied = true;
+        return { snapshot, input, imageIssues };
       },
     };
     if (name === "./creative-background") return {
@@ -97,7 +105,7 @@ test("eligible accounts dispatch once under existing controls and historical gen
     if (name === "../openai-costs") return {};
     if (name === "./persistence") return {
       requireAccess: async (account: string) => {
-        if (account === "qa-ineligible") throw new Error("landing_page_access_denied");
+        if (account === "qa-ineligible" || writeDenied) throw new Error("landing_page_access_denied");
         const scope = account === "qa-second" ? anotherAccountId : accountId;
         return { accountId: scope, actorId: scope, client: {} };
       },
@@ -105,6 +113,8 @@ test("eligible accounts dispatch once under existing controls and historical gen
         assert.deepEqual([scope, lp, actor], [expectedAccountId, landingPageId, expectedAccountId]);
         return brief;
       },
+      defineLandingPageBrief: async () => brief,
+      createLandingPageBrief: async () => { briefsCreated++; },
     };
     return realLoad.call(this, name, parent, isMain);
   };
@@ -157,4 +167,37 @@ test("eligible accounts dispatch once under existing controls and historical gen
     ])).sort(), ["received", "stale"]);
   }
   assert.deepEqual(notices, ["dialogue", "dispatch", "recover", "dispatch", "dispatch"]);
+
+  state = { ...state, generation: null };
+  const creation = { name: "LP descartável", tasks: brief.tasks };
+  imageIssues = { images: invalidImages, fingerprint: "original" };
+  const first = await runtime.startCreativeBriefGeneration("qa-second", landingPageId, undefined, creation);
+  assert.ok(typeof first === "object" && first.kind === "invalid_images");
+  assert.deepEqual(first.images, invalidImages);
+  assert.equal(briefsCreated, 0);
+  assert.equal(state.generation, null);
+  imageIssues = { ...imageIssues, fingerprint: "changed" };
+  const changed = await runtime.startCreativeBriefGeneration("qa-second", landingPageId, first.confirmation, creation);
+  assert.ok(typeof changed === "object" && changed.kind === "invalid_images");
+  assert.notEqual(changed.confirmation, first.confirmation);
+  assert.equal(briefsCreated, 0);
+  assert.equal(state.generation, null);
+  assert.deepEqual((await Promise.all([
+    runtime.startCreativeBriefGeneration("qa-second", landingPageId, changed.confirmation, creation),
+    runtime.startCreativeBriefGeneration("qa-second", landingPageId, changed.confirmation, creation),
+  ])).sort(), ["received", "stale"]);
+  assert.equal(notices.filter(notice => notice === "dispatch").length, 4);
+
+  state = { ...state, generation: null };
+  preflightUnavailable = true;
+  assert.equal(await runtime.startCreativeBriefGeneration("qa-second", landingPageId, changed.confirmation), "unavailable");
+  assert.equal(state.generation, null);
+  assert.equal(notices.filter(notice => notice === "dispatch").length, 4);
+  preflightUnavailable = false;
+  revokeDuringPreflight = true;
+  await assert.rejects(runtime.startCreativeBriefGeneration("qa-second", landingPageId, changed.confirmation, creation),
+    /landing_page_access_denied/);
+  assert.equal(briefsCreated, 2);
+  assert.equal(state.generation, null);
+  assert.equal(notices.filter(notice => notice === "dispatch").length, 4);
 });

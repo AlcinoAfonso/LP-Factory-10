@@ -154,20 +154,24 @@ export async function readLandingPageCreationEntry(accountSubdomain: string) {
   return { state: "ready", businessName: accountName?.trim() || "" } as const;
 }
 
-export async function createLandingPageBrief(
-  accountSubdomain: string, landingPageId: string, name: string, tasks: LandingPageTasks,
-) {
-  const id = normalizeId(landingPageId);
-  const { accountId, actorId, client } = await requireAccess(accountSubdomain, true);
+export async function defineLandingPageBrief(accountId: string, tasks: LandingPageTasks) {
   const current = await readAccountOfficialNiche(accountId);
   if (!current.ok) throw new Error("landing_page_niche_unavailable");
   if (!current.niche?.confirmed) throw new Error("landing_page_niche_required");
+  return { tasks, officialNiche: { description: current.niche.name, revision: current.niche.revision } };
+}
+
+export async function createLandingPageBrief(
+  { accountId, actorId, client }: LandingPageWriteAuthority, landingPageId: string, name: string,
+  brief: Awaited<ReturnType<typeof defineLandingPageBrief>>,
+) {
+  const id = normalizeId(landingPageId);
   const { data, error } = await client.rpc("create_account_landing_page_brief_v1", {
     p_account_id: accountId,
     p_landing_page_id: id,
     p_actor_id: actorId,
     p_name: name,
-    p_brief: { tasks, officialNiche: { description: current.niche.name, revision: current.niche.revision } },
+    p_brief: brief,
   });
   if (error || data !== id) throw new Error("landing_page_brief_save_failed");
   return id;

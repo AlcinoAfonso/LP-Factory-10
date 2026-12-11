@@ -48,6 +48,7 @@ export function saveCreativeDelivery(
       ...(approval.messageId === null ? { authorization: "create_click" } : { synthesisMessageId: approval.messageId }),
       approvedBy: approval.actorId, approvedAt: approval.at, notes: page.notes,
       ...(snapshot ? { officialNiche: snapshot.brief.officialNiche, communicationBase: snapshot.base, media: snapshot.images } : {}),
+      ...(snapshot?.brief.tasks.trafficSource ? { trafficSource: snapshot.brief.tasks.trafficSource } : {}),
     },
     origin: "ai_generation", entryFile: page.entryFile, files: page.files,
   });

@@ -39,6 +39,18 @@ export const visitorActions = {
   delegate,
 } as const;
 
+export const trafficSources = {
+  google_ads: "Google Ads",
+  instagram: "Instagram",
+  facebook: "Facebook",
+  tiktok: "TikTok",
+  organic_search: "Pesquisa orgânica",
+  whatsapp: "WhatsApp",
+  email: "E-mail",
+  multiple: "Múltiplos canais",
+  other: "Outra origem",
+} as const;
+
 const priorityActions = {
   top: ["learn_business", "view_content", "subscribe"],
   middle: ["request_information", "whatsapp", "learn_solution", "book_assessment"],
@@ -67,6 +79,10 @@ export const audienceDetails = {
 export const managementNameSchema = z.string().trim().min(1).refine((name) => !name.includes("\0"));
 const optionalText = z.string().trim().refine((value) => !value.includes("\0")).optional();
 const requiredDetail = z.object({ detail: managementNameSchema });
+const trafficSourceSchema = z.discriminatedUnion("choice", [
+  z.object({ choice: z.enum(["google_ads", "instagram", "facebook", "tiktok", "organic_search", "whatsapp", "email"]) }),
+  z.object({ choice: z.enum(["multiple", "other"]), detail: managementNameSchema.max(200).optional() }),
+]);
 export const landingPageTasksSchema = z.object({
   funnelStage: z.enum(Object.keys(funnelStages) as (keyof typeof funnelStages)[]),
   promotion: z.discriminatedUnion("choice", [
@@ -81,6 +97,7 @@ export const landingPageTasksSchema = z.object({
     z.object({ choice: z.enum(Object.keys(visitorActions) as (keyof typeof visitorActions)[]).exclude(["other"]) }),
     requiredDetail.extend({ choice: z.literal("other") }),
   ]),
+  trafficSource: trafficSourceSchema.optional(),
   additionalInstructions: optionalText,
 });
 
@@ -91,6 +108,8 @@ export const creationBriefSchema = z.object({
 });
 
 export function parseTaskDefinition(form: FormData) {
+  const trafficSource = form.get("trafficSource");
+  const trafficDetail = form.get("trafficSourceDetail");
   return z.object({ id: z.uuid(), name: managementNameSchema, tasks: landingPageTasksSchema }).safeParse({
     id: form.get("landingPageId"),
     name: form.get("name"),
@@ -99,6 +118,9 @@ export function parseTaskDefinition(form: FormData) {
       promotion: { choice: form.get("promotion"), detail: form.get("promotionDetail") },
       audience: { choice: form.get("audience"), detail: form.get("audienceDetail") },
       visitorAction: { choice: form.get("visitorAction"), detail: form.get("visitorActionDetail") },
+      ...(trafficSource && { trafficSource: {
+        choice: trafficSource, detail: typeof trafficDetail === "string" ? trafficDetail.trim() || undefined : trafficDetail ?? undefined,
+      } }),
       additionalInstructions: form.get("additionalInstructions") || undefined,
     },
   });

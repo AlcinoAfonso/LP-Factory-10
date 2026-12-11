@@ -7,6 +7,7 @@ import { FeedbackMessage } from "@/components/ui/feedback-message";
 import { LoadingState } from "@/components/ui/loading-state";
 import type { CreativeGeneration } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
 import type { CreativeConversation as Conversation } from "../../../../../lib/landing-pages/creative-operations";
+import { CreativeImageWarning } from "../_components/CreativeImageWarning";
 import { creativeConversationAction } from "./creative-actions";
 
 type CreativeView = Conversation & {
@@ -75,7 +76,9 @@ export function CreativeConversation({ conversation, saved, account, landingPage
           (generation?.state === "failed" && !generation.occurrenceClosed)
           ? "Atualizar status" : null
   );
-  const actionFeedback = result && result.status in feedback ? feedback[result.status as keyof typeof feedback] : null;
+  const status = result?.status;
+  const actionFeedback = typeof status === "string" && status in feedback ? feedback[status as keyof typeof feedback] : null;
+  const issues = status && typeof status !== "string" ? status : null;
 
   return (
     <section aria-labelledby="creative-conversation" className="min-w-0 space-y-4 rounded-md border border-border p-4">
@@ -101,19 +104,16 @@ export function CreativeConversation({ conversation, saved, account, landingPage
       )}
       {turning && <LoadingState label="Concluindo operação anterior…" />}
       {!saved && !showSaving && !acceptanceUnconfirmed && (creating || (pending && activeIntent !== "recover")) && (
-        <div className="space-y-2" role="status">
-          <LoadingState label={awaitingAcceptance ? "Aguardando confirmação do envio…" : "Criando sua Landing Page…"} />
-          {!awaitingAcceptance && <p className="text-sm text-muted-foreground">{brief
-            ? "O Especialista Criativo está desenvolvendo a página com as tarefas e o contexto da sua conta."
-            : "O Especialista Criativo está desenvolvendo a página com base no seu nicho."}</p>}
-          {generation?.background && <p className="text-sm text-muted-foreground">Você pode sair e voltar depois para acompanhar o resultado.</p>}
-        </div>
+        <LoadingState label={!creating ? "Preparando sua Landing Page…" :
+          awaitingAcceptance ? "Aguardando confirmação do envio…" : "Criando sua Landing Page…"} />
       )}
       {!saved && acceptanceUnconfirmed && (
-        <FeedbackMessage tone="warning">O envio está sem confirmação. Você pode sair e voltar para conferir o resultado.</FeedbackMessage>
+        <FeedbackMessage tone="warning">Ainda não foi possível confirmar o início da criação.</FeedbackMessage>
       )}
-      {!saved && showSaving && <LoadingState label="Salvando Landing Page…" />}
-      {!saved && retrySave && !showSaving && <FeedbackMessage tone="warning">A criação foi concluída. O salvamento ainda não foi confirmado.</FeedbackMessage>}
+      {!saved && showSaving && <LoadingState label="Salvando sua Landing Page…" />}
+      {!saved && retrySave && !showSaving && <FeedbackMessage tone="warning">A criação terminou. O salvamento ainda precisa ser confirmado.</FeedbackMessage>}
+      {!saved && generation?.background && (creating || showSaving || retrySave) &&
+        <p className="text-sm text-muted-foreground">Você pode sair e voltar depois para acompanhar o resultado. A página será salva como rascunho.</p>}
       {!saved && generation?.state === "uncertain" && (
         <FeedbackMessage tone="warning">{generation.hasDelivery
           ? "Não foi possível recuperar todos os arquivos da entrega. O registro da Landing Page e o histórico existente foram preservados."
@@ -136,9 +136,11 @@ export function CreativeConversation({ conversation, saved, account, landingPage
         <form action={dispatch} className="space-y-2">
           <input type="hidden" name="intent" value={brief ? "start_brief" : "create"} />
           {!canSend && <p className="text-sm text-muted-foreground">O Especialista Criativo está indisponível no momento.</p>}
-          <Button type="submit" disabled={!canStart || pending} className="min-h-11">
-            {pending ? "Criando Landing Page…" : brief ? "Tentar iniciar a geração" : "Criar Landing Page"}
-          </Button>
+          {issues ? <CreativeImageWarning account={account} issues={issues} disabled={!canStart || pending} /> : (
+            <Button type="submit" disabled={!canStart || pending} className="min-h-11">
+              {pending ? "Preparando…" : brief ? "Tentar iniciar a geração" : "Criar Landing Page"}
+            </Button>
+          )}
         </form>
       )}
       {actionFeedback && <FeedbackMessage tone="warning">{actionFeedback}</FeedbackMessage>}

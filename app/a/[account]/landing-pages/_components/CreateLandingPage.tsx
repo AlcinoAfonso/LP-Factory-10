@@ -9,9 +9,10 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   audiences, audienceDetails, funnelStages, orderVisitorActions, promotionDetails,
-  promotions, suggestManagementName, visitorActions,
+  promotions, suggestManagementName, trafficSources, visitorActions,
 } from "../../../../../lib/landing-pages/task-definition";
 import { createLandingPageAction } from "./management-actions";
+import { CreativeImageWarning } from "./CreativeImageWarning";
 import { useDefinitionDialogHistory } from "./use-definition-dialog-history";
 
 const unavailable = {
@@ -29,22 +30,25 @@ type Answers = {
   audienceDetail: string;
   visitorAction: keyof typeof visitorActions | "";
   visitorActionDetail: string;
+  trafficSource: keyof typeof trafficSources | "";
+  trafficSourceDetail: string;
   additionalInstructions: string;
   name: string | null;
 };
 const emptyAnswers: Answers = {
   funnelStage: "", promotion: "", promotionDetail: "", audience: "", audienceDetail: "",
-  visitorAction: "", visitorActionDetail: "", additionalInstructions: "", name: null,
+  visitorAction: "", visitorActionDetail: "", trafficSource: "", trafficSourceDetail: "", additionalInstructions: "", name: null,
 };
 const titleId = "landing-page-definition-title";
 
-function TaskSelect<K extends string>({ name, label, value, options, onChange, children }: {
+function TaskSelect<K extends string>({ name, label, value, options, onChange, children, optional = false }: {
   name: string;
   label: string;
   value: K | "";
   options: Record<K, string>;
   onChange: (value: K | "") => void;
   children?: ReactNode;
+  optional?: boolean;
 }) {
   const id = "landing-page-" + name;
   const selected = value ? options[value] : null;
@@ -52,10 +56,10 @@ function TaskSelect<K extends string>({ name, label, value, options, onChange, c
   return (
     <FormField className="gap-1">
       <FormFieldLabel htmlFor={id}>{label}</FormFieldLabel>
-      <Select id={id} name={name} value={value} required className="min-h-11"
+      <Select id={id} name={name} value={value} required={!optional} className="min-h-11"
         aria-describedby={showHint ? id + "-hint" : undefined}
         onChange={(event) => onChange(event.target.value as K | "")}>
-        <option value="" disabled>Selecione uma opção</option>
+        <option value="" disabled={!optional}>{optional ? "Sem definição" : "Selecione uma opção"}</option>
         {children ?? Object.entries(options).map(([key, text]) => <option key={key} value={key}>{String(text)}</option>)}
       </Select>
       {showHint && <FormFieldHint id={id + "-hint"} className="sm:sr-only">{selected}</FormFieldHint>}
@@ -63,15 +67,15 @@ function TaskSelect<K extends string>({ name, label, value, options, onChange, c
   );
 }
 
-function TaskDetail({ name, label, value, onChange }: {
-  name: string; label: string; value: string; onChange: (value: string) => void;
+function TaskDetail({ name, label, value, onChange, optional = false }: {
+  name: string; label: string; value: string; onChange: (value: string) => void; optional?: boolean;
 }) {
   const id = "landing-page-" + name;
   return (
     <FormField className="gap-1">
       <FormFieldLabel htmlFor={id}>{label}</FormFieldLabel>
       <Input id={id} name={name} value={value} onChange={(event) => onChange(event.target.value)}
-        required className="min-h-11" />
+        required={!optional} maxLength={optional ? 200 : undefined} className="min-h-11" />
     </FormField>
   );
 }
@@ -84,7 +88,7 @@ export function CreateLandingPage({ account, landingPageId, entry }: {
   const discard = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [answers, setAnswers] = useState(emptyAnswers);
-  const [error, dispatch, pending] = useActionState(createLandingPageAction.bind(null, account), null);
+  const [result, dispatch, pending] = useActionState(createLandingPageAction.bind(null, account), null);
   const [dismissedError, setDismissedError] = useState(false);
   const dirty = Object.values(answers).some((value) => value !== "" && value !== null);
   const closeHistory = useDefinitionDialogHistory(open, requestClose);
@@ -149,6 +153,7 @@ export function CreateLandingPage({ account, landingPageId, entry }: {
   const name = answers.name ?? suggestManagementName(entry.businessName, answers.funnelStage, answers.visitorAction);
   const promotionLabel = promotionDetails[answers.promotion as keyof typeof promotionDetails];
   const audienceLabel = audienceDetails[answers.audience as keyof typeof audienceDetails];
+  const issues = !dismissedError && result && typeof result !== "string" ? result : null;
 
   return (
     <>
@@ -196,6 +201,13 @@ export function CreateLandingPage({ account, landingPageId, entry }: {
               </TaskSelect>
               {answers.visitorAction === "other" && <TaskDetail name="visitorActionDetail" label="Qual outra ação?"
                 value={answers.visitorActionDetail} onChange={(value) => change("visitorActionDetail", value)} />}
+              <TaskSelect name="trafficSource" label="Origem do tráfego (opcional)" value={answers.trafficSource}
+                options={trafficSources} optional
+                onChange={(value) => setAnswers((current) => ({ ...current, trafficSource: value, trafficSourceDetail: "" }))} />
+              {(answers.trafficSource === "multiple" || answers.trafficSource === "other") &&
+                <TaskDetail name="trafficSourceDetail" optional
+                  label={answers.trafficSource === "multiple" ? "Quais canais? (opcional)" : "Qual outra origem? (opcional)"}
+                  value={answers.trafficSourceDetail} onChange={(value) => change("trafficSourceDetail", value)} />}
               <FormField className="gap-1">
                 <FormFieldLabel htmlFor="landing-page-instructions">Orientações adicionais <span className="font-normal">(opcional)</span></FormFieldLabel>
                 <Textarea id="landing-page-instructions" name="additionalInstructions" rows={2} className="min-h-16"
@@ -208,11 +220,12 @@ export function CreateLandingPage({ account, landingPageId, entry }: {
                 <FormFieldHint id="landing-page-name-help">Nome sugerido pelo sistema. Você pode mantê-lo ou editar agora ou depois.</FormFieldHint>
               </FormField>
             </fieldset>
-            {pending && <p className="mt-2 text-sm text-muted-foreground" role="status">Salvando as tarefas da Landing Page…</p>}
-            {error && !dismissedError && <FeedbackMessage tone="error" className="mt-2">{error}</FeedbackMessage>}
+            {pending && <p className="mt-2 text-sm text-muted-foreground" role="status">Verificando imagens e preparando sua Landing Page…</p>}
+            {typeof result === "string" && !dismissedError && <FeedbackMessage tone="error" className="mt-2">{result}</FeedbackMessage>}
+            {issues && <CreativeImageWarning account={account} issues={issues} disabled={pending} />}
             <div className="mt-3 flex flex-wrap justify-end gap-2">
               <Button type="button" variant="secondary" className="min-h-11" disabled={pending} onClick={requestClose}>Cancelar</Button>
-              <Button type="submit" className="min-h-11" disabled={pending}>Criar Landing Page</Button>
+              {!issues && <Button type="submit" className="min-h-11" disabled={pending}>Criar Landing Page</Button>}
             </div>
           </form>
         </dialog>
