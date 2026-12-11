@@ -19,7 +19,6 @@ type AdminAccountsPageProps = {
 const accountStatusOptions = [
   ["", "Todos os status"],
   ["active", "Ativas"],
-  ["pending_setup", "Em setup"],
   ["inactive", "Inativas"],
   ["suspended", "Suspensas"],
 ] as const;

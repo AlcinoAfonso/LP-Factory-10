@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import type { CommunicationSectionDefinition } from "../registry";
 import type { OfficialAccountNiche } from "../../onboarding/niche-resolution/official-niche-policy";
 import type { AgentBaseEnvironment } from "../config";
-import { isCommunicationResourcesEnabled } from "../config";
+import { isCommunicationResourcesEnabled, isE1011PassageEnabled } from "../config";
 import type {
   CommunicationBase,
   CommunicationBaseResult,
@@ -13,7 +13,6 @@ import type {
   CommunicationSectionValue,
 } from "../contracts";
 import { selectPendingSetupBusinessContext, selectPendingSetupInitialContext, type PendingSetupInitialContext } from "../pending-setup-import";
-import { isE1011PassageEnabled } from "../../onboarding/pending-setup/config";
 import {
   parseStoredSections,
   projectCommunicationBase,
@@ -88,6 +87,15 @@ export async function readBusinessContextForNiche(input: Readonly<{ accountId: s
     }
     return { ok: true, value };
   } catch { return { ok: false, error: "read_failed" }; }
+}
+
+// Presentation only: the caller has already authorized an active account and member.
+export async function readCompletedPendingSetupName(accountId: string): Promise<string | null> {
+  if (!isE1011PassageEnabled()) return null;
+  const { data, error } = await createServiceClient().from("account_pending_setup_conversations")
+    .select("business_display_name").eq("account_id", accountId).eq("stage", "completed")
+    .not("business_display_name", "is", null).order("completed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+  return error ? null : (data as { business_display_name: string } | null)?.business_display_name ?? null;
 }
 
 export async function readPendingSetupBusinessContext(

@@ -8,7 +8,7 @@ import { webSearchMetadata } from "../../openai-responses/web-search-metadata";
 import { resolveOpenAiProductWorkload, resolveOpenAiWorkloadEnvironment } from "../../openai-workloads";
 import { validNicheDescription } from "../niche-resolution/official-niche-policy";
 import {
-  CONTACT_RECEIPT, SYNTHESIS_QUESTION, mergeNicheMemory, presentOffer, publicResearchTopic, redactNicheText, synthesisReference, withoutWhatsAppField,
+  SYNTHESIS_QUESTION, mergeNicheMemory, presentOffer, publicResearchTopic, redactNicheText, synthesisReference,
   type DialogueText, type DisplayedOffer, type NicheOffer, type SynthesisWrite,
 } from "./dialogue";
 import { NICHE_AGENT_INSTRUCTIONS, NICHE_AGENT_PROMPT_VERSION } from "./prompt";
@@ -22,7 +22,6 @@ export type NicheContext = Readonly<{
   interlocutorName?: string | null;
   fixedNiche?: string | null;
   displayed: DisplayedOffer | null;
-  pendingSetup?: { preferredName: string | false | null; publicName: string | null; publicNameRequired: boolean };
 }>;
 
 export const conversationalMessage = z.object({
@@ -38,8 +37,6 @@ export const dialogueState = z.object({
   requestId: z.uuid().nullish(),
   lastRequestId: z.uuid().nullish(),
   proposal: z.string().nullish(),
-  nameProposal: z.string().nullish(),
-  acceptedName: z.string().nullish(),
   official: z.object({ description: z.string().nullish(), legacyTaxonId: z.string().nullish(),
     legacyUpdatedAt: z.string().nullish() }).optional(),
   synthesis: synthesisReference.nullish(),
@@ -48,7 +45,6 @@ export const dialogueState = z.object({
 const offerShape = z.strictObject({
   summary: z.string(),
   niche: z.string().nullable(),
-  publicName: z.string().nullable(),
 });
 const correctionShape = z.strictObject({ previous: z.string(), replacement: z.string() });
 const outputShape = z.strictObject({
@@ -57,7 +53,6 @@ const outputShape = z.strictObject({
   accept: z.string().nullable(),
   clear: z.boolean(),
   corrections: z.array(correctionShape),
-  preferredName: z.union([z.string(), z.literal(false)]).nullable(),
   searchTopic: z.string().nullable(),
   privateNames: z.array(z.string()),
 });
@@ -80,14 +75,8 @@ export type NicheTurn = Readonly<{
   offer: NicheOffer | null;
   synthesis: SynthesisWrite;
   summary: string | null;
-  preferredName: string | false | null;
   searchTopic: string | null;
 }>;
-export const contactTurn: NicheTurn = {
-  reply: CONTACT_RECEIPT, offer: null, summary: null, preferredName: null, searchTopic: null,
-  synthesis: { accept: null, offer: null, clear: false, nicheReaction: "continue" },
-};
-
 const project = (value: string | null | undefined) => value ? redactNicheText(value) : null;
 const safeName = (value: unknown) => validNicheDescription(value) && project(value) === value ? value : null;
 
@@ -110,13 +99,11 @@ function validatedTurn(raw: RawTurn, context: NicheContext, observedSummary: str
   const parsedOffer = offerShape.safeParse(raw.offer);
   const proposed = parsedOffer.success ? parsedOffer.data : null;
   const niche = safeName(proposed?.niche);
-  const name = context.pendingSetup ? safeName(proposed?.publicName) : null;
   const understanding = fragment.safeParse(proposed?.summary);
   const offer = proposed && understanding.success && project(understanding.data) === understanding.data &&
-    (proposed.niche === null || niche) && (!context.pendingSetup || proposed.publicName === null || name) &&
-    (!context.pendingSetup?.publicNameRequired || context.pendingSetup.publicName || name) &&
+    (proposed.niche === null || niche) &&
     (!context.fixedNiche || niche === context.fixedNiche)
-    ? { summary: understanding.data, niche, publicName: name } : null;
+    ? { summary: understanding.data, niche } : null;
   const presentation = offer && presentOffer(offer);
   const shown = presentation || null;
 
@@ -137,17 +124,12 @@ function validatedTurn(raw: RawTurn, context: NicheContext, observedSummary: str
     ? "Não foi possível concluir a confirmação. A proposta e o contexto anterior foram preservados."
     : shown?.reply ?? safeReply(raw.reply) ?? (accepted ? "Recebi sua confirmação." : null);
   if (!reply) return null;
-  const preferredName = context.pendingSetup
-    ? safeName(raw.preferredName) ?? (raw.preferredName === false ? false : null) : null;
   const privateNames = z.array(z.string().trim().min(1).max(120)).max(16).safeParse(raw.privateNames);
   const searchTopic = !context.fixedNiche && !candidate && !shown && raw.accept == null && !clear &&
     typeof raw.searchTopic === "string" && privateNames.success
-    ? publicResearchTopic(raw.searchTopic.trim(), context, [
-      ...privateNames.data, ...(typeof preferredName === "string" ? [preferredName] : []),
-      ...(name ? [name] : []),
-    ]) : null;
+    ? publicResearchTopic(raw.searchTopic.trim(), context, privateNames.data) : null;
   return {
-    reply, offer: shown ? offer : null, summary: accepted ? summary ?? null : null, preferredName,
+    reply, offer: shown ? offer : null, summary: accepted ? summary ?? null : null,
     searchTopic,
     synthesis: {
       offer: shown?.range ?? null, accept: accepted?.id ?? null, clear,
@@ -158,13 +140,12 @@ function validatedTurn(raw: RawTurn, context: NicheContext, observedSummary: str
 
 export function prepareNicheTurn(context: NicheContext, observedSummary: string | null): Pick<OpenAiResponsesInput<NicheTurn>,
   "request" | "parseResponse" | "promptVersion" | "contractVersion"> {
-  const original = context.pendingSetup ? withoutWhatsAppField(context.message) : context.message;
-  const message = redactNicheText(original);
+  const message = redactNicheText(context.message);
   const history = context.history.map(({ role, content }) => ({
-    role, content: project(context.pendingSetup && role === "user" ? withoutWhatsAppField(content) : content),
+    role, content: project(content),
   })).filter(item => item.content);
   return {
-    promptVersion: NICHE_AGENT_PROMPT_VERSION, contractVersion: 6,
+    promptVersion: NICHE_AGENT_PROMPT_VERSION, contractVersion: 7,
     request: {
       instructions: NICHE_AGENT_INSTRUCTIONS,
       input: JSON.stringify({ ...context, message, history, summary: project(context.summary),
@@ -195,13 +176,12 @@ export function readNicheResearch(payload: unknown, limit: number) {
 }
 
 export async function requestNicheAgent(accountId: string, dialogueId: string, context: NicheContext, prior: string | null) {
-  if (context.pendingSetup && !withoutWhatsAppField(context.message)) return contactTurn;
   const environment = resolveOpenAiWorkloadEnvironment();
   const configuration = await resolveOpenAiProductWorkload("pending_setup_conversation", environment);
   if (!configuration.ok || environment === "unknown") return null;
   const financialContext = await readNicheDialogueCostContext(accountId, dialogueId, environment).catch(() => null);
   if (!financialContext) {
-    console.warn("d15e_niche_cost_context_unavailable", { journey: context.pendingSetup ? "pending_setup" : "account_niche" });
+    console.warn("d15e_niche_cost_context_unavailable", { journey: "account_niche" });
     return null;
   }
   const transport = {
@@ -214,7 +194,7 @@ export async function requestNicheAgent(accountId: string, dialogueId: string, c
   const prepared = prepareNicheTurn(context, prior);
   const turn = await requestOpenAiResponses({ ...transport, ...prepared, request: { ...prepared.request, ...limits } });
   if (!turn.ok) {
-    console.warn("d15e_niche_turn_unavailable", { journey: context.pendingSetup ? "pending_setup" : "account_niche", kind: turn.kind });
+    console.warn("d15e_niche_turn_unavailable", { journey: "account_niche", kind: turn.kind });
     return null;
   }
   const search = configuration.value.webSearch;

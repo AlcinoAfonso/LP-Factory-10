@@ -99,13 +99,11 @@ export function AccountSwitcherList({
             const disabled = isDisabledAt(idx);
             const displayName =
               acc.accountName ?? acc.accountSubdomain ?? "(sem nome)";
-            const status = acc.accountStatus as string;
+            const status = acc.accountStatus;
 
             const statusClass =
               status === "active"
                 ? "bg-state-success/10 text-state-success border-state-success/20"
-                : status === "pending_setup"
-                ? "bg-state-warning/10 text-state-warning border-state-warning/25"
                 : status === "inactive"
                 ? "bg-muted text-muted-foreground border-border"
                 : "bg-state-error/10 text-state-error border-state-error/20";

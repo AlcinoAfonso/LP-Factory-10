@@ -57,19 +57,16 @@ assert.doesNotMatch(
   page,
   /LandingPageWorkspace|OnboardingConfigurationJourney|OnboardingCompletionJourney|workspace_|edit_onboarding/,
 );
-assert.match(page, /PendingSetupConversation/);
+assert.doesNotMatch(loader + page, /PendingSetupConversation|loadPendingSetupConversation|journey\.view === "pending_setup"/);
 assert.match(page, /NicheResolutionCard/);
 assert.match(loader, /accountJourney\.mode === "blocked"\) return \{ view: "journey_unavailable" as const \}/);
 assert.match(loader, /if \(entitlementRead\.signal\.isCommerciallyEligible\) return \{ view: "base" as const \}/);
 assert.match(page, /journey\.view === "base"/);
 assert.ok(loader.indexOf("const entitlementRead = await readCommercialEntitlementSignal") < loader.indexOf("const [nicheResolution, taxonRead]"));
 assert.ok(loader.indexOf('signal.isCommerciallyEligible) return { view: "base"') < loader.indexOf("const [nicheResolution, taxonRead]"));
-assert.doesNotMatch(loader, /if \(isE1011PassageEnabled\(\)\)/);
 assert.doesNotMatch(loader + page, /loadFactualOnboarding|FactualOnboarding|factual_unavailable/);
 assert.match(page, /journey\.view === "journey_unavailable"/);
 assert.match(page, /Tentar novamente/);
-assert.doesNotMatch(page, /PendingSetupFirstSteps/);
-assert.doesNotMatch(loader, /loadPendingSetupConversation[\s\S]*accountStatus !== "active"[\s\S]*loadPendingSetupConversation/);
 assert.match(readFileSync(landingPageManagementDetail, "utf8"), /readLandingPageManagementDetail/);
 assert.equal(existsSync(legacyPreviewRoute), false);
 

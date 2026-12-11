@@ -17,3 +17,7 @@ export function resolveAgentBaseEnvironment(): AgentBaseEnvironment | null {
   if (environment !== "preview" && environment !== "production") return null;
   return isCommunicationResourcesEnabled() ? environment : null;
 }
+
+export function isE1011PassageEnabled(): boolean {
+  return process.env.E10_11_PASSAGE_ENABLED === "true";
+}

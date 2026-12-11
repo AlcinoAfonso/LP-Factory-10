@@ -68,12 +68,12 @@ export async function validateNicheConversationActions() {
           preferredName: null, searchTopic: null, synthesis: {
             offer: null, accept: null, clear: true, nicheReaction: "clear" as const } };
         if (context.fixedNiche) {
-          const offer = { summary: "A descrição vigente é " + context.fixedNiche + ".", niche: context.fixedNiche, publicName: null };
+          const offer = { summary: "A descrição vigente é " + context.fixedNiche + ".", niche: context.fixedNiche };
           const shown = presentOffer(offer);
-          return shown ? { reply: shown.reply, offer, summary: null, preferredName: null, searchTopic: null,
+          return shown ? { reply: shown.reply, offer, summary: null, searchTopic: null,
             synthesis: { offer: shown.range, accept: null, clear: false, nicheReaction: "continue" } } : null;
         }
-        return { reply: "Vamos conferir o público.", offer: null, summary: null, preferredName: null, searchTopic: null,
+        return { reply: "Vamos conferir o público.", offer: null, summary: null, searchTopic: null,
           synthesis: { offer: null, accept: null, clear: false, nicheReaction: "continue" } };
       },
     };
@@ -126,7 +126,7 @@ export async function validateNicheConversationActions() {
 
   // Follow the same displayed offer through clarification, assent and explicit withdrawal.
   stale = false; products = false; niche = { ...niche, confirmed: true };
-  const offer = { summary: "Cuidamos de jardins para condomínios.", niche: "Jardinagem para condomínios", publicName: null };
+  const offer = { summary: "Cuidamos de jardins para condomínios.", niche: "Jardinagem para condomínios" };
   const rendered = presentOffer(offer);
   assert.ok(rendered);
   const displayedId = crypto.randomUUID();
@@ -209,89 +209,6 @@ export async function validateNicheInterlocutorIdentity() {
   assert.equal(await adapter.readNicheInterlocutorName(accountId, ownerId), null, "authentication mismatch denies name");
   failed = true;
   assert.equal(await adapter.readNicheInterlocutorName(accountId, memberId), null, "failed lookup omits name");
-}
-
-export async function validatePendingConfirmedName() {
-  const accountId = crypto.randomUUID(), dialogueId = crypto.randomUUID(), assistantId = crypto.randomUUID();
-  const version = 3;
-  const acceptedName = "Jardins do Vale";
-  const proposed = { summary: "Cuida de jardins de condomínios.", niche: "Jardinagem para condomínios", publicName: null };
-  let state: Record<string, unknown> = { acceptedName };
-  let proposal: unknown = null;
-  let stage = "business_understanding";
-  const completions: { whatsapp?: string | null }[] = [];
-  let messages: { id: string; role: "assistant"; content: string }[] = [];
-  const commits: { nameReaction: string; reply: string; proposal: unknown; synthesis: { offer: object | null }; stage: string }[] = [];
-  const loader = nodeModule as unknown as { _load: (name: string, parent: unknown, isMain: boolean) => unknown };
-  const original = loader._load;
-  loader._load = function(name, parent, isMain) {
-    if (name === "server-only") return {};
-    if (name.includes("accountNicheResolutionUserAdapter")) return { getConfirmedOperationalNicheResolutionLabel: async () => null };
-    if (name === "next/cache") return { revalidatePath: () => {} };
-    if (name.includes("getAccessContext")) return { getAccessContext: async () =>
-      ({ account: { id: accountId, status: "pending_setup" }, member: { role: "owner", status: "active", userId: accountId } }) };
-    if (name.includes("accountOfficialNicheAdapter")) return {
-      readAccountOfficialNiche: async () => ({ ok: true, niche: null }),
-      getAccountOfficialNiche: async () => ({ confirmed: true }),
-    };
-    if (name.includes("accountTaxonomyAdapter")) return { readActivePrimaryAccountTaxon: async () => ({ ok: true, taxon: null }) };
-    if (name.includes("pending-setup/config")) return { isE1011PassageEnabled: () => true, isE1012AttendanceEnabled: () => true };
-    if (name.includes("pendingSetupConversationAdapter")) return {
-      claimPendingNicheTurn: async () => ({ version, replay: false }),
-      loadPendingSetupConversation: async () => ({ id: dialogueId, version, stage,
-        businessDisplayName: stage === "ready_to_complete" ? acceptedName : null,
-        accountContext: { summary: null, updatedAt: "1" },
-        dialogueState: state, attendanceProposal: proposal, messages }),
-      commitPendingNicheTurn: async (input: typeof commits[number]) => { commits.push(input); return true; },
-      completePendingSetup: async (input: typeof completions[number]) => { completions.push(input); return { ok: true }; },
-    };
-    if (name.includes("niche-agent/runtime")) return {
-      conversationalMessage: z.object({ account: z.string(), dialogueId: z.uuid(), version: z.number(), requestId: z.uuid(), content: z.string() }),
-      requestNicheAgent: async (_account: string, _dialogue: string, context: NicheContext) => {
-        if (context.message === "Pode explicar o nicho?") return { reply: "É a atividade principal e o público atendido.", offer: null,
-          summary: null, preferredName: null, searchTopic: null,
-          synthesis: { offer: null, accept: null, clear: false, nicheReaction: "continue" as const } };
-        if (context.message === "Sim.") {
-          return { reply: "Recebi sua confirmação.", offer: null,
-            summary: JSON.stringify({ confirmedUnderstanding: proposed.summary }), preferredName: null, searchTopic: null,
-            synthesis: { offer: null, accept: context.displayed?.id ?? null, clear: false, nicheReaction: "accept" as const } };
-        }
-        const shown = presentOffer(proposed);
-        return shown ? { reply: shown.reply, offer: proposed, summary: null, preferredName: null, searchTopic: null,
-          synthesis: { offer: shown.range, accept: null, clear: false, nicheReaction: "continue" as const } } : null;
-      },
-    };
-    return original.call(this, name, parent, isMain);
-  };
-  const action = await import("../../../app/a/[account]/pending-setup-actions").finally(() => { loader._load = original; });
-  const turn = { account: "qa-niche", dialogueId, requestId: crypto.randomUUID(), version, content: "Cuido de jardins, principalmente de condomínios." };
-  assert.equal((await action.conversePendingSetupAction(turn)).ok, true);
-  assert.equal(commits[0].nameReaction, "keep");
-  proposal = commits[0].proposal;
-  state = { acceptedName, synthesis: { ...commits[0].synthesis.offer, messageId: assistantId } };
-  messages = [{ id: assistantId, role: "assistant", content: commits[0].reply }];
-  assert.equal((await action.conversePendingSetupAction({ ...turn, requestId: crypto.randomUUID(), content: "Pode explicar o nicho?" })).ok, true);
-  assert.equal(commits[1].stage, "niche_confirmation");
-  assert.deepEqual(commits[1].proposal, proposal);
-  messages.push({ id: crypto.randomUUID(), role: "assistant", content: commits[1].reply });
-  assert.equal((await action.conversePendingSetupAction({ ...turn, requestId: crypto.randomUUID(), content: "Sim." })).ok, true);
-  assert.equal(commits[2].stage, "ready_to_complete");
-  assert.equal(commits[2].nameReaction, "keep");
-  stage = "ready_to_complete";
-  const complete = (phone?: string) => {
-    const form = new FormData();
-    form.set("account_subdomain", "qa-niche");
-    form.set("conversation_id", dialogueId);
-    form.set("expected_version", String(version));
-    if (phone !== undefined) form.set("whatsapp_contact", phone);
-    return action.completePendingSetupAction({ ok: true }, form);
-  };
-  assert.equal((await complete("(21) 99999-9876")).ok, true);
-  assert.equal(completions.at(-1)?.whatsapp, "(21) 99999-9876");
-  assert.equal((await complete()).ok, true);
-  assert.equal(completions.at(-1)?.whatsapp, null);
-  assert.equal((await complete("(21) 99")).ok, true, "incomplete number must not prevent completion");
-  assert.equal(completions.at(-1)?.whatsapp, null);
 }
 
 async function validateNicheProjectionAdapter(base: CommunicationBase, accountId: string, anotherUser: string) {

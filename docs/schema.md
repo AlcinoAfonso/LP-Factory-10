@@ -20,8 +20,8 @@
 1.1.1 Chaves, constraints e relacionamentos
 - PK: id uuid
 - UNIQUE: subdomain, domain, slug
-- Status: active | inactive | suspended | pending_setup
-- Coluna status: text; CHECK accounts_status_chk; NOT NULL; DEFAULT 'pending_setup'::text
+- Status: active | inactive | suspended.
+- Coluna status: text e NOT NULL. O CHECK accounts_status_chk exige um status explícito. O provisionamento confirmado grava active.
 - Coluna setup_completed_at: timestamptz; NULL (marcador técnico de setup concluído; write-once no MVP: set NULL → timestamp; sem overwrite; deprecated sem uso no gating/fluxo)
 - FK: owner_user_id → auth.users
 
@@ -630,7 +630,7 @@
 - account_niche_resolutions_ai_suggested_taxon_id_idx
 
 1.19A account_pending_setup_conversations
-
+- Residência histórica após E22.8. Preserva vínculos e contexto para Base, Header, Nicho e custos.
 1.19A.1 Chaves, constraints e relacionamentos
 - PK: id uuid; UNIQUE: (account_id, user_id).
 - FK composta: (account_id, user_id) → account_users(account_id, user_id) ON UPDATE CASCADE ON DELETE RESTRICT.
@@ -638,7 +638,7 @@
 - confirmation_kind: official | operational_fallback somente em niche_confirmation; NULL nos demais stages.
 - resolution_outcome: NULL antes de completed; official | operational_fallback na conclusão.
 - openai_call_count: smallint obrigatório, default 0 e domínio 0–3. Contador histórico do primeiro motor, sem escrita no runtime após a retirada da RPC em E22.8.
-- pending_turn_token e pending_turn_started_at são ambos NULL ou ambos preenchidos apenas durante reserva de turno em identity/business_understanding/niche_confirmation. As RPCs do atendimento conversacional usam lease de 6 minutos.
+- pending_turn_token e pending_turn_started_at são ambos NULL ou ambos preenchidos apenas durante reserva de turno em identity/business_understanding/niche_confirmation. O atendimento usava lease de 6 minutos.
 - preferred_name: NULL ou 1–80 caracteres sem controle ou `@`; business_display_name: NULL ou nome público explícito de 1–120 caracteres sem controle; business_context_text: NULL ou 1–4.000 caracteres; version >= 1.
 - attendance_proposal: jsonb nullable; CHECK account_pending_setup_attendance_proposal_chk permite NULL ou objeto JSON com até 16.000 bytes na representação textual.
 - preferred_name_declined: boolean NOT NULL DEFAULT false.
@@ -648,9 +648,9 @@
 - created_at <= updated_at; completed_at é NULL antes de completed e obrigatório/coerente na conclusão.
 
 1.19A.2 Segurança
-- Trigger Hub: não; somente evento app-level sanitizado de conclusão.
+- Trigger Hub ausente. O fluxo antigo emitia evento app-level sanitizado de conclusão.
 - RLS ativo, sem policies; acesso direto revogado de public, anon, authenticated e ai_readonly.
-- service_role: SELECT, INSERT e UPDATE.
+- service_role: SELECT. Privilégios de escrita retirados com os escritores exclusivos.
 - Migrations aplicadas: `20260920223653_e10_9_pending_setup_conversation.sql`, `20260921170115_e10_9_pending_setup_openai_call_counter.sql`, `20260928161504_e10_11_pending_setup_business_name.sql` e `20261007153217_e10_12_account_context_attendance.sql`; esta última acrescenta os campos e constraints do atendimento conversacional.
 
 1.19B account_pending_setup_messages
@@ -1245,7 +1245,7 @@
 - account_setup_completed_at (alias de accounts.setup_completed_at; deprecated sem uso no gating/fluxo)
 
 2.1.3 Assunções e filtros
-- allow=true só para conta active/pending_setup + membro ativo
+- allow=true somente para conta ativa com membro ativo.
 - allow é boolean estrito (COALESCE(..., false)) — nunca NULL
 2.1.4 Segurança
 - security_invoker = true
@@ -1304,7 +1304,8 @@
 - search_path: public (obrigatório)
 - Efeito: slug temporário acc-{uuid8}
 
-3.1.2 Pending Setup E10.9
+3.1.2 Histórico do Pending Setup E10.9
+- As funções desta subseção e das duas subseções seguintes pertencem às migrations históricas. A retirada operacional E22.8 remove os escritores exclusivos e mantém as leituras 1.19A–1.19D.
 - `start_account_pending_setup_v1(uuid, uuid, text) → uuid`: início idempotente por relação conta/usuário e primeira pergunta code-owned.
 - `complete_account_pending_setup_v1(uuid, uuid, uuid, bigint, text) → boolean`: exige conta ainda pending_setup, estado terminal válido e sem reserva; official requer taxon primário ativo, enquanto operational_fallback exige confirmação, ausência de seleção/vínculo oficial e descrição operacional; conclui a conversa e promove `accounts.status` para active na mesma transação, sem tocar entitlement. Idempotência em conta active vale somente para conversa já completed.
 - `set_account_pending_setup_business_name_v1(uuid, uuid, uuid, text, bigint) → bigint`: persiste nome público explícito na conversa pronta para conclusão, com owner ativo, conta pending_setup e controle otimista de versão.
