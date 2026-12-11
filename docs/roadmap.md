@@ -651,7 +651,7 @@
 - Catálogo/pesquisa: Schema 1.11–1.19 e referências 10.5.2. Comercial exige pesquisas v1 ativas business_buyer/end_customer e itens ativos strategic_core/lp_overview/lp_sections/seo.
 
 10.5.4 Resolução determinística e IA
-- Determinístico antes da IA complementar; confirmação, proveniência e restrições em docs/base-tecnica.md — 3.14.5 e docs/automations.md — 3.5.
+- Confirmação, proveniência e restrições em docs/base-tecnica.md — 3.14.5. Atendimento vigente em 10.12.7 e prova administrativa do resolvedor legado em docs/automations.md — 3.5.
 
 10.5.5 Confirmação pelo usuário
 - Card só em active sem primário e com resolução acionável: confirmar, escolher ou reescrever; fallback sem vínculo inventado.
@@ -753,7 +753,7 @@
 
 10.9.1 Objetivo e status
 - Objetivo: setup sem entitlement.
-- Status: legado operacional em Production. Após o apply de E22.8, restrito a contas pendentes preexistentes.
+- Status: operacional em Production para contas pendentes preexistentes a E22.8.
 
 10.9.2 Registros do recorte
 - Banco:
@@ -870,7 +870,7 @@
 
 10.12.1 Objetivo e status
 - Objetivo: entender negócio/necessidade, orientar e definir próximo passo.
-- Status: operacional em Preview/Production, restrito a contas pendentes preexistentes após o apply de E22.8. Depende de E10.13. Agente Nicho na conta ativa segue 10.12.7.
+- Status: operacional em Preview/Production para contas pendentes preexistentes a E22.8. Depende de E10.13. Agente Nicho na conta ativa segue 10.12.7.
 
 10.12.2 Registros do recorte
 - Banco:
@@ -1382,7 +1382,7 @@
 - pending_setup → conversa E10.9/E10.12; active → jornada E10.11. inactive/suspended → bloqueio público reversível/administrativo. Conta e membership devem permitir acesso; contrato Base Técnica 5.1.1/5.4.
 
 16.1.4 Transição implementada
-- Após o apply de E22.8, a primeira conta é criada ativa após confirmar e-mail, com vínculo owner ativo. Contas pendentes preexistentes usam a conclusão transacional E10.9–E10.12. Billing, trial, pagamento e entitlement não mudam status.
+- A primeira conta é criada ativa após confirmar e-mail, com vínculo owner ativo (E22.8). Contas pendentes preexistentes usam a conclusão transacional E10.9–E10.12. Billing, trial, pagamento e entitlement não mudam status.
 
 16.1.5 UX dos bloqueios
 - Limpar última conta best effort, sem trocar silenciosamente; bloqueios oferecem troca/login e e-mail (inativa) ou suporte (suspensa).
@@ -2347,7 +2347,7 @@
 
 22.8.1 Objetivo e status
 - Objetivo: retirar exclusivos do legado comercial e desacoplar o cadastro confirmado do Pending Setup.
-- Status: código e migrations preparados. Apply e validação hospedada pendentes. Retirada das superfícies de contratação depende de substituição comprovada em D17/D22.
+- Status: retirada independente aplicada e publicada em Production. Retirada das superfícies de contratação depende de substituição comprovada em D17/D22.
 
 22.8.2 Registros do recorte
 - Banco:
@@ -2364,8 +2364,8 @@
   - Provisionamento e dados compartilhados: `docs/schema.md` — 3.3.3 e 1.19A–1.19D.
 
 22.8.3 Cadastro e continuidade
-- Status: aguardando apply e prova de cadastro hospedada.
-- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. Pending Setup residual depende da validação da transição e do destino das contas preexistentes.
+- Status: QA em Production confirmou cadastro por e-mail, conta e owner ativos, ausência de direito comercial automático e abertura do checkout Stripe de teste após novo login.
+- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. A retirada do Pending Setup residual depende do destino das contas preexistentes e de um caminho que preserve seu contexto e continuidade.
 - Preservar os leitores de contexto concluído da Base e do Header, Diálogo, Mensagens, Summary, nicho da conta ativa, LP e custos conforme os consumidores vigentes.
 
 22.8.4 Retirada condicionada

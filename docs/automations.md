@@ -47,16 +47,10 @@
 3.3.2 Update — ChatGPT + MCP
 - Sem continuidade operacional após a retirada do MCP; nenhum substituto criado.
 
-3.5 Resolver IA de Nicho no pending_setup
-- Objetivo/status: resolvedor complementar implementado no onboarding server-side; matching determinístico precede a IA e governa o escalonamento. Não é o atendimento E10.12 de 3.11.
-- Uso: turno ambíguo da conversa legada E10.9 em continuePendingSetupConversationAction, após autorização owner e reserva otimista. Sem intervenção durante a chamada.
-- Resultado: saída estruturada reduzida a confirm_official, ask_clarifying_question ou unresolved_fallback, com no máximo uma pergunta code-owned por turno. Resolução, modelo, schema e estado persistidos em account_niche_resolutions.
-- Confirmação: sugestão oficial exige ação humana, candidato ativo/permitido revalidado e user_confirmed_ai; a automação não grava account_taxonomy. Vínculo automático permanece restrito à alta confiança determinística pelo consumidor competente.
-- Falha: configuração ausente, recusa, timeout ou erro registra skipped/failed e mantém retry ou nova explicação disponíveis. Somente ausência semântica legítima permite fallback operacional, confirmado por ação humana inequívoca.
-- Transporte/logs: Responses API/Structured Outputs estritos; projeção recente, limitada e sanitizada, store:false, background:false e deadline; sem tools, conversation ou previous_response_id. Logs só de status, contagens e correlação, sem prompt/resposta completa.
-- Limites: não cria/aprova taxon ou alias; sem retry automático, loop, Agents SDK, Sandbox Agents, job, fila ou recorrência. Não substitui matching determinístico.
-- Aplicação funcional no roadmap: `docs/roadmap.md` — E10.5.6.5.
-- Referências: `docs/base-tecnica.md` — 3.14.5; `docs/platform-config.md` — 3.5; action `app/a/[account]/pending-setup-actions.ts`; adapters `lib/onboarding/niche-resolution/adapters/openAiResolver.ts` e `lib/onboarding/niche-resolution/adapters/accountNicheResolutionAdapter.ts`; confiança em `lib/onboarding/niche-resolution/deterministicConfidence.ts`.
+3.5 Resolvedor complementar legado de nicho
+- Uso vigente no repositório: adapter de Responses API com Structured Outputs e dispatch da prova administrativa E21. A versão ativa do Agente Nicho segue 3.11.
+- Limites: a prova valida a resposta sem gravar taxons, aliases ou vínculos. Revisões, ativações e custos históricos seguem `docs/platform-config.md` — 3.5.
+- Referências: `lib/onboarding/niche-resolution/adapters/openAiResolver.ts` e `app/admin/(protected)/workloads-openai/_proof.ts`.
 
 3.6 Apply versionado de migrations no Supabase
 - Objetivo/status: apply versionado automático após merge autorizado, limitado às migrations pendentes da entrega; sem manutenção de escopos por funcionalidade.
