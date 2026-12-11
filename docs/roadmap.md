@@ -2352,9 +2352,11 @@
 22.8.2 Registros do recorte
 - Banco:
   - Ajustados: `public.ensure_first_account_for_current_user()`.
-  - Excluídos: `accounts.plan_id`, `idx_accounts_plan_id`, `accounts_plan_id_fkey`, `v_account_effective_limits`, `v_account_effective_limits_secure`, `get_account_effective_limits(uuid)`, `plan_limit_is_unlimited(integer)` e `plan_limit_value(integer)`.
+  - Excluídos:
+    - `accounts.plan_id`, `idx_accounts_plan_id`, `accounts_plan_id_fkey`, `v_account_effective_limits`, `v_account_effective_limits_secure`, `get_account_effective_limits(uuid)`, `plan_limit_is_unlimited(integer)` e `plan_limit_value(integer)`.
+    - `append_account_pending_setup_turn_v1`, `claim_account_pending_setup_openai_call_v1`, `claim_account_pending_setup_turn_v1`, `commit_account_pending_setup_turn_v2`, `complete_account_pending_setup_attendance_v1`, `discard_account_pending_setup_proposal_v2` e `set_account_pending_setup_preferred_name_v1`.
 - Repositório:
-  - Criados: `supabase/migrations/20261211150122_d17a_activate_confirmed_accounts.sql`, `supabase/migrations/20261211150213_d17a_retire_unused_legacy_plan_limits.sql` e `supabase/tests/d17a_activate_confirmed_accounts.test.sql`.
+  - Criados: `supabase/migrations/20261211150122_d17a_activate_confirmed_accounts.sql`, `supabase/migrations/20261211150213_d17a_retire_unused_legacy_plan_limits.sql`, `supabase/migrations/20261211152353_d17a_retire_unused_pending_setup_rpcs.sql`, `supabase/tests/d17a_activate_confirmed_accounts.test.sql` e `supabase/tests/d17a_retire_unused_pending_setup_rpcs.test.sql`.
   - Ajustados: `lib/access/adapters/accountAdapter.ts`, `lib/access/getAccessContext.ts`, `lib/access/types.ts` e `package.json`.
   - Excluídos: `lib/access/plan.ts` e `lib/commercial-capabilities/`.
 - Referências:
