@@ -97,6 +97,7 @@ function ComparisonPanels({ versions, selected, other, previewBase, pageName }: 
               aria-pressed={visible === slot} className="min-h-11 justify-start gap-2 aria-pressed:border-primary aria-pressed:bg-muted"
               onClick={() => setVisible(slot)}>
               <span aria-hidden="true">{visible === slot ? "⌄" : "›"}</span> Versão {pair[slot].version_number}
+              {visible === slot && <span aria-hidden="true" className="ml-auto size-2 rounded-full bg-state-success" />}
             </Button>
           ))}
         </div>

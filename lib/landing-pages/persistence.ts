@@ -375,20 +375,22 @@ export async function withLandingPageSaveLease<T>(
 export async function recoverLandingPageVersion(account: string, landingPageId: string, sourceId: string, versionId: string) {
   const writer = await requireAccess(account, true);
   const id = normalizeId(landingPageId);
-  const source = await loadVersion(writer.client, writer.accountId, id, normalizeId(sourceId));
+  const sourceVersionId = normalizeId(sourceId);
+  const identity = await loadIdentity(writer.client, writer.accountId, id);
+  if (!identity || !identity.historyAvailable) throw new Error("landing_page_history_unavailable");
+  const existing = await loadVersion(writer.client, writer.accountId, id, normalizeId(versionId), true);
+  if (existing) {
+    if (existing.created_by !== writer.actorId || existing.version_origin !== "recovery" ||
+        existing.recovered_from_version_id !== sourceVersionId) {
+      throw new Error("landing_page_version_conflict");
+    }
+    return { id: existing.id, versionNumber: existing.version_number };
+  }
+  if (identity.latestVersion?.id === sourceVersionId) throw new Error("landing_page_source_is_latest");
+  const source = await loadVersion(writer.client, writer.accountId, id, sourceVersionId);
   if (!source) throw new Error("landing_page_not_found");
 
   return withLandingPageSaveLease(writer, id, async () => {
-    const identity = await loadIdentity(writer.client, writer.accountId, id);
-    if (!identity || !identity.historyAvailable) throw new Error("landing_page_history_unavailable");
-    if (identity.latestVersion?.id === source.id) throw new Error("landing_page_source_is_latest");
-    const existing = await loadVersion(writer.client, writer.accountId, id, normalizeId(versionId), true);
-    if (existing) {
-      if (existing.created_by !== writer.actorId || existing.recovered_from_version_id !== source.id) {
-        throw new Error("landing_page_version_conflict");
-      }
-      return { id: existing.id, versionNumber: existing.version_number };
-    }
     const files = await readLandingPageVersionFiles(writer, id, source);
     if (!files) throw new Error("landing_page_files_missing");
     // Copy the saved bytes unchanged, including files accepted by older versions of the viewer.

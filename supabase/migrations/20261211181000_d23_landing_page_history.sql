@@ -150,10 +150,6 @@ begin
   if not found then
     raise exception 'landing_page_not_found' using errcode = 'P0002';
   end if;
-  if page_status = 'archived' then
-    raise exception 'landing_page_archived' using errcode = '55000';
-  end if;
-
   select * into source_version from public.account_landing_page_records
    where account_id = p_account_id and landing_page_id = p_landing_page_id
      and id = p_source_id and version_number is not null;
@@ -168,6 +164,9 @@ begin
       return existing.version_number;
     end if;
     raise exception 'landing_page_version_conflict' using errcode = '23505';
+  end if;
+  if page_status = 'archived' then
+    raise exception 'landing_page_archived' using errcode = '55000';
   end if;
 
   select max(version_number) into latest_number

@@ -141,6 +141,10 @@ try {
 
   assert.equal(await archive(true), "archived");
   assert.equal(await archive(true), "archived");
+  assert.equal(await recover(), 3);
+  await assert.rejects(recover(recovered, first, owner), /landing_page_version_conflict/);
+  await assert.rejects(recover(recovered, second), /landing_page_version_conflict/);
+  assert.equal(await scalar("select count(*)::int from public.audit_logs where record_id=$1", [recovered]), 1);
   await assert.rejects(lease(leaseOne, true), /landing_page_archived/);
   await assert.rejects(recover(fourth), /landing_page_archived/);
   await assert.rejects(scalar("select public.rename_account_landing_page_v1($1,$2,$3,'Novo nome')",
