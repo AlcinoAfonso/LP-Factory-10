@@ -349,7 +349,7 @@ export async function readLandingPageVersion(
 }
 
 export async function withLandingPageSaveLease<T>(
-  writer: LandingPageWriteAuthority, landingPageId: string, save: () => Promise<T>,
+  writer: LandingPageWriteAuthority, landingPageId: string, save: () => Promise<T>, readConfirmed: () => Promise<T | null>,
 ) {
   const args = {
     p_account_id: writer.accountId, p_landing_page_id: normalizeId(landingPageId), p_actor_id: writer.actorId,
@@ -358,7 +358,12 @@ export async function withLandingPageSaveLease<T>(
   const { data, error } = await writer.client.rpc("set_landing_page_manual_save_lease_v1", { ...args, p_active: true });
   // The pre-migration schema only supports drafts. Existing manual saves keep working during rollout.
   if (error?.code === "PGRST202" || error?.code === "42883") return save();
-  if (error?.message === "landing_page_archived") throw new Error(error.message);
+  if (error?.message === "landing_page_archived") {
+    // A concurrent request can commit and release its lease before this request acquires one.
+    const confirmed = await readConfirmed();
+    if (confirmed !== null) return confirmed;
+    throw new Error(error.message);
+  }
   if (error || data !== true) throw new Error("landing_page_save_failed");
   try {
     return await save();
@@ -378,14 +383,19 @@ export async function recoverLandingPageVersion(account: string, landingPageId: 
   const sourceVersionId = normalizeId(sourceId);
   const identity = await loadIdentity(writer.client, writer.accountId, id);
   if (!identity || !identity.historyAvailable) throw new Error("landing_page_history_unavailable");
-  const existing = await loadVersion(writer.client, writer.accountId, id, normalizeId(versionId), true);
-  if (existing) {
+
+  async function readConfirmed() {
+    const existing = await loadVersion(writer.client, writer.accountId, id, normalizeId(versionId), true);
+    if (!existing) return null;
     if (existing.created_by !== writer.actorId || existing.version_origin !== "recovery" ||
         existing.recovered_from_version_id !== sourceVersionId) {
       throw new Error("landing_page_version_conflict");
     }
     return { id: existing.id, versionNumber: existing.version_number };
   }
+
+  const confirmed = await readConfirmed();
+  if (confirmed) return confirmed;
   if (identity.latestVersion?.id === sourceVersionId) throw new Error("landing_page_source_is_latest");
   const source = await loadVersion(writer.client, writer.accountId, id, sourceVersionId);
   if (!source) throw new Error("landing_page_not_found");
@@ -398,7 +408,7 @@ export async function recoverLandingPageVersion(account: string, landingPageId: 
       versionId, suggestedName: source.suggested_name, nicheDescription: source.niche_description,
       tasks: source.tasks, contextSnapshot: source.context_snapshot, origin: "recovery", entryFile: source.entry_file, files,
     }, source.id);
-  });
+  }, readConfirmed);
 }
 
 export async function readLandingPageVersionFiles(writer: LandingPageWriteAuthority, landingPageId: string, version: Version) {

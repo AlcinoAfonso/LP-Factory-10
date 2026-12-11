@@ -25,7 +25,8 @@ if (native) {
 }
 const fixture = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const [account, otherAccount, owner, editor, viewer, otherOwner, page, otherPage, first, second, recovered,
-  leaseOne, leaseTwo, fourth, pending, generation] = Array.from({ length: 16 }, (_, index) => fixture(index + 1));
+  leaseOne, leaseTwo, fourth, pending, generation, concurrentRecovery] =
+  Array.from({ length: 17 }, (_, index) => fixture(index + 1));
 const rows = async (sql, args) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args) => Object.values((await rows(sql, args))[0])[0];
 const archive = (archived, actor = editor, tenant = account) => scalar(
@@ -200,6 +201,19 @@ try {
       await concurrent.query("commit");
       await assert.rejects(archive(true), /landing_page_busy/);
       await lease(leaseOne, false);
+
+      await stage(concurrentRecovery);
+      await concurrent.query("begin");
+      await concurrent.query("select public.recover_account_landing_page_version_v1($1,$2,$3,$4,$5)",
+        [account, page, editor, first, concurrentRecovery]);
+      assert.equal(await scalar("select count(*)::int from public.account_landing_page_records where id=$1",
+        [concurrentRecovery]), 0);
+      await concurrent.query("commit");
+      await archive(true);
+      await assert.rejects(lease(leaseOne, true), /landing_page_archived/);
+      assert.equal(await recover(concurrentRecovery), 5);
+      assert.equal(await scalar("select count(*)::int from public.audit_logs where record_id=$1",
+        [concurrentRecovery]), 1);
       console.log("D23 concurrent claim, archive and save checks passed.");
     } finally {
       await concurrent.end();

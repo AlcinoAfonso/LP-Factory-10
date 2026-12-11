@@ -13,12 +13,15 @@ export async function saveManualEdit(account: string, landingPageId: string, sou
   if (!source) throw new Error("landing_page_not_found");
   const versionId = manualEditVersionId(write.accountId, write.actorId, landingPageId.toLowerCase(), source.id, requestId.toLowerCase());
   const fingerprint = manualEditFingerprint(changes);
-  const existing = await readLandingPageVersion(write, landingPageId, versionId);
-  if (existing) {
+  async function readConfirmed() {
+    const existing = await readLandingPageVersion(write, landingPageId, versionId);
+    if (!existing) return null;
     if (existing.created_by !== write.actorId || existing.version_origin !== "manual_edit" ||
         existing.context_snapshot.manualEditRequestFingerprint !== fingerprint) throw new Error("landing_page_version_conflict");
     return { id: existing.id, versionNumber: existing.version_number };
   }
+  const confirmed = await readConfirmed();
+  if (confirmed) return confirmed;
 
   return withLandingPageSaveLease(write, landingPageId, async () => {
     const originals = await readLandingPageVersionFiles(write, landingPageId, source);
@@ -40,5 +43,5 @@ export async function saveManualEdit(account: string, landingPageId: string, sou
       entryFile: source.entry_file,
       files,
     });
-  });
+  }, readConfirmed);
 }
