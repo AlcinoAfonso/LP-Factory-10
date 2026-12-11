@@ -17,15 +17,20 @@ export function imageDigest(bytes: Uint8Array) {
 export function imageDigestsInFile(bytes: Uint8Array): readonly string[] {
   const digests = new Set([imageDigest(bytes)]);
   const content = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
-  for (const [, metadata, payload] of content.matchAll(/data:(image\/[a-z0-9.+-]+(?:;[a-z0-9=._+-]+)*),([^\s"'<>\x60)]+)/gi)) {
-    const raw = Buffer.from(payload.replace(/%([0-9a-f]{2})/gi,
-      (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), "latin1");
-    if (!metadata.toLowerCase().endsWith(";base64")) {
-      digests.add(imageDigest(raw));
-      continue;
+  for (const [, metadata, payload] of content.matchAll(/data:(image\/[a-z0-9.+-]+(?:;[a-z0-9=._+-]+)*),([^\s"'<>\x60]+)/gi)) {
+    // A closing parenthesis terminates an unquoted CSS url(), but is legal in a quoted URI.
+    const closing = payload.indexOf(")");
+    const candidates = closing > 0 ? [payload, payload.slice(0, closing)] : [payload];
+    for (const candidate of candidates) {
+      const raw = Buffer.from(candidate.replace(/%([0-9a-f]{2})/gi,
+        (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), "latin1");
+      if (!metadata.toLowerCase().endsWith(";base64")) {
+        digests.add(imageDigest(raw));
+        continue;
+      }
+      const encoded = raw.toString("latin1");
+      if (/^[a-z0-9+/]+={0,2}$/i.test(encoded)) digests.add(imageDigest(Buffer.from(encoded, "base64")));
     }
-    const encoded = raw.toString("latin1");
-    if (/^[a-z0-9+/]+={0,2}$/i.test(encoded)) digests.add(imageDigest(Buffer.from(encoded, "base64")));
   }
   return [...digests];
 }

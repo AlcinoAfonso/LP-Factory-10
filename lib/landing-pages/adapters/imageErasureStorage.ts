@@ -51,6 +51,6 @@ export async function withImageWriteGate<T>(client: Pick<SupabaseClient, "storag
     return await operation();
   } finally {
     const release = await bucket.remove([key]);
-    if (release.error) throw new Error("image_erasure_gate_release_failed");
+    if (release.error || await exactStorageObject(bucket, key)) throw new Error("image_erasure_gate_release_failed");
   }
 }

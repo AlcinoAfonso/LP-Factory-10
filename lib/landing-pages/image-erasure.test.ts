@@ -18,7 +18,7 @@ const otherPageVersion = uuid(7);
 const restoredVersion = uuid(8);
 const item = uuid(9);
 const actor = uuid(10);
-const photo = Buffer.from("test photo with distinct contents");
+const photo = Buffer.from("test photo with (distinct) contents");
 const digest = imageDigest(photo);
 const png = "image/png";
 const html = "text/html";
@@ -40,6 +40,7 @@ function fixture() {
     source: { type: "link", url: "https://example.com/other.png" } };
   let versioning = "DISABLED";
   let failDeletion = false;
+  let leaveErasureGate = false;
   let onUpload: ((key: string) => Promise<void>) | undefined;
   let appendCount = 0;
   let base = { version: 1, sections_json: { photos: { format: "material_items", origin: "user_confirmed",
@@ -127,7 +128,7 @@ function fixture() {
           },
           remove: async (keys: string[]) => {
             if (failDeletion && keys.includes(manualKey)) return { error: true };
-            keys.forEach(key => files.delete(full(key)));
+            keys.filter(key => !leaveErasureGate || !key.endsWith("/erasing")).forEach(key => files.delete(full(key)));
             return { error: null };
           },
         };
@@ -137,6 +138,7 @@ function fixture() {
   return { client, files, put, records, untouched, base: () => base,
     setVersioning: (next: string) => { versioning = next; },
     setDeletionFailure: (value: boolean) => { failDeletion = value; },
+    setLeaveErasureGate: (value: boolean) => { leaveErasureGate = value; },
     setUploadHook: (hook: (key: string) => Promise<void>) => { onUpload = hook; },
     appends: () => appendCount };
 }
@@ -181,6 +183,10 @@ test("DC-12 inventories across pages, denies recovery of erased bytes and saves 
   f.put(landingPageFilesBucket, embedded, `a{background:url(data:image/png,${encodedPhoto})}`, "text/css");
   await assert.rejects(eraseLandingPageImage(client, { ...request, apply: true }), /image_erasure_embedded_copy/);
   f.files.delete(storageKey(embedded));
+  const quoted = `${version}/inline.html`;
+  f.put(landingPageFilesBucket, quoted, `<img src="data:image/png,${encodedPhoto.replaceAll("%29", ")")}">`, html);
+  await assert.rejects(eraseLandingPageImage(client, { ...request, apply: true }), /image_erasure_embedded_copy/);
+  f.files.delete(storageKey(quoted));
   const opaqueCopy = `${account}/${anotherPage}/${otherPageVersion}/assets/copy.dat`;
   f.put(landingPageFilesBucket, opaqueCopy, photo, "application/octet-stream");
 
@@ -249,4 +255,6 @@ test("DC-12 inventories across pages, denies recovery of erased bytes and saves 
     { state: "verified", baseReferences: 0, baseFiles: 0, versionFiles: 1 });
   assert.equal(f.files.has(storageKey(`${account}/${page}/${concurrentId}/${concurrentPath}`)), false);
   assert.equal(f.appends(), 2);
+  f.setLeaveErasureGate(true);
+  await assert.rejects(eraseLandingPageImage(client, concurrentRequest), /image_erasure_gate_release_failed/);
 });
