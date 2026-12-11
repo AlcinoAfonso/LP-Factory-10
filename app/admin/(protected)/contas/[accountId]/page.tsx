@@ -8,6 +8,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { formatAdminDate, formatPercent } from "@/lib/admin/adminFormat";
 import { getAdminManualCommercialEntitlementState } from "@/lib/admin/adapters/adminCommercialEntitlementsAdapter";
 import { getAdminAccountDetail } from "@/lib/admin/adapters/adminReadOnlyAdapter";
+import { requireSuperAdmin } from "@/lib/access/guards";
+import { ImageErasureCard } from "./ImageErasureCard";
 import {
   cancelManualCommercialEntitlementAction,
   grantManualCommercialEntitlementAction,
@@ -24,9 +26,10 @@ type AdminAccountDetailPageProps = {
 export default async function AdminAccountDetailPage({ params, searchParams }: AdminAccountDetailPageProps) {
   const { accountId } = await params;
   const paramsValue = (await searchParams) ?? {};
-  const [account, manualEntitlement] = await Promise.all([
+  const [account, manualEntitlement, imageErasureAccess] = await Promise.all([
     getAdminAccountDetail(accountId),
     getAdminManualCommercialEntitlementState(accountId),
+    requireSuperAdmin(),
   ]);
 
   if (!account) notFound();
@@ -223,6 +226,10 @@ export default async function AdminAccountDetailPage({ params, searchParams }: A
           </form>
         ) : null}
       </section>
+      {imageErasureAccess.allowed && (
+        <ImageErasureCard accountId={account.id} accountSubdomain={account.subdomain}
+          accountLabel={[account.name, account.subdomain].filter(Boolean).join(" · ")} />
+      )}
     </div>
   );
 }

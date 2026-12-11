@@ -241,6 +241,12 @@ test("lost acceptance, delayed callback, transient Storage failure and duplicate
     return query;
   },
   storage: { from: (bucket: string) => {
+    if (bucket === "landing-page-version-files") {
+      return { list: async (prefix: string) => {
+        assert.equal(prefix, `${accountId}/_image-erasure/digests`);
+        return { data: [], error: null };
+      } };
+    }
     assert.equal(bucket, "communication-base-assets");
     return { download: async (path: string) => {
       assert.equal(path, assetPath);
