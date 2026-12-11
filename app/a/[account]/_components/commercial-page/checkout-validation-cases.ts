@@ -55,7 +55,7 @@ const cases: readonly Readonly<{ name: string; run: () => void | Promise<void> }
   {
     name: 'rejects every non-active account before checkout',
     run: () => {
-      for (const accountStatus of ['pending_setup', 'inactive', 'suspended'] as const) {
+      for (const accountStatus of ['inactive', 'suspended'] as const) {
         assert.deepEqual(
           decideCheckoutAccess({
             accountStatus,
@@ -136,7 +136,7 @@ const cases: readonly Readonly<{ name: string; run: () => void | Promise<void> }
       let checkoutCalls = 0;
       const blockedDecisions = [
         decideCheckoutAccess({
-          accountStatus: 'pending_setup',
+          accountStatus: 'suspended',
           membershipStatus: 'active',
           actorRole: 'owner',
         }),

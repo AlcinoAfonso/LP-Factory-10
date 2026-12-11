@@ -179,7 +179,7 @@ export async function validateOccurrenceIntegrations() {
         const result = parseResponse({ status: "completed", output: [{ type: "message", role: "assistant",
           content: [{ type: "output_text", text: JSON.stringify(turn === 1 ? {
             offer: { summary: "A empresa mantém jardins de condomínios residenciais.",
-              niche: "Manutenção de jardins para condomínios", publicName: "Jardins do Vale" },
+              niche: "Manutenção de jardins para condomínios" },
           } : { reply: "Entendido.", accept: displayed?.id ?? null }) }] }] });
         return result.ok ? { ...result, responseId: "resp_proof", latencyMs: 1 } : result;
       },
@@ -288,31 +288,26 @@ export async function validateOccurrenceIntegrations() {
     assert.equal(await readNicheDialogueCostContext(accountId, dialogueId, "development"), null);
     testFinancialAdmission = false;
 
-    const { completePendingSetup } = await import("../onboarding/pending-setup/adapters/pendingSetupConversationAdapter");
     const { commitNicheConversation } = await import("../onboarding/niche-resolution/adapters/accountNicheDialogueAdapter");
-    const pending = { accountId, userId: accountId, conversationId: dialogueId, expectedVersion: 1, resolutionOutcome: "official" as const };
     const active = { accountId, userId: accountId, dialogueId: otherDialogue, expectedVersion: 1, turnToken: accountId,
       reply: "Resposta", proposal: null, summary: null, observedSummary: null, observedSummaryUpdatedAt: "",
       acceptedProposal: null,
       synthesis: { accept: null, clear: false, offer: null, nicheReaction: "continue" },
     } satisfies Parameters<typeof commitNicheConversation>[0];
-    assert.equal((await completePendingSetup(pending)).ok, false);
     commit = { data: { confirmed: false }, error: null };
     assert.equal(await commitNicheConversation(active), true);
     assert.equal(closeCalls.length, 0);
-    commit = { data: true, error: null };
-    assert.equal((await completePendingSetup(pending)).ok, true);
     commit = { data: { confirmed: true }, error: null };
     assert.equal(await commitNicheConversation(active), true);
     commit = { data: null, error: { code: "40001" } };
     assert.equal(await commitNicheConversation(active), false);
-    assert.equal(closeCalls.length, 2);
+    assert.equal(closeCalls.length, 1);
     commit = { data: { confirmed: true }, error: null };
     closureFails = true;
     assert.equal(await commitNicheConversation(active), true);
     closureFails = false;
     assert.deepEqual(closeCalls.splice(0).map(call => call.p_occurrence_id),
-      [dialogueId, otherDialogue, otherDialogue].map(eventId => resolveOpenAiOccurrenceId(
+      [otherDialogue, otherDialogue].map(eventId => resolveOpenAiOccurrenceId(
         clientOpenAiCostContext(accountId, { kind: "niche_resolution", eventId }), "preview",
       )));
 
@@ -379,10 +374,10 @@ export async function validateOccurrenceIntegrations() {
     const { runOpenAiCandidateProof } = await import("../../app/admin/(protected)/workloads-openai/_proof");
     const beforeProof = closeCalls.length;
     assert.equal((await runOpenAiCandidateProof(configuration, "preview", secret, "proof-request")).ok, true);
-    assert.deepEqual([...proofTurns.values()], [2, 2]);
+    assert.deepEqual([...proofTurns.values()], [2]);
     proofProviderFails = true;
     assert.deepEqual(await runOpenAiCandidateProof(configuration, "preview", secret, "proof-failure"), { ok: false, code: "provider" });
-    assert.deepEqual([...proofTurns.values()], [2, 2, 1]);
+    assert.deepEqual([...proofTurns.values()], [2, 1]);
     assert.deepEqual(closeCalls.slice(beforeProof).map(call => call.p_occurrence_id).sort(), [...proofTurns.keys()].sort());
     assert.ok(closeCalls.slice(beforeProof).every(call => call.p_execution_origin === "administrative_proof"));
 

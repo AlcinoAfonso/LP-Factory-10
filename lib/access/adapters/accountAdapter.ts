@@ -47,7 +47,7 @@ export type MemberInfo = {
 /** Normalização */
 const ROLES = ["owner", "admin", "editor", "viewer"] as const;
 const MSTAT = ["pending", "active", "inactive", "revoked"] as const;
-const ASTAT = ["active", "inactive", "suspended", "pending_setup"] as const;
+const ASTAT = ["active", "inactive", "suspended"] as const;
 
 export const normalizeRole = (s?: string): MemberRole => {
   const v = (s ?? "").toLowerCase().trim();
@@ -65,7 +65,7 @@ export const normalizeAccountStatus = (s?: string): AccountStatus => {
   const v = (s ?? "").toLowerCase().trim();
   return (ASTAT as readonly string[]).includes(v)
     ? (v as AccountStatus)
-    : "active";
+    : "inactive";
 };
 
 /** Utilitários */

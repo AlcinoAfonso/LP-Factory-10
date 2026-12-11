@@ -208,37 +208,31 @@ async function proveNicheAgent(
       baselineReference: "d15e_conversational_niche",
     });
   };
-  let providerRequestId: string | null = null;
-  let latencyMs = 0;
-  for (const pendingSetup of [true, false]) {
-    const occurrenceId = crypto.randomUUID();
-    try {
-      const context: NicheContext = {
-        history: [], summary: null, displayed: null,
-        businessContext: "Jardins do Vale oferece manutenção de jardins para condomínios residenciais.",
-        officialNiche: pendingSetup ? null : "Jardinagem",
-        message: "Mantemos jardins de condomínios residenciais. Pode propor um nicho que descreva isso?",
-        ...(pendingSetup ? { pendingSetup: { preferredName: "Ana", publicName: "Jardins do Vale", publicNameRequired: true } } : {}),
-      };
-      const offer = await run(context, occurrenceId);
-      if (!offer.ok) return { ok: false, code: "provider" };
-      const { reply, offer: proposed, synthesis, summary } = offer.value;
-      if (!proposed?.niche || !synthesis.offer || synthesis.accept || summary ||
-        !/jardi/i.test(proposed.niche) || !/condom[ií]ni/i.test(proposed.niche)) return { ok: false, code: "contract" };
-      const assistant = { id: crypto.randomUUID(), role: "assistant" as const, content: reply };
-      const history = [{ id: crypto.randomUUID(), role: "user" as const, content: context.message }, assistant];
-      const displayed = displayedOffer({ ...synthesis.offer, messageId: assistant.id }, history, proposed);
-      if (!displayed) return { ok: false, code: "contract" };
-      const confirmation = await run({ ...context, message: "Sim.", history, displayed }, occurrenceId);
-      if (!confirmation.ok) return { ok: false, code: "provider" };
-      if (confirmation.value.synthesis.accept !== displayed.id || !confirmation.value.summary)
-        return { ok: false, code: "contract" };
-      providerRequestId = confirmation.responseId;
-      latencyMs += (offer.latencyMs ?? 0) + (confirmation.latencyMs ?? 0);
-    } finally {
-      await closeOpenAiCostOccurrence({ occurrenceId, environment, executionOrigin: "administrative_proof",
-        economicContext: lpFactoryOpenAiCostContext });
-    }
+  const occurrenceId = crypto.randomUUID();
+  try {
+    const context: NicheContext = {
+      history: [], summary: null, displayed: null,
+      businessContext: "Jardins do Vale oferece manutenção de jardins para condomínios residenciais.",
+      officialNiche: "Jardinagem",
+      message: "Mantemos jardins de condomínios residenciais. Pode propor um nicho que descreva isso?",
+    };
+    const offer = await run(context, occurrenceId);
+    if (!offer.ok) return { ok: false, code: "provider" };
+    const { reply, offer: proposed, synthesis, summary } = offer.value;
+    if (!proposed?.niche || !synthesis.offer || synthesis.accept || summary ||
+      !/jardi/i.test(proposed.niche) || !/condom[ií]ni/i.test(proposed.niche)) return { ok: false, code: "contract" };
+    const assistant = { id: crypto.randomUUID(), role: "assistant" as const, content: reply };
+    const history = [{ id: crypto.randomUUID(), role: "user" as const, content: context.message }, assistant];
+    const displayed = displayedOffer({ ...synthesis.offer, messageId: assistant.id }, history, proposed);
+    if (!displayed) return { ok: false, code: "contract" };
+    const confirmation = await run({ ...context, message: "Sim.", history, displayed }, occurrenceId);
+    if (!confirmation.ok) return { ok: false, code: "provider" };
+    if (confirmation.value.synthesis.accept !== displayed.id || !confirmation.value.summary)
+      return { ok: false, code: "contract" };
+    return { ok: true, providerRequestId: confirmation.responseId,
+      latencyMs: (offer.latencyMs ?? 0) + (confirmation.latencyMs ?? 0) };
+  } finally {
+    await closeOpenAiCostOccurrence({ occurrenceId, environment, executionOrigin: "administrative_proof",
+      economicContext: lpFactoryOpenAiCostContext });
   }
-  return { ok: true, providerRequestId, latencyMs };
 }

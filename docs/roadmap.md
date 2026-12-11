@@ -753,7 +753,7 @@
 
 10.9.1 Objetivo e status
 - Objetivo: setup sem entitlement.
-- Status: operacional em Production para contas pendentes preexistentes a E22.8.
+- Status: retirada da jornada e dos escritores exclusivos em E22.8.3. Histórico preservado.
 
 10.9.2 Registros do recorte
 - Banco:
@@ -870,7 +870,7 @@
 
 10.12.1 Objetivo e status
 - Objetivo: entender negócio/necessidade, orientar e definir próximo passo.
-- Status: operacional em Preview/Production para contas pendentes preexistentes a E22.8. Depende de E10.13. Agente Nicho na conta ativa segue 10.12.7.
+- Status: atendimento inicial retirado em E22.8.3. Agente Nicho na conta ativa segue 10.12.7.
 
 10.12.2 Registros do recorte
 - Banco:
@@ -1379,10 +1379,10 @@
   - Entitlement comercial: E9.1.
 
 16.1.3 Estados vigentes
-- pending_setup → conversa E10.9/E10.12; active → jornada E10.11. inactive/suspended → bloqueio público reversível/administrativo. Conta e membership devem permitir acesso; contrato Base Técnica 5.1.1/5.4.
+- Active segue para contratação ou Base conforme elegibilidade. Inactive/suspended usam o bloqueio público reversível ou administrativo. Conta e membership devem permitir acesso conforme Base Técnica 5.1.1/5.4.
 
 16.1.4 Transição implementada
-- A primeira conta é criada ativa após confirmar e-mail, com vínculo owner ativo (E22.8). Contas pendentes preexistentes usam a conclusão transacional E10.9–E10.12. Billing, trial, pagamento e entitlement não mudam status.
+- A primeira conta é criada ativa após confirmar e-mail, com vínculo owner ativo (E22.8). O destino das contas preexistentes segue E22.8.3. Billing, trial, pagamento e entitlement não mudam status.
 
 16.1.5 UX dos bloqueios
 - Limpar última conta best effort, sem trocar silenciosamente; bloqueios oferecem troca/login e e-mail (inativa) ou suporte (suspensa).
@@ -2356,7 +2356,7 @@
     - `accounts.plan_id`, `idx_accounts_plan_id`, `accounts_plan_id_fkey`, `v_account_effective_limits`, `v_account_effective_limits_secure`, `get_account_effective_limits(uuid)`, `plan_limit_is_unlimited(integer)` e `plan_limit_value(integer)`.
     - `append_account_pending_setup_turn_v1`, `claim_account_pending_setup_openai_call_v1`, `claim_account_pending_setup_turn_v1`, `commit_account_pending_setup_turn_v2`, `complete_account_pending_setup_attendance_v1`, `discard_account_pending_setup_proposal_v2` e `set_account_pending_setup_preferred_name_v1`.
 - Repositório:
-  - Criados: `supabase/migrations/20261211150122_d17a_activate_confirmed_accounts.sql`, `supabase/migrations/20261211150213_d17a_retire_unused_legacy_plan_limits.sql`, `supabase/migrations/20261211152353_d17a_retire_unused_pending_setup_rpcs.sql`, `supabase/migrations/20261211173208_d17a_retire_disposable_pending_account.sql`, `supabase/tests/d17a_activate_confirmed_accounts.test.sql` e `supabase/tests/d17a_retire_unused_pending_setup_rpcs.test.sql`.
+  - Criados: `supabase/migrations/20261211150122_d17a_activate_confirmed_accounts.sql`, `supabase/migrations/20261211150213_d17a_retire_unused_legacy_plan_limits.sql`, `supabase/migrations/20261211152353_d17a_retire_unused_pending_setup_rpcs.sql`, `supabase/migrations/20261211173208_d17a_retire_disposable_pending_account.sql`, `supabase/migrations/20261211181642_d17a_inactivate_classified_pending_qa_accounts.sql`, `supabase/migrations/20261211182934_d17a_retire_pending_setup_journey.sql`, `supabase/tests/d17a_activate_confirmed_accounts.test.sql` e `supabase/tests/d17a_retire_unused_pending_setup_rpcs.test.sql`.
   - Ajustados: `lib/access/adapters/accountAdapter.ts`, `lib/access/getAccessContext.ts`, `lib/access/types.ts` e `package.json`.
   - Excluídos: `lib/access/plan.ts` e `lib/commercial-capabilities/`.
 - Referências:
@@ -2365,9 +2365,10 @@
 
 22.8.3 Cadastro e continuidade
 - Status: QA em Production confirmou cadastro por e-mail, conta e owner ativos, ausência de direito comercial automático e abertura do checkout Stripe de teste após novo login.
-- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. O Pending Setup residual atende 11 contas com vínculo obrigatório a 68 execuções de custo (Schema 3.11). A retirada da rota depende do destino operacional dessas contas, com contexto e histórico preservados.
+- Conteúdo: conta nova ativa após confirmação do e-mail. Checkout e Base continuam subordinados a papéis e à elegibilidade vigente. A inativação das 11 contas de QA em Production zerou as contas pending_setup e preservou as 68 execuções de custo, a auditoria e o contexto. [PR #1294](https://github.com/AlcinoAfonso/LP-Factory-10/pull/1294) · [Apply seletivo](https://github.com/AlcinoAfonso/LP-Factory-10/actions/runs/48847472908).
 - Exclusão em Production de uma conta pendente comprovadamente descartável e seu vínculo, com auditoria preservada e as proteções de owner confirmadas. [PR #1291](https://github.com/AlcinoAfonso/LP-Factory-10/pull/1291) · [Apply seletivo](https://github.com/AlcinoAfonso/LP-Factory-10/actions/runs/48841156148).
-- Preservar os leitores de contexto concluído da Base e do Header, Diálogo, Mensagens, Summary, nicho da conta ativa, LP e custos conforme os consumidores vigentes.
+- Retirada preparada da rota, ações, ramo do agente e 15 funções SQL exclusivas. A constraint de contas exclui pending_setup e passa a exigir status explícito. Apply e publicação da retirada aguardam merge autorizado.
+- Preserva os leitores históricos da Base e do Header, Diálogo, Mensagens, Summary, nicho da conta ativa, LP e custos. As ocorrências D10D permanecem no estado comprovado pelo produtor.
 
 22.8.4 Retirada condicionada
 - Status: aguardando substituição autorizada.
@@ -2741,7 +2742,7 @@
 
 25.3.6 Nicho e continuidade da Base
 - Status: experiência de nicho operacional; extensão de memória em implementação por 10.12.7, com aplicação remota e validação hospedada pendentes.
-- Conteúdo: conta ativa pode definir nicho antes ou depois de iniciar a Base; redefinição exige confirmação humana e ausência de Landing Page legada, inclusive rascunho. Reutiliza o agente conversacional do Pending Setup com propósito restrito e confirmação separada, sem reabrir o fluxo. Identificação semântica textual por 10.12.7; persistência taxonômica E10.5 e consumidores legados permanecem compatíveis. Antes de responder, consulta Resumo, nicho oficial e dados confirmados pertinentes da Base, sem repetir perguntas respondidas. A memória autorizada segue 10.12.7 e Base Técnica 3.14.6; mensagens enviadas e novidade empresarial permanecem mesmo sem confirmação, sem alterar automaticamente a Base. Categorias 1/2 e edição manual da categoria 3 disponíveis sem nicho.
+- Conteúdo: conta ativa pode definir nicho antes ou depois de iniciar a Base; redefinição exige confirmação humana e ausência de Landing Page legada, inclusive rascunho. Usa o Agente Nicho da conta ativa com propósito restrito e confirmação própria. Identificação semântica textual por 10.12.7; persistência taxonômica E10.5 e consumidores legados permanecem compatíveis. Antes de responder, consulta Resumo, nicho oficial e dados confirmados pertinentes da Base, sem repetir perguntas respondidas. A memória autorizada segue 10.12.7 e Base Técnica 3.14.6; mensagens enviadas e novidade empresarial permanecem mesmo sem confirmação, sem alterar automaticamente a Base. Categorias 1/2 e edição manual da categoria 3 disponíveis sem nicho.
 - Troca não altera a Base; havendo inteligência, orienta revisão antes da reutilização. Geração exige nicho oficial confirmado e descarta resposta se o vínculo mudar durante a execução; mudança nos materiais usados invalida sugestões transitórias, sem afetar conteúdos persistidos. Revisão humana permanece obrigatória.
 - Banco/ativação: `docs/schema.md` — 1.13.5–1.13.6; `docs/platform-config.md` — 3.5. Mudança da guarda para Landing Pages legadas pertence a outra rodada; Agente Base D14F em 25.3.7.
 

@@ -235,7 +235,6 @@ function StatusChip({ status }: { status?: string | null }) {
     active: { cls: 'bg-state-success/10 text-state-success border-state-success/20', label: 'Ativa' },
     inactive: { cls: 'bg-muted text-muted-foreground border-border', label: 'Inativa' },
     suspended: { cls: 'bg-state-error/10 text-state-error border-state-error/20', label: 'Suspensa' },
-    pending_setup: { cls: 'bg-brand-500/10 text-brand-700 border-brand-600/20', label: 'Configuração pendente' },
   };
 
   const fallback = { cls: 'bg-muted text-muted-foreground border-border', label: st };

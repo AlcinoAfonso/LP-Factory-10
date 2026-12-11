@@ -26,7 +26,7 @@ import { getCommunicationSection } from "../../../../lib/communication-base/regi
 import { selectStageTwoInput, type StageTwoDraft, type StageTwoTarget } from "../../../../lib/communication-base/ai-core";
 import { isCurrentGenerationNiche, isCurrentGenerationVersion } from "../../../../lib/communication-base/generation-guard";
 import { readOfficialNicheContext } from "../../../../lib/onboarding/niche-resolution/adapters/accountOfficialNicheAdapter";
-import { isE1011PassageEnabled } from "../../../../lib/onboarding/pending-setup/config";
+import { isE1011PassageEnabled } from "../../../../lib/communication-base/config";
 
 export type CommunicationActionState = Readonly<{
   status: "idle" | "saved" | "error";

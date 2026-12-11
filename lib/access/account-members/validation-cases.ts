@@ -160,7 +160,7 @@ const cases: readonly Readonly<{ name: string; run: () => void | Promise<void> }
       for (const operation of ["invite", "resend"] as const) {
         for (const decision of [
           decideAccountMemberInviteEligibility({
-            accountStatus: "pending_setup",
+            accountStatus: "suspended",
             isCommerciallyEligible: true,
           }),
           decideAccountMemberInviteEligibility({

@@ -70,8 +70,8 @@
 - Retirada em 01/10/2026, sem consumidor operacional. Motivo/destino: retirada E20 pela E22.7 em `docs/roadmap.md` — 22.7.4; configuração em `docs/platform-config.md` — 2.3 e 3.5.
 
 3.11 Agente Nicho
-- Uso: Pending Setup e definição ou redefinição de nicho na conta ativa, após autorização e reserva do turno. Recebe contexto autorizado e propõe nicho em conversa natural.
-- Resultado: proposta exibida no Diálogo, confirmação vinculada à mensagem e Summary escrito somente com aceite da síntese. No Pending Setup, o campo opcional de WhatsApp é gravado na reserva da mensagem.
+- Uso: definição ou redefinição de nicho na conta ativa, após autorização e reserva do turno. Recebe contexto autorizado e propõe nicho em conversa natural.
+- Resultado: proposta exibida no Diálogo, confirmação vinculada à mensagem e Summary escrito somente com aceite da síntese.
 - Transporte: workload `pending_setup_conversation`, Responses API e Structured Outputs. Web Search pontual recebe tema público separado do contexto privado. Falha permite retomar a mesma mensagem.
 - Limites: sem classificação por catálogo, autoridade comercial, job ou retorno assíncrono.
 - Referências: `docs/roadmap.md` — 10.12.7, `docs/base-tecnica.md` — 3.14.6 e `docs/platform-config.md` — 3.5.

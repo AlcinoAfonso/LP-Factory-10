@@ -7,8 +7,7 @@
 export type AccountStatus =
   | 'active'
   | 'inactive'
-  | 'suspended'
-  | 'pending_setup';
+  | 'suspended';
 
 // account_users.account_users_status_check
 export type MemberStatus =

@@ -37,11 +37,7 @@ export function useAccountSwitcher() {
       const acc = list[idx];
       if (!acc) return true;
 
-      const status = acc.accountStatus as unknown as string;
-      const clickable = status === "active" || status === "pending_setup";
-
-      const memberOk = acc.memberStatus === "active";
-      return !(clickable && memberOk);
+      return acc.accountStatus !== "active" || acc.memberStatus !== "active";
     },
     [list]
   );

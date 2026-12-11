@@ -4,7 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import type { AccountStatus } from "@/lib/types/status";
 import type { AdminAccountListItem, AdminTaxonSummary } from "./adminReadOnlyTypes";
 
-const ACCOUNT_STATUSES = ["active", "inactive", "suspended", "pending_setup"] as const;
+const ACCOUNT_STATUSES = ["active", "inactive", "suspended"] as const;
 const TAXON_LEVELS = ["segment", "niche", "ultra_niche"] as const;
 const CONFIDENCE_LEVELS = ["high", "medium", "low"] as const;
 

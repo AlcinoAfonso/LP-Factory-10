@@ -128,7 +128,7 @@ async function converseNiche(raw: unknown, home: boolean) {
       claim.state.official.legacyUpdatedAt !== niche?.legacyUpdatedAt)) throw new Error("niche_changed");
     const proposed = claim.state.proposal ?? null;
     const shown = !fixedNiche || proposed === fixedNiche
-      ? displayedOffer(claim.state.synthesis, messages, { niche: proposed, publicName: null }) : null;
+      ? displayedOffer(claim.state.synthesis, messages, { niche: proposed }) : null;
     const prior = claim.summary ?? null;
     const turn = await requestNicheAgent(identity.accountId, identity.dialogueId, {
       message: input.content, history: nicheHistory(messages, input.requestId),

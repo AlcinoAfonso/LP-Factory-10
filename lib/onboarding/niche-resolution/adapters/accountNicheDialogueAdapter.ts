@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/service";
 import { createClient } from "@/lib/supabase/server";
-import { resolvePreferredNameFromAuth, validatePreferredName } from "../../pending-setup/policy";
+import { resolvePreferredNameFromAuth, validatePreferredName } from "../preferred-name";
 import { closeOpenAiNicheDialogueOccurrence } from "../../../openai-costs/recorder";
 import { dialogueState, turnText } from "../../niche-agent/runtime";
 import type { SynthesisWrite } from "../../niche-agent/dialogue";

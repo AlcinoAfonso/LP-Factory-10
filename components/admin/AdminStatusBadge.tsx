@@ -28,7 +28,6 @@ export function AdminStatusBadge({ children, tone = "neutral" }: AdminStatusBadg
 
 export function accountStatusTone(status: string): AdminStatusBadgeProps["tone"] {
   if (status === "active") return "success";
-  if (status === "pending_setup") return "warning";
   if (status === "suspended") return "danger";
   return "neutral";
 }
