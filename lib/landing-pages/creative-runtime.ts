@@ -13,11 +13,15 @@ import {
 import { creativeTools, dispatchCreativeBackground, recoverCreativeBackground } from "./creative-background";
 import { creativeOccurrence } from "./creative-background-finance";
 import { claimCreativeBrief, creativeBackgroundConfiguration, readCreativeBackground } from "./creative-background-persistence";
-import { prepareCreativeInput } from "./creative-input";
+import { prepareCreativeInput, type CreativeImageIssues } from "./creative-input";
 import { prepareCreativeCreation, prepareCreativeDialogue, saveCreativeDelivery } from "./creative-operations";
 import { creativeCreationPromptVersion, creativeCreationRequest, legacyCreativeCreationPromptVersion, type CreativePage } from "./creative-responses";
 import { creativeWebhookKey } from "./creative-webhook";
-import { readLandingPageCreationBrief, readLandingPageDeliveryFiles, readLandingPageVersion, requireAccess } from "./persistence";
+import {
+  createLandingPageBrief, defineLandingPageBrief, readLandingPageCreationBrief,
+  readLandingPageDeliveryFiles, readLandingPageVersion, requireAccess,
+} from "./persistence";
+import type { LandingPageTasks } from "./task-definition";
 
 const workload = "landing_page_creative";
 // Matches the maximum invocation duration and the SQL turn expiry.
@@ -50,19 +54,40 @@ async function creativeRuntime(accountId: string, landingPageId: string, convers
 export type CreativeActionStatus = "received" | "busy" | "unavailable" | "stale" | "turn_failed" | "generation_failed" |
   "uncertain" | "save_pending" | "saved";
 
-export async function startCreativeBriefGeneration(account: string, landingPageId: string): Promise<CreativeActionStatus> {
-  const { accountId, actorId, client } = await requireAccess(account, true);
-  if (!creativeRequestsEnabled()) return "unavailable";
-  const brief = await readLandingPageCreationBrief(client, accountId, landingPageId, actorId);
+export async function startCreativeBriefGeneration(
+  account: string, landingPageId: string, confirmation?: string, creation?: { name: string; tasks: LandingPageTasks },
+): Promise<CreativeActionStatus | CreativeImageIssues> {
+  const authority = await requireAccess(account, true);
+  const { accountId, actorId, client } = authority;
+  if (!creation && !creativeRequestsEnabled()) return "unavailable";
+  const brief = creation ? await defineLandingPageBrief(accountId, creation.tasks) :
+    await readLandingPageCreationBrief(client, accountId, landingPageId, actorId);
   if (!brief) return "unavailable";
-  const runtime = await creativeRuntime(accountId, landingPageId);
-  if (!runtime) return "unavailable";
-  const configuration = creativeBackgroundConfiguration.safeParse({
-    ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
-  });
-  if (!configuration.success) return "unavailable";
+  let prepared: Awaited<ReturnType<typeof prepareCreativeInput>> | undefined;
+  let runtime;
+  let configuration;
   try {
-    const { snapshot, input } = await prepareCreativeInput(client, accountId, brief);
+    runtime = creativeRequestsEnabled() ? await creativeRuntime(accountId, landingPageId) : null;
+    configuration = runtime && creativeBackgroundConfiguration.safeParse({
+      ...runtime.configuration, promptVersion: creativeCreationPromptVersion,
+    });
+    if (configuration?.success) prepared = await prepareCreativeInput(client, accountId, brief);
+  } catch {
+    logFailure(landingPageId, "brief_preflight_failed");
+  }
+  if (prepared?.imageIssues) {
+    const { images, fingerprint } = prepared.imageIssues;
+    const expected = createHash("sha256").update(JSON.stringify([accountId, actorId, landingPageId, fingerprint])).digest("hex");
+    if (confirmation !== expected) return { kind: "invalid_images", images, confirmation: expected };
+  }
+
+  // An unavailable runtime still leaves the confirmed tasks recoverable from the detail page.
+  const current = prepared ? await requireAccess(account, true) : authority;
+  if (current.accountId !== accountId || current.actorId !== actorId) throw new Error("landing_page_access_denied");
+  if (creation) await createLandingPageBrief(current, landingPageId, creation.name, brief);
+  if (!runtime || !configuration?.success || !prepared) return "unavailable";
+  try {
+    const { snapshot, input } = prepared;
     const generationId = crypto.randomUUID();
     if (!await claimCreativeBrief(client, accountId, landingPageId, actorId, generationId,
       runtime.environment, configuration.data, snapshot)) return "stale";

@@ -6,7 +6,7 @@ import { manualLandingPageEditEnabled } from "../../../../../lib/landing-pages/m
 import { readLandingPageManagementDetail } from "../../../../../lib/landing-pages/persistence";
 import { readCreativeDialogue } from "../../../../../lib/landing-pages/creative-dialogue-persistence";
 import { creativeRecoveryAt, creativeRequestsEnabled } from "../../../../../lib/landing-pages/creative-runtime";
-import { audiences, funnelStages, landingPageTasksSchema, promotions, visitorActions, type LandingPageTasks } from "../../../../../lib/landing-pages/task-definition";
+import { audiences, funnelStages, landingPageTasksSchema, promotions, trafficSources, visitorActions, type LandingPageTasks } from "../../../../../lib/landing-pages/task-definition";
 import { resolveOpenAiWorkloadEnvironment } from "../../../../../lib/openai-workloads";
 import { LandingPageDate, LandingPageStatus, ManagementSection, linkClass, readAuthorized } from "../_components/presentation";
 import { CreativeConversation } from "./CreativeConversation";
@@ -45,11 +45,13 @@ function taskText(value: unknown): string {
 }
 
 function definedTasks(tasks: LandingPageTasks) {
+  const traffic = tasks.trafficSource;
   return [
     ["Etapa do funil", funnelStages[tasks.funnelStage]],
     ["Oferta", [promotions[tasks.promotion.choice], "detail" in tasks.promotion && tasks.promotion.detail].filter(Boolean).join("\n")],
     ["Público-alvo", [audiences[tasks.audience.choice], "detail" in tasks.audience && tasks.audience.detail].filter(Boolean).join("\n")],
     ["Ação do visitante", [visitorActions[tasks.visitorAction.choice], "detail" in tasks.visitorAction && tasks.visitorAction.detail].filter(Boolean).join("\n")],
+    ["Origem do tráfego", traffic && [trafficSources[traffic.choice], "detail" in traffic && traffic.detail].filter(Boolean).join("\n")],
     ["Orientações adicionais", tasks.additionalInstructions],
   ].filter(([, value]) => value);
 }
@@ -113,7 +115,7 @@ export default async function LandingPageDetail({ params, searchParams }: {
             <form method="get" action={`${listHref}/${identity.id}`} className="flex max-w-sm items-end gap-2">
               <label className="flex-1 space-y-1 text-sm font-medium">
                 <span>Versão</span>
-                <Select name="versao" defaultValue={version.id} className="min-h-11">
+                <Select key={version.id} name="versao" defaultValue={version.id} className="min-h-11">
                   {versions.map((item) => <option key={item.id} value={item.id}>Versão {item.version_number}</option>)}
                 </Select>
               </label>
