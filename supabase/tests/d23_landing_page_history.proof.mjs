@@ -91,7 +91,7 @@ try {
   const prior = await rows("select * from public.account_landing_page_records where id in ($1,$2) order by version_number",
     [first, second]);
 
-  await migration("20261211181000_d23_landing_page_history.sql");
+  await migration("20261211185258_d23_landing_page_history.sql");
   for (const role of ["anon", "authenticated", "readonly", "ai_readonly"]) {
     assert.equal(await scalar(`select has_function_privilege($1,
       'public.set_account_landing_page_archived_v1(uuid,uuid,uuid,boolean)', 'execute')`, [role]), false);
